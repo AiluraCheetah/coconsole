@@ -30,9 +30,7 @@ automatically change the MSRV.
 
 ## Workspace verification
 
-Run these commands from the repository root **once Stage 00.04 has added
-`Cargo.toml`**. Until then only the toolchain/version checks above apply.
-They use the checkout’s selected toolchain and work from Bash or PowerShell;
+Run these commands from the workspace root. They use the checkout’s selected toolchain and work from Bash or PowerShell;
 no shared environment edits or secrets are needed.
 
 ```sh
@@ -46,3 +44,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 A nonzero status is a failure; read the diagnostic before changing code or
 settings. See [crate boundaries](architecture/crate-boundaries.md) for
 separate minimal/default feature and dependency audits.
+
+The initial workspace intentionally implements no framework functionality.
+The facade’s default `json` marker is disableable, but does not serialize output
+yet. Procedural macros are a required facade dependency; the macro crate does
+not define any public macro yet. The developer CLI is not usable at this stage.

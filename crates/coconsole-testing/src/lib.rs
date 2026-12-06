@@ -1,0 +1,1 @@
+//! Isolated testing support scaffold.

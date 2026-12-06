@@ -1,7 +1,8 @@
 # coconsole
 
 A declarative Rust framework for console applications. The project is in
-pre-implementation.
+workspace-scaffolding phase. It compiles, but does not provide a usable CLI
+framework or a release.
 
 - [Architecture and workspace boundaries](docs/architecture/README.md)
 - [Normative specification and decision traceability](docs/specifications/README.md)

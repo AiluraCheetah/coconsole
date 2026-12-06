@@ -1,0 +1,11 @@
+[package]
+name = "coconsole-macros"
+description = "Procedural macro scaffold; no public macros are implemented."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true

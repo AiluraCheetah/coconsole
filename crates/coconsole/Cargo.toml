@@ -1,0 +1,16 @@
+[package]
+name = "coconsole"
+description = "Public declarative facade scaffold; no commands are implemented."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Reserved until the output implementation lands; this does not serialize results.
+default = ["json"]
+json = []
+
+[dependencies]
+coconsole-macros = { path = "../coconsole-macros" }

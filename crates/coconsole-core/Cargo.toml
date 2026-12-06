@@ -1,0 +1,8 @@
+[package]
+name = "coconsole-core"
+description = "Shared contracts scaffold."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
