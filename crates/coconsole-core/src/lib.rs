@@ -5,6 +5,7 @@
 //! remain the responsibility of `coconsole-config`.
 
 pub mod command;
+pub mod metadata;
 
 /// Stable identity carried from application composition into invocation.
 #[derive(Clone, Debug, Eq, PartialEq)]
