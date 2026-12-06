@@ -43,6 +43,12 @@ optional (no mandatory Tokio); do not introduce TUI, speculative abstractions
 or unused capability scaffolds. Do not confuse reserved JSON feature wiring
 with an implementation.
 
+## PR delivery skill
+
+- [pr-delivery](.agents/skills/pr-delivery/SKILL.md) for checking issue approval,
+  preparing a PR, and verifying the current head's applicable checks.
+- Upstream: [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
+
 ## Rust agent skills
 
 Use these repo-local workflows alongside the instructions above:

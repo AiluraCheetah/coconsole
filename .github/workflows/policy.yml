@@ -29,7 +29,7 @@ jobs:
       issues: read
       contents: read
     steps:
-      - uses: ailuracollective/actions/pull-request@644733f7193d4993ba8949c8fad11730585ed883 # v2
+      - uses: ailuracollective/actions/pull-request@60b3342d12b971a7148a4fe0baa7165cdaf445d8 # Includes the local preflight
         with:
           type-labels: type:feature,type:bug,type:documentation,type:improvement,type:task
           # Also the filenames of the body-structure templates.
