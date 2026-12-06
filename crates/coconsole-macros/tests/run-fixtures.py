@@ -106,7 +106,7 @@ def main():
             work / "command-options", work / "target", "renamed_facade", "command-options.rs",
             errors={
                 ("command attribute options are not supported yet", 3, b'name = "custom"'),
-                ("this command input marker is not implemented yet", 7, b"#[flag]"),
+                ("this command input marker is not implemented yet", 7, b"#[args]"),
             },
         )
         run_case(work / "positionals", work / "target", "renamed_facade", "positionals.rs")
@@ -117,6 +117,17 @@ def main():
                 ("use only one input marker per command parameter", 6, b"#[flag]"),
                 ("duplicate positional argument name", 12, b"r#value"),
                 ("use bare #[arg] for a required positional", 15, b'#[arg(default = "value")]'),
+            },
+        )
+        run_case(work / "flags", work / "target", "renamed_facade", "flags.rs")
+        run_case(
+            work / "flag-conflicts", work / "target", "renamed_facade", "flag-conflicts.rs",
+            errors={
+                ("duplicate short option '-j'", 4, b"'j'"),
+                ("duplicate effective option name", 7, b"r#jobs"),
+                ("short option must be one ASCII letter or digit in single quotes", 10, b'"jj"'),
+                ("short option must be one ASCII letter or digit", 13, b"'-'"),
+                ("use an explicit short option: short = 'x'", 16, b"short"),
             },
         )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")

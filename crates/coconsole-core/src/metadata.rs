@@ -108,6 +108,15 @@ impl ShortFlag {
     }
 }
 
+/// How a named option is presented to the parser.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FlagMode {
+    /// Presence is true; omission is false. It consumes no value.
+    Switch,
+    /// The option consumes one value of the declared Rust type.
+    Value,
+}
+
 /// The source kind of a public command input.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputKind<'a> {
@@ -115,6 +124,8 @@ pub enum InputKind<'a> {
     Positional,
     /// A named option (`#[flag]`).
     Flag {
+        /// Whether this option consumes a value.
+        mode: FlagMode,
         /// Optional single-character short.
         short: Option<ShortFlag>,
         /// Optional aliases for the named option.
@@ -235,7 +246,7 @@ pub fn first_input_collision<'a>(inputs: &'a [PublicInput<'a>]) -> Option<InputC
         }
 
         // Check current aliases and short against previous inputs.
-        if let InputKind::Flag { short, aliases } = current.kind() {
+        if let InputKind::Flag { short, aliases, .. } = current.kind() {
             let mut a = 0;
             while a < aliases.len() {
                 let alias = aliases[a].as_str();
@@ -378,8 +389,8 @@ impl<'a> CommandMetadata<'a> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CommandIdentity, CommandMetadata, CommandName, InputCollisionKind, InputKind, PublicInput,
-        SchemaVersion, ShortFlag, Validation, first_input_collision,
+        CommandIdentity, CommandMetadata, CommandName, FlagMode, InputCollisionKind, InputKind,
+        PublicInput, SchemaVersion, ShortFlag, Validation, first_input_collision,
     };
     use crate::command::CommandDeclaration;
 
@@ -405,6 +416,7 @@ mod tests {
         const GROUP_MEMBERS: &[PublicInput<'static>] = &[PublicInput::new(
             CommandName::new("out"),
             InputKind::Flag {
+                mode: FlagMode::Value,
                 short: None,
                 aliases: &[],
             },
@@ -420,6 +432,7 @@ mod tests {
             PublicInput::new(
                 CommandName::new("verbose"),
                 InputKind::Flag {
+                    mode: FlagMode::Value,
                     short: Some(ShortFlag::new('v').unwrap()),
                     aliases: &[CommandName::new("loud")],
                 },
@@ -450,7 +463,7 @@ mod tests {
         assert_eq!(metadata.inputs()[0].kind(), InputKind::Positional);
 
         match metadata.inputs()[1].kind() {
-            InputKind::Flag { short, aliases } => {
+            InputKind::Flag { short, aliases, .. } => {
                 assert_eq!(short.unwrap().get(), 'v');
                 assert_eq!(aliases.len(), 1);
                 assert_eq!(aliases[0].as_str(), "loud");
@@ -480,6 +493,7 @@ mod tests {
             PublicInput::new(
                 CommandName::new("verbose"),
                 InputKind::Flag {
+                    mode: FlagMode::Value,
                     short: Some(ShortFlag::new('v').unwrap()),
                     aliases: &[],
                 },
@@ -525,6 +539,7 @@ mod tests {
             PublicInput::new(
                 CommandName::new("verbose"),
                 InputKind::Flag {
+                    mode: FlagMode::Value,
                     short: Some(ShortFlag::new('v').unwrap()),
                     aliases: &[],
                 },
@@ -533,6 +548,7 @@ mod tests {
             PublicInput::new(
                 CommandName::new("version"),
                 InputKind::Flag {
+                    mode: FlagMode::Value,
                     short: Some(ShortFlag::new('v').unwrap()),
                     aliases: &[],
                 },
@@ -550,6 +566,7 @@ mod tests {
             PublicInput::new(
                 CommandName::new("verbose"),
                 InputKind::Flag {
+                    mode: FlagMode::Value,
                     short: None,
                     aliases: &[CommandName::new("name")],
                 },
@@ -592,6 +609,7 @@ mod tests {
         const INPUTS: &[PublicInput<'static>] = &[PublicInput::new(
             CommandName::new("tag"),
             InputKind::Flag {
+                mode: FlagMode::Value,
                 short: Some(match ShortFlag::new('t') {
                     Some(value) => value,
                     None => panic!("valid short"),

@@ -53,7 +53,7 @@ let _declaration = show_status::COMMAND;
 Both surfaces share the handler's visibility and conditional compilation.
 The current slice accepts bare `#[command]` on lowercase snake-case functions
 and supports typed owned parameters without registering or resolving services.
-Attribute arguments, named flags, groups, custom naming, parser integration,
+Attribute arguments, groups, custom naming, parser integration,
 registration and result normalization are deferred. The fixture tests alias
 and re-export behavior as well as disabled and private command paths. Macro
 dependencies execute on the build host, not in the runtime binary; the
@@ -68,3 +68,17 @@ The isolated fixture uses the generated bridge and metadata to verify usage
 text, typed values, and usage failures before the handler is called. It is not
 the production Clap adapter. Optional/repeating inputs, default values, and
 custom constraints are deferred.
+
+
+Stage 03.06 supports typed named options and explicit short spellings:
+
+- `#[flag(short = 'j')]` on `jobs: u16` accepts `--jobs 4` or `-j 4`.
+- `#[flag]` on `release: bool` accepts `--release` without a value; omission
+  gives `false`. A short spelling is never inferred.
+
+Long names come from lowercase parameter names, with underscores mapped to
+hyphens. Non-switch options take one required value parsed by `FromStr`. This
+slice recognizes primitive `bool` syntax for switches, not type aliases.
+The parser fixture resolves spellings from canonical metadata and exercises
+the typed bridge; production Clap integration, defaults, counts, negation and
+extra aliases are deferred.

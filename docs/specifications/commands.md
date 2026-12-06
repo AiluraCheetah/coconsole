@@ -64,6 +64,13 @@ capability. Other common automation/terminal flags are opt-in, not universally
 promised. See [POC-01](open-evidence.md#poc-01) for the exact option grammar and
 reserved names.
 
+For the initial named-option slice, `#[flag(short = 'j')]` supplies one
+explicit short spelling; omitting it MUST NOT infer one. A primitive
+`bool` flag is a switch: present means `true`, absent means `false`, and
+it does not accept a value. A required value-bearing option consumes one
+value through either spelling. Counts, negation, defaults, and further
+aliases are not defined by this slice.
+
 **Illustrative Rust (uncompiled; not a finalized signature or API):**
 
 ```rust
