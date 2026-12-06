@@ -13,7 +13,9 @@ pub mod __internal {
     //! are coordinated with the macro implementation and may change without a
     //! semver-stable manual-API guarantee.
 
-    pub use crate::flag_rules::{bind_value_flag, validate_flag_rules};
+    pub use crate::flag_rules::{
+        PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
+    };
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
     };

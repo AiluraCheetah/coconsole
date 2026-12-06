@@ -77,7 +77,8 @@ errors, not a reason to fall back. Requirements and conflicts use explicit
 occurrences of canonical option names, including declared short spellings
 resolved to those names. A default neither activates nor fulfills a
 requirement and does not cause a conflict. Validate the relations before
-invocation. Custom validation remains marked as not representable when
+invocation. Validate typed defaults and reject direct require/conflict
+contradictions before consulting invocation values. Custom validation remains marked as not representable when
 machine metadata cannot express it. Attribute syntax for these rules and
 production Clap wiring are outside this slice.
 

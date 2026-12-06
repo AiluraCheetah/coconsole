@@ -5,7 +5,7 @@ use std::{cell::Cell, collections::BTreeMap};
 
 use coconsole::__internal::{
     CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, PublicInput, Validation,
-    bind_value_flag, flag_switch, validate_flag_rules,
+    bind_value_flag, flag_switch, prepare_value_flag, validate_flag_rules,
 };
 
 const fn option(
@@ -48,12 +48,16 @@ fn run(
     explicit: BTreeMap<&str, FlagInput<'_>>,
     calls: &Cell<u32>,
 ) -> Result<(String, String, u16, bool), CommandError> {
+    // Resolve declaration defaults before consulting the invocation, even when values are explicit.
+    let target_option = prepare_value_flag::<String>(&TARGET)?;
+    let jobs_option = prepare_value_flag::<u16>(&JOBS)?;
+    let format_option = prepare_value_flag::<String>(&FORMAT)?;
     validate_flag_rules(INPUTS, |name| explicit.contains_key(name))?;
     let mut explicit = explicit;
     let publish = flag_switch("publish", explicit.remove("publish"))?;
-    let target: String = bind_value_flag(&TARGET, explicit.remove("target"))?;
-    let jobs = bind_value_flag(&JOBS, explicit.remove("jobs"))?;
-    let format = bind_value_flag(&FORMAT, explicit.remove("format"))?;
+    let target = target_option.bind(explicit.remove("target"))?;
+    let jobs = jobs_option.bind(explicit.remove("jobs"))?;
+    let format = format_option.bind(explicit.remove("format"))?;
     // An application-specific validator with no representable metadata rule.
     if target == "blocked" {
         return Err(CommandError::invalid_usage(
@@ -234,4 +238,41 @@ fn group_members_resolve_constraint_targets_in_the_enclosing_scope() {
         })
         .is_ok()
     );
+}
+
+#[test]
+fn explicit_input_cannot_hide_a_malformed_default() {
+    let malformed = option("jobs", FlagMode::Value, Validation::None)
+        .with_flag_rules(FlagRules::new(Some("many"), &[], &[]));
+    // A valid supplied number must not turn a broken declaration into a successful invocation.
+    for raw in [None, Some(FlagInput::Value("4"))] {
+        let error = bind_value_flag::<u16>(&malformed, raw).unwrap_err();
+        assert_eq!(error.exit_code(), 1);
+        assert_eq!(error.message(), "invalid default for option '--jobs'");
+    }
+    // Well-formed defaults still yield to an explicit value.
+    let valid = prepare_value_flag::<u16>(&JOBS).unwrap();
+    assert_eq!(valid.bind(Some(FlagInput::Value("8"))).unwrap(), 8);
+}
+
+#[test]
+fn direct_contradictions_are_rejected_before_reading_explicit_input() {
+    const REQUIRES_TARGET: &[CommandName<'static>] = &[CommandName::new("target")];
+    const CONFLICTS_PUBLISH: &[CommandName<'static>] = &[CommandName::new("publish")];
+    let publish = option("publish", FlagMode::Switch, Validation::None);
+    let target = option("target", FlagMode::Value, Validation::None);
+    let direct = publish.with_flag_rules(FlagRules::new(None, REQUIRES_TARGET, REQUIRES_TARGET));
+    let reverse = publish.with_flag_rules(FlagRules::new(None, REQUIRES_TARGET, &[]));
+    let conflicting_target = target.with_flag_rules(FlagRules::new(None, &[], CONFLICTS_PUBLISH));
+
+    // Both the same-declaration conflict and a conflict declared on the required option are invalid.
+    for inputs in [[direct, target], [conflicting_target, reverse]] {
+        let error =
+            validate_flag_rules(&inputs, |_| panic!("invocation must not be read")).unwrap_err();
+        assert_eq!(error.exit_code(), 1);
+        assert_eq!(
+            error.message(),
+            "option '--publish' requires '--target' but the two options conflict"
+        );
+    }
 }
