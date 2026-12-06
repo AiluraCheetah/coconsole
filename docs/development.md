@@ -1,0 +1,48 @@
+# Development
+
+## Toolchain
+
+Install [rustup](https://rust-lang.org/tools/install/), then open a new terminal
+in the repository. The committed [toolchain file](../rust-toolchain.toml)
+pins a stable **development** version and requests rustfmt and Clippy. Let
+rustup select it automatically in this checkout, or install it explicitly:
+
+```sh
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+rustc --version
+cargo --version
+cargo fmt --version
+cargo clippy --version
+```
+
+- Linux: provide your distribution's native linker and standard C toolchain
+  (for example, GCC and binutils on a GNU target).
+- Windows: use the Rust MSVC host toolchain and install Visual Studio Build
+  Tools with Desktop development with C++ and a Windows SDK.
+- macOS: install the Xcode Command Line Tools with `xcode-select --install`.
+
+The Rust 2024 language floor is 1.85, not a promise that Coconsole supports
+1.85. Determine the real minimum required compiler from workspace/dependency
+requirements and the measured feature/platform matrix in
+[POC-11](specifications/open-evidence.md#poc-11) before declaring a consumer
+MSRV. A toolchain update should rerun local and hosted checks; it does not
+automatically change the MSRV.
+
+## Workspace verification
+
+Run these commands from the repository root **once Stage 00.04 has added
+`Cargo.toml`**. Until then only the toolchain/version checks above apply.
+They use the checkout’s selected toolchain and work from Bash or PowerShell;
+no shared environment edits or secrets are needed.
+
+```sh
+cargo metadata --no-deps --format-version 1
+cargo fmt --all -- --check
+cargo check --workspace --locked
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+A nonzero status is a failure; read the diagnostic before changing code or
+settings. See [crate boundaries](architecture/crate-boundaries.md) for
+separate minimal/default feature and dependency audits.

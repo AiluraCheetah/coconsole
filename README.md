@@ -7,6 +7,7 @@ pre-implementation.
 - [Normative specification and decision traceability](docs/specifications/README.md)
 - [Architecture decision records and change process](docs/decisions/README.md)
 - [Open decisions and required proof-of-concept evidence](docs/specifications/open-evidence.md)
+- [Development toolchain and local checks](docs/development.md)
 - [Design references](references/README.md) and [implementation plan](plan/README.md)
 
 ## License
