@@ -1,0 +1,15 @@
+[package]
+name = "poc-01-07-execution-models"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+default = []
+async-execution = ["dep:tokio"]
+multithread = ["async-execution", "tokio/rt-multi-thread"]
+
+[dependencies]
+tokio = { version = "1.54", optional = true, default-features = false, features = ["rt", "sync", "time"] }
