@@ -42,8 +42,8 @@ Reproduce valid and invalid routes with
 registration guarantee with
 `cargo test -p coconsole --test explicit_registration --locked`. The hierarchy
 fixture renders help paths from the validated tree. Public alias declaration
-syntax, Clap integration, production help, root coexistence, global options
-and runtime dispatch are outside this slice.
+syntax, Clap integration, production help, root coexistence and runtime dispatch
+are outside this slice. See SPEC-07 for the global option metadata contract.
 
 ### SPEC-03
 
@@ -103,6 +103,19 @@ version are built in. JSON options are available according to the JSON
 capability. Other common automation/terminal flags are opt-in, not universally
 promised. See [POC-01](open-evidence.md#poc-01) for the exact option grammar and
 reserved names.
+
+The hierarchy's parser-neutral projection takes declared global named-option
+metadata and validates it against every descendant before exposing the
+effective input view. Inherited and local declarations cannot share a long
+name, alias or short option. Argument-group members are checked in the
+enclosing leaf's scope. Globals are visible at each level, and locals remain
+visible only to their leaf; effective metadata is shared by parser and help.
+
+Reproduce with `cargo test -p coconsole --test global_options --locked`.
+The fixture covers a global before, between and after nested command tokens,
+local-only visibility, and preflight rejection of naming collisions. This
+slice does not add public global declaration syntax or Clap wiring, and does
+not choose repeated-option precedence, deduplication or merging semantics.
 
 For the initial named-option slice, `#[flag(short = 'j')]` supplies one
 explicit short spelling; omitting it MUST NOT infer one. A primitive

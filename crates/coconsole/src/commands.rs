@@ -3,8 +3,8 @@
 use core::fmt;
 
 use coconsole_core::metadata::{
-    CommandIdentity, CommandMetadata, CommandName, first_input_collision,
-    validate_command_identities,
+    CommandIdentity, CommandMetadata, CommandName, InputKind, PublicInput,
+    first_inherited_input_collision, first_input_collision, validate_command_identities,
 };
 
 /// Opaque companion emitted by the command attribute.
@@ -177,21 +177,30 @@ impl CommandSet {
     /// Missing segments, group-only paths, and extra segments after a command
     /// do not select a command.
     pub fn resolve_path(&self, path: &[&str]) -> Option<Vec<&str>> {
-        let (leaf, parents) = path.split_last()?;
         let mut canonical = Vec::with_capacity(path.len());
+        let metadata = self.leaf(path, |group| canonical.push(group))?;
+        canonical.push(metadata.identity().effective_name().as_str());
+        Some(canonical)
+    }
+
+    fn leaf(
+        &self,
+        path: &[&str],
+        mut group: impl FnMut(&'static str),
+    ) -> Option<&CommandMetadata<'static>> {
+        let (leaf, parents) = path.split_last()?;
         let mut scope = self;
         for parent in parents {
             let Entry::Group { identity, children } = scope.find(parent)? else {
                 return None;
             };
-            canonical.push(identity.effective_name().as_str());
+            group(identity.effective_name().as_str());
             scope = children;
         }
-        let Entry::Command(metadata) = scope.find(leaf)? else {
-            return None;
-        };
-        canonical.push(metadata.identity().effective_name().as_str());
-        Some(canonical)
+        match scope.find(leaf)? {
+            Entry::Command(metadata) => Some(metadata),
+            Entry::Group { .. } => None,
+        }
     }
 
     fn find(&self, spelling: &str) -> Option<&Entry> {
@@ -230,6 +239,75 @@ impl CommandSet {
         }
         Ok(())
     }
+
+    fn validate_inherited(&self, globals: &[PublicInput<'_>]) -> Result<(), RegistrationError> {
+        for entry in &self.entries {
+            match entry {
+                Entry::Command(metadata) => {
+                    if let Some(collision) =
+                        first_inherited_input_collision(metadata.inputs(), globals)
+                    {
+                        return Err(RegistrationError::GlobalOptionCollision {
+                            command: Some(metadata.identity().effective_name().as_str()),
+                            input: collision.name().to_owned(),
+                        });
+                    }
+                }
+                Entry::Group { identity, children } => children
+                    .validate_inherited(globals)
+                    .map_err(|source| RegistrationError::InGroup {
+                        group: identity.effective_name().as_str(),
+                        source: Box::new(source),
+                    })?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Parser-facing view of validated global and local metadata, not a declaration API.
+#[doc(hidden)]
+pub struct ProjectedOptions<'a> {
+    commands: &'a CommandSet,
+    globals: &'a [PublicInput<'a>],
+}
+
+impl<'a> ProjectedOptions<'a> {
+    /// Options visible before selecting a subcommand.
+    pub fn globals(&self) -> &'a [PublicInput<'a>] {
+        self.globals
+    }
+
+    /// Effective leaf inputs: inherited options followed by local declarations.
+    pub fn for_path(&self, path: &[&str]) -> Option<impl Iterator<Item = &'a PublicInput<'a>>> {
+        let local = self.commands.leaf(path, |_| {})?.inputs();
+        Some(self.globals.iter().chain(local))
+    }
+}
+
+/// Validate a parser-side projection of already-declared named options.
+/// Does not register options or choose a public declaration syntax.
+#[doc(hidden)]
+pub fn project_global_options<'a>(
+    commands: &'a CommandSet,
+    globals: &'a [PublicInput<'a>],
+) -> Result<ProjectedOptions<'a>, RegistrationError> {
+    if let Some(input) = globals
+        .iter()
+        .find(|input| !matches!(input.kind(), InputKind::Flag { .. }))
+    {
+        return Err(RegistrationError::GlobalOptionNotNamed {
+            input: input.name().as_str().to_owned(),
+        });
+    }
+    if let Some(collision) = first_input_collision(globals) {
+        return Err(RegistrationError::GlobalOptionCollision {
+            command: None,
+            input: collision.name().to_owned(),
+        });
+    }
+    commands.validate_inherited(globals)?;
+    Ok(ProjectedOptions { commands, globals })
 }
 
 /// Invalid effective metadata prevented the command set from being published.
@@ -256,6 +334,18 @@ pub enum RegistrationError {
         /// The error in that group's scope.
         source: Box<RegistrationError>,
     },
+    /// Only named options can be projected into all scopes.
+    GlobalOptionNotNamed {
+        /// The non-option declaration name.
+        input: String,
+    },
+    /// A global option overlaps another global or a local declaration.
+    GlobalOptionCollision {
+        /// Canonical leaf name for a local conflict, absent for global/global conflicts.
+        command: Option<&'static str>,
+        /// Spelling or declaration introducing the collision.
+        input: String,
+    },
     /// Input names, aliases or short spellings collided within one command.
     DuplicateInput {
         /// Canonical name of the affected command.
@@ -278,6 +368,24 @@ impl fmt::Display for RegistrationError {
             ),
             Self::InvalidGroupName { name } => write!(f, "invalid command group name {name:?}"),
             Self::InGroup { group, source } => write!(f, "group '{group}': {source}"),
+            Self::GlobalOptionNotNamed { input } => {
+                write!(f, "global input '{input}' is not a named option")
+            }
+            Self::GlobalOptionCollision {
+                command: Some(command),
+                input,
+            } => {
+                write!(
+                    f,
+                    "command '{command}' input '{input}' conflicts with a global option"
+                )
+            }
+            Self::GlobalOptionCollision {
+                command: None,
+                input,
+            } => {
+                write!(f, "duplicate global option spelling at '{input}'")
+            }
             Self::DuplicateInput { command, input } => write!(
                 f,
                 "command '{command}' has conflicting CLI input metadata at '{input}'",

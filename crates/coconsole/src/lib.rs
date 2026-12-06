@@ -19,7 +19,9 @@ pub mod __internal {
     //! semver-stable manual-API guarantee.
 
     pub use crate::application::root_descriptor;
-    pub use crate::commands::{CommandDescriptor, generated_command};
+    pub use crate::commands::{
+        CommandDescriptor, ProjectedOptions, generated_command, project_global_options,
+    };
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };

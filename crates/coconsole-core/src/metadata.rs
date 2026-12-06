@@ -354,6 +354,21 @@ pub const fn first_input_collision<'a>(
     None
 }
 
+/// Returns the first collision between local inputs and inherited options.
+///
+/// The caller validates each set independently before calling this function.
+/// Reuse the same spelling channels and grouped-input rules as local validation.
+pub fn first_inherited_input_collision<'a>(
+    local: &'a [PublicInput<'a>],
+    inherited: &'a [PublicInput<'a>],
+) -> Option<InputCollision<'a>> {
+    local.iter().find_map(|current| {
+        inherited
+            .iter()
+            .find_map(|option| overlap(*current, *option))
+    })
+}
+
 /// Tests one declaration against earlier declarations in the same command scope.
 pub const fn input_conflicts_with_previous(inputs: &[PublicInput<'_>], index: usize) -> bool {
     index < inputs.len() && collision_with_previous(inputs, index).is_some()
