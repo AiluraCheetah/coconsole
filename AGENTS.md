@@ -43,6 +43,16 @@ optional (no mandatory Tokio); do not introduce TUI, speculative abstractions
 or unused capability scaffolds. Do not confuse reserved JSON feature wiring
 with an implementation.
 
+## Rust agent skills
+
+Use these repo-local workflows alongside the instructions above:
+
+- [rust-implement](.agents/skills/rust-implement/SKILL.md) for implementing or refactoring Rust.
+- [rust-review](.agents/skills/rust-review/SKILL.md) for reviewing code and PRs.
+- [rust-verify](.agents/skills/rust-verify/SKILL.md) for local checks and verifying the latest GitHub run.
+
+These skills do not replace the specification, ADRs, or repository checks.
+
 ## Development and verification
 
 From the workspace root, after the documented toolchain setup:
