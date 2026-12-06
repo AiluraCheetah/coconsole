@@ -1,0 +1,12 @@
+[package]
+name = "coconsole-poc-toml-persistence"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+tempfile = "3"
+toml_edit = "0.23"

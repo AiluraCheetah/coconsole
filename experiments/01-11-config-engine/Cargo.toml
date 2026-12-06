@@ -1,0 +1,16 @@
+[package]
+name = "coconsole-poc-config-engine"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[workspace]
+
+[features]
+default = []
+with-figment = ["dep:figment"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+figment = { version = "0.10.19", optional = true }
