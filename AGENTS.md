@@ -19,51 +19,67 @@ documents an exception in § Repository-specific conventions with its reason.
 
 ## Defaults
 
-Link these; do not restate them:
+- [Contribution policy](.github/workflows/policy.yml) and [Rust CI](docs/ci.md)
+  run separately; reproduce Rust failures with [local quality checks](docs/quality.md).
+- [The organization contract](.ailura/standards/contract.toml) and
+  [conventions](.ailura/agents/organization-conventions.md) govern issues and PRs.
+- [Install the pinned development toolchain](docs/development.md). The pinned
+  toolchain is not the eventual consumer MSRV.
 
-- [.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md) — mandatory.
-- [.github/workflows/policy.yml](.github/workflows/policy.yml) — the gate; complete.
-- [.ailura/standards/contract.toml](.ailura/standards/contract.toml) — the canonical issue and PR contract.
-- [.ailura/standards/guides/issues.md](.ailura/standards/guides/issues.md),
-  [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/),
-  [.github/PULL_REQUEST_TEMPLATE/](.github/PULL_REQUEST_TEMPLATE/),
-  [.github/CODEOWNERS](.github/CODEOWNERS) — the standard artifacts.
+## Repository scope and architecture
 
-The policy workflow is the only workflow introduced by this adoption. Rust CI is tracked separately in #9.
+Use the [normative specification](docs/specifications/README.md) for approved
+requirements, the [ADRs](docs/decisions/README.md) for decisions and review
+history, and the [stage plan](plan/README.md) for delivery order. For the
+current task, check the linked GitHub issue, its blockers and acceptance
+criteria before editing. Follow deeper instructions if a subdirectory adds them.
 
-## Repository scope
+`crates/` contains seven Rust 2024 scaffold packages. Use the
+[crate graph](docs/architecture/crate-boundaries.md) to locate ownership before
+adding dependencies. The public component API stays declarative; do not
+introduce a parallel manual API or manual factories. Prefer normal Rust
+ownership, lazy DI and separate sync/async paths. Keep optional capabilities
+optional (no mandatory Tokio); do not introduce TUI, speculative abstractions
+or unused capability scaffolds. Do not confuse reserved JSON feature wiring
+with an implementation.
 
-This baseline applies to the whole repository. Keep work within the scope of the linked issue.
+## Development and verification
 
-## Repository context
+From the workspace root, after the documented toolchain setup:
 
-`references/` contains approved design inputs; `plan/` contains the staged work plan. There is no implementation or runnable entry point yet.
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo check --workspace --locked
+cargo test --workspace --locked
+cargo check -p coconsole --no-default-features --locked
+python -m unittest discover -s scripts -p "test_*.py"
+python scripts/check_architecture.py
+git diff --check
+```
 
-## Repository-specific conventions
+Python's command may be `python3` on your platform. The scaffold has no
+runnable framework commands. For behavior changes add acceptance-focused tests
+where the behavior lives, including compile-pass/fail cases for macro surfaces
+and feature/OS cases where applicable. Verify checks for the current commit;
+distinguish any skipped, unavailable or pending check from a pass.
 
-The policy job reports in the check summary rather than posting a status comment, so it does not need a dedicated write credential. The input override is recorded in [.ailura/standards/overrides.toml](.ailura/standards/overrides.toml). Project-specific coding guidance remains in #10.
+## Evidence, public changes and documentation
 
-## Development instructions
+Treat example syntax as illustrative until it compiles in an approved fixture.
+The [open evidence register](docs/specifications/open-evidence.md) identifies
+pending experiments and decisions; keep POCs isolated from production code.
+If a requirement is incomplete, look for its authoritative source and report
+what is still missing instead of inventing a contract. If evidence contradicts
+an approved decision or requires changing a public contract, preserve current
+behavior until the proposed change is reviewed through the
+[ADR process](docs/decisions/change-process.md).
 
-There is nothing to build or run in this checkout. The Rust toolchain and local workflow are tracked in #6.
-
-## Testing and validation
-
-Run `git diff --check` before staging and `git diff --cached --check` before committing. Both are silent on success and identify whitespace errors on failure. The GitHub policy workflow is linked above.
-
-## Git and pull requests
-
-Follow the organization conventions linked above and the form selected by the PR title type.
-
-## Documentation
-
-Keep the design references and the execution plan distinct. Do not present illustrative APIs or unimplemented behavior as shipping features.
-
-## Additional references
-
-- [Design references](references/README.md): start here for the approved design and its precedence rules.
-- [Project plan](plan/README.md): use this to locate the relevant stage and dependencies.
-- [Standards adoption record](.ailura/standards/adoption.md): source revision and validation notes.
+Keep Rustdoc, user-facing behavior, and the corresponding specification
+aligned. Link evidence in the PR, record any gaps, and leave implementation
+outside the issue scope for separate work. Project-specific policy deviations
+remain in the [standards overrides](.ailura/standards/overrides.toml); the
+policy summary uses no separate write credential.
 
 ## Completion requirements
 
