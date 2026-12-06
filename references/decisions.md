@@ -55,4 +55,4 @@ Status: approved design contracts unless marked pending. These grouped records c
 
 Descriptor representation; trait binding syntax; heterogeneous storage and Send/Sync/'static boundaries; concurrent cycle/cancellation algorithm; hook adapter inputs, pairing and edge cases; CommandOutput contract; machine stderr framing; Figment vs own loader; file locks and atomic-replace portability; metadata representation; MSRV; benchmark budgets; exact features/dependency graph. See [validation](validation.md). Do not reopen approved behavior without concrete evidence.
 
-The repository currently has an MIT LICENSE. Implement the dual-license agreement separately before release; this reference record does not itself change repository licensing.
+At the time of this design record, the repository had only an MIT license. The design record did not change the licensing; see the [repository license statement](../README.md#license) for the applied terms.

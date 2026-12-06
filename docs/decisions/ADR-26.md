@@ -19,7 +19,7 @@ Coordinated versions and documented changes help early users while measurements 
 
 ## Alternatives
 
-A fixed unverified MSRV and treating the current MIT license as already dual-licensed are not warranted.
+A fixed unverified MSRV and treating the original MIT-only license as already dual-licensed before Stage 00.06 are not warranted.
 
 ## Consequences
 

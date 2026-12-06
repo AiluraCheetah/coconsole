@@ -52,5 +52,7 @@ Windows and macOS. Choose MSRV from demonstrated needs and dependencies, with
 1.85 as the minimum possible version, not a promise to support 1.85. Coordinate
 crate versions initially and document breaking changes during alpha. Public
 distribution targets GitHub and crates.io; documentation and Rustdoc are in
-English. The target license is MIT OR Apache-2.0, but the existing LICENSE is
-MIT until Stage 00.06 applies the dual-license decision.
+English. The license is MIT OR Apache-2.0; see the
+[repository license statement](../../README.md#license). Stage 00.04 must
+inherit that exact expression in Cargo manifests (tracked in
+[issue #7](https://github.com/ailuracollective/coconsole/issues/7)).
