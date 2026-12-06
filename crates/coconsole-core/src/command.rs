@@ -3,6 +3,19 @@
 //! These types preserve static declaration information and keep typed invoker
 //! construction separate from parsing, execution, I/O and registration.
 
+/// Execution mode represented at the typed boundary.
+///
+/// This distinguishes synchronous and asynchronous execution contracts without
+/// selecting a runner or requiring an async runtime.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum ExecutionMode {
+    /// Synchronous execution: the handler runs directly and produces a value.
+    Sync,
+    /// Asynchronous execution: the handler produces a future; polling is left
+    /// to a later integration layer.
+    Async,
+}
+
 /// Static declaration information for a command.
 ///
 /// The metadata type is caller-owned so the effective metadata model can evolve
@@ -42,6 +55,11 @@ impl<H> SyncInvoker<H> {
     pub const fn handler(&self) -> &H {
         &self.handler
     }
+
+    /// The execution mode represented by this invoker.
+    pub const fn execution_mode(&self) -> ExecutionMode {
+        ExecutionMode::Sync
+    }
 }
 
 /// A typed asynchronous command invoker.
@@ -62,6 +80,11 @@ impl<H> AsyncInvoker<H> {
     /// The typed asynchronous handler.
     pub const fn handler(&self) -> &H {
         &self.handler
+    }
+
+    /// The execution mode represented by this invoker.
+    pub const fn execution_mode(&self) -> ExecutionMode {
+        ExecutionMode::Async
     }
 }
 
@@ -90,6 +113,11 @@ impl<M, H> SyncCommand<M, H> {
     pub const fn invoker(&self) -> &SyncInvoker<H> {
         &self.invoker
     }
+
+    /// The execution mode represented by this command contract.
+    pub const fn execution_mode(&self) -> ExecutionMode {
+        ExecutionMode::Sync
+    }
 }
 
 /// An asynchronous command contract: static declaration plus typed invoker.
@@ -117,11 +145,18 @@ impl<M, H> AsyncCommand<M, H> {
     pub const fn invoker(&self) -> &AsyncInvoker<H> {
         &self.invoker
     }
+
+    /// The execution mode represented by this command contract.
+    pub const fn execution_mode(&self) -> ExecutionMode {
+        ExecutionMode::Async
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AsyncCommand, AsyncInvoker, CommandDeclaration, SyncCommand, SyncInvoker};
+    use super::{
+        AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
+    };
     use core::future::{Future, Ready, ready};
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -183,5 +218,29 @@ mod tests {
         fn accepts_async<M, H>(_: &AsyncCommand<M, H>) {}
         accepts_sync(&sync);
         accepts_async(&async_command);
+    }
+
+    #[test]
+    fn execution_mode_is_represented_at_the_typed_boundary() {
+        let declaration = CommandDeclaration::new(Meta { name: "greet" });
+        let sync = SyncCommand::new(declaration, SyncInvoker::new(greet));
+        let async_command = AsyncCommand::new(declaration, AsyncInvoker::new(greet_async));
+
+        assert_eq!(sync.execution_mode(), ExecutionMode::Sync);
+        assert_eq!(sync.invoker().execution_mode(), ExecutionMode::Sync);
+        assert_eq!(async_command.execution_mode(), ExecutionMode::Async);
+        assert_eq!(
+            async_command.invoker().execution_mode(),
+            ExecutionMode::Async
+        );
+        assert_ne!(ExecutionMode::Sync, ExecutionMode::Async);
+
+        // The mode is available in const contexts (typed boundary, no runtime).
+        const SYNC_MODE: ExecutionMode =
+            SyncInvoker::<fn(&str) -> String>::new(greet).execution_mode();
+        const ASYNC_MODE: ExecutionMode =
+            AsyncInvoker::<fn(&str) -> Ready<String>>::new(greet_async).execution_mode();
+        assert_eq!(SYNC_MODE, ExecutionMode::Sync);
+        assert_eq!(ASYNC_MODE, ExecutionMode::Async);
     }
 }
