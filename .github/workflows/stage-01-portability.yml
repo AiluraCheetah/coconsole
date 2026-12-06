@@ -1,0 +1,47 @@
+---
+name: Stage 01 portability experiment
+
+"on":
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "experiments/01-15-platform-features/**"
+      - ".github/workflows/stage-01-portability.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portability-poc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Platform experiment (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            python: python3
+          - platform: windows
+            runner: windows-latest
+            python: python
+          - platform: macos
+            runner: macos-latest
+            python: python3
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select repository Rust toolchain
+        run: cargo --version
+      - name: Run isolated feature and OS matrix
+        run: ${{ matrix.python }} experiments/01-15-platform-features/run-matrix.py --output stage-01-portability.json
+      - name: Print reproducible result
+        if: ${{ !cancelled() && hashFiles('stage-01-portability.json') != '' }}
+        run: ${{ matrix.python }} -c "from pathlib import Path; print(Path('stage-01-portability.json').read_text(encoding='utf-8'))"

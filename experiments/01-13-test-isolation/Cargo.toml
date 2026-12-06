@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "poc-01-13-test-isolation"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+tempfile = "3"

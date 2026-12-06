@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "poc-01-14-performance-baselines"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+clap = { version = "4", features = ["string"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+toml = { version = "1", optional = true }
+tokio = { version = "1", features = ["rt"], optional = true }
+
+[features]
+cli = ["dep:clap"]
+di = ["cli"]
+config = ["di", "dep:serde", "dep:toml"]
+async = ["config", "dep:tokio"]
+
+[profile.release]
+strip = "symbols"

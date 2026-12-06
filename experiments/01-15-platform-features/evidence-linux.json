@@ -1,0 +1,284 @@
+{
+  "os": "Linux",
+  "release": "6.18.64",
+  "architecture": "x86_64",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "variants": {
+    "minimal-sync-json-off": {
+      "flags": [
+        "--no-default-features"
+      ],
+      "expected_and_observed_optional_dependencies": [],
+      "tokio_multithread": false,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)"
+      ],
+      "tokio_feature_tree": [],
+      "passing_tests": [
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "non_utf8_unix_path_and_argument",
+        "unicode_path_and_argument"
+      ]
+    },
+    "default-json": {
+      "flags": [],
+      "expected_and_observed_optional_dependencies": [
+        "serde_json"
+      ],
+      "tokio_multithread": false,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "serde_json v1.0.154",
+        "itoa v1.0.19",
+        "memchr v2.8.4",
+        "serde_core v1.0.229",
+        "zmij v1.0.23"
+      ],
+      "tokio_feature_tree": [],
+      "passing_tests": [
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "feature_tests::json_data_round_trip",
+        "non_utf8_unix_path_and_argument",
+        "unicode_path_and_argument"
+      ]
+    },
+    "json-opt-in": {
+      "flags": [
+        "--no-default-features",
+        "--features",
+        "json"
+      ],
+      "expected_and_observed_optional_dependencies": [
+        "serde_json"
+      ],
+      "tokio_multithread": false,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "serde_json v1.0.154",
+        "itoa v1.0.19",
+        "memchr v2.8.4",
+        "serde_core v1.0.229",
+        "zmij v1.0.23"
+      ],
+      "tokio_feature_tree": [],
+      "passing_tests": [
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "feature_tests::json_data_round_trip",
+        "non_utf8_unix_path_and_argument",
+        "unicode_path_and_argument"
+      ]
+    },
+    "async-current-thread": {
+      "flags": [
+        "--no-default-features",
+        "--features",
+        "async"
+      ],
+      "expected_and_observed_optional_dependencies": [
+        "tokio"
+      ],
+      "tokio_multithread": false,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "tokio v1.54.1",
+        "pin-project-lite v0.2.19"
+      ],
+      "tokio_feature_tree": [
+        "tokio v1.54.1",
+        "tokio feature \"default\"",
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "poc-01-15-platform-features feature \"async\" (command-line)",
+        "tokio feature \"rt\"",
+        "poc-01-15-platform-features v0.0.0 (<experiment>) (*)"
+      ],
+      "passing_tests": [
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "feature_tests::current_thread_fixture",
+        "non_utf8_unix_path_and_argument",
+        "unicode_path_and_argument"
+      ]
+    },
+    "async-multithread-opt-in": {
+      "flags": [
+        "--no-default-features",
+        "--features",
+        "multithread"
+      ],
+      "expected_and_observed_optional_dependencies": [
+        "tokio"
+      ],
+      "tokio_multithread": true,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "tokio v1.54.1",
+        "pin-project-lite v0.2.19"
+      ],
+      "tokio_feature_tree": [
+        "tokio v1.54.1",
+        "tokio feature \"default\"",
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "poc-01-15-platform-features feature \"async\"",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "poc-01-15-platform-features feature \"tokio\"",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "tokio feature \"rt\"",
+        "poc-01-15-platform-features v0.0.0 (<experiment>) (*)",
+        "tokio feature \"rt-multi-thread\"",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "tokio feature \"rt-multi-thread\" (*)"
+      ],
+      "passing_tests": [
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "feature_tests::current_thread_fixture",
+        "feature_tests::multithread_opt_in_runs_on_workers",
+        "non_utf8_unix_path_and_argument",
+        "unicode_path_and_argument"
+      ]
+    },
+    "config-only": {
+      "flags": [
+        "--no-default-features",
+        "--features",
+        "config"
+      ],
+      "expected_and_observed_optional_dependencies": [
+        "toml"
+      ],
+      "tokio_multithread": false,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "toml v1.2.3+spec-1.1.0",
+        "serde_core v1.0.229",
+        "serde_spanned v1.1.3",
+        "serde_core v1.0.229",
+        "toml_datetime v1.1.3+spec-1.1.0",
+        "serde_core v1.0.229",
+        "toml_parser v1.1.7+spec-1.1.0",
+        "winnow v1.0.5",
+        "toml_writer v1.2.0+spec-1.1.0",
+        "winnow v1.0.5"
+      ],
+      "tokio_feature_tree": [],
+      "passing_tests": [
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "feature_tests::toml_fixture",
+        "non_utf8_unix_path_and_argument",
+        "unicode_path_and_argument"
+      ]
+    },
+    "signals-locks": {
+      "flags": [
+        "--no-default-features",
+        "--features",
+        "signals,locks"
+      ],
+      "expected_and_observed_optional_dependencies": [
+        "ctrlc",
+        "fs2"
+      ],
+      "tokio_multithread": false,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "ctrlc v3.5.4",
+        "nix v0.32.0",
+        "bitflags v2.13.2",
+        "cfg-if v1.0.5",
+        "libc v0.2.191",
+        "cfg_aliases v0.2.2",
+        "fs2 v0.4.3",
+        "libc v0.2.191"
+      ],
+      "tokio_feature_tree": [],
+      "passing_tests": [
+        "advisory_file_lock_contends_across_processes",
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "non_utf8_unix_path_and_argument",
+        "real_sigint_after_handler_ready",
+        "unicode_path_and_argument"
+      ]
+    },
+    "all": {
+      "flags": [
+        "--all-features"
+      ],
+      "expected_and_observed_optional_dependencies": [
+        "ctrlc",
+        "fs2",
+        "serde_json",
+        "tokio",
+        "toml"
+      ],
+      "tokio_multithread": true,
+      "normal_build_tree": [
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "ctrlc v3.5.4",
+        "nix v0.32.0",
+        "bitflags v2.13.2",
+        "cfg-if v1.0.5",
+        "libc v0.2.191",
+        "cfg_aliases v0.2.2",
+        "fs2 v0.4.3",
+        "libc v0.2.191",
+        "serde_json v1.0.154",
+        "itoa v1.0.19",
+        "memchr v2.8.4",
+        "serde_core v1.0.229",
+        "zmij v1.0.23",
+        "tokio v1.54.1",
+        "pin-project-lite v0.2.19",
+        "toml v1.2.3+spec-1.1.0",
+        "serde_core v1.0.229",
+        "serde_spanned v1.1.3",
+        "serde_core v1.0.229",
+        "toml_datetime v1.1.3+spec-1.1.0",
+        "serde_core v1.0.229",
+        "toml_parser v1.1.7+spec-1.1.0",
+        "winnow v1.0.5",
+        "toml_writer v1.2.0+spec-1.1.0",
+        "winnow v1.0.5"
+      ],
+      "tokio_feature_tree": [
+        "tokio v1.54.1",
+        "tokio feature \"default\"",
+        "poc-01-15-platform-features v0.0.0 (<experiment>)",
+        "poc-01-15-platform-features feature \"async\" (command-line)",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "poc-01-15-platform-features feature \"config\" (command-line)",
+        "poc-01-15-platform-features feature \"default\" (command-line)",
+        "poc-01-15-platform-features feature \"json\" (command-line)",
+        "poc-01-15-platform-features feature \"default\" (command-line)",
+        "poc-01-15-platform-features feature \"locks\" (command-line)",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "poc-01-15-platform-features feature \"signals\" (command-line)",
+        "poc-01-15-platform-features feature \"tokio\"",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "tokio feature \"rt\"",
+        "poc-01-15-platform-features v0.0.0 (<experiment>) (*)",
+        "tokio feature \"rt-multi-thread\"",
+        "poc-01-15-platform-features feature \"multithread\" (command-line)",
+        "tokio feature \"rt-multi-thread\" (*)"
+      ],
+      "passing_tests": [
+        "advisory_file_lock_contends_across_processes",
+        "early_pipe_close_returns_explicit_code",
+        "explicit_exit_codes_survive_child_process_boundary",
+        "feature_tests::current_thread_fixture",
+        "feature_tests::json_data_round_trip",
+        "feature_tests::multithread_opt_in_runs_on_workers",
+        "feature_tests::toml_fixture",
+        "non_utf8_unix_path_and_argument",
+        "real_sigint_after_handler_ready",
+        "unicode_path_and_argument"
+      ]
+    }
+  }
+}
