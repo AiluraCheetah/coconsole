@@ -7,6 +7,7 @@
 pub mod command;
 pub mod error;
 pub mod metadata;
+pub mod outcome;
 
 /// Stable identity carried from application composition into invocation.
 #[derive(Clone, Debug, Eq, PartialEq)]
