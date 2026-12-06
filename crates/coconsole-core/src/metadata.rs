@@ -147,6 +147,44 @@ pub enum Validation {
     CustomUnrepresentable,
 }
 
+/// Canonical rules for one named option, independent of a parser or syntax.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FlagRules<'a> {
+    default: Option<&'a str>,
+    requires: &'a [CommandName<'a>],
+    conflicts: &'a [CommandName<'a>],
+}
+
+impl<'a> FlagRules<'a> {
+    /// Names refer to effective long spellings, without the leading `--`.
+    pub const fn new(
+        default: Option<&'a str>,
+        requires: &'a [CommandName<'a>],
+        conflicts: &'a [CommandName<'a>],
+    ) -> Self {
+        Self {
+            default,
+            requires,
+            conflicts,
+        }
+    }
+
+    /// The fallback literal for an absent, value-bearing option.
+    pub const fn default_value(self) -> Option<&'a str> {
+        self.default
+    }
+
+    /// Options that must be supplied explicitly with this one.
+    pub const fn requires(self) -> &'a [CommandName<'a>] {
+        self.requires
+    }
+
+    /// Options that cannot be supplied explicitly with this one.
+    pub const fn conflicts(self) -> &'a [CommandName<'a>] {
+        self.conflicts
+    }
+}
+
 /// A public command input carried by metadata.
 ///
 /// Injection-only parameters are intentionally absent from this type.
@@ -155,6 +193,7 @@ pub struct PublicInput<'a> {
     name: CommandName<'a>,
     kind: InputKind<'a>,
     validation: Validation,
+    rules: Option<FlagRules<'a>>,
 }
 
 impl<'a> PublicInput<'a> {
@@ -164,7 +203,19 @@ impl<'a> PublicInput<'a> {
             name,
             kind,
             validation,
+            rules: None,
         }
+    }
+
+    /// Attach declared flag rules for effective metadata consumers.
+    pub const fn with_flag_rules(mut self, rules: FlagRules<'a>) -> Self {
+        self.rules = Some(rules);
+        self
+    }
+
+    /// Rules authored for this option, if any.
+    pub const fn flag_rules(&self) -> Option<FlagRules<'a>> {
+        self.rules
     }
 
     /// The effective public name of this input.

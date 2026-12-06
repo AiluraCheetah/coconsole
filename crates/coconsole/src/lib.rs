@@ -2,6 +2,8 @@
 
 pub use coconsole_macros::{Args, command};
 
+mod flag_rules;
+
 #[doc(hidden)]
 pub mod __internal {
     //! Coordinated generated-code ABI; not a supported extension API.
@@ -11,12 +13,13 @@ pub mod __internal {
     //! are coordinated with the macro implementation and may change without a
     //! semver-stable manual-API guarantee.
 
+    pub use crate::flag_rules::{bind_value_flag, validate_flag_rules};
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
     };
     pub use coconsole_core::error::CommandError;
     pub use coconsole_core::metadata::{
-        CommandIdentity, CommandMetadata, CommandName, FlagMode, InputKind, PublicInput,
+        CommandIdentity, CommandMetadata, CommandName, FlagMode, FlagRules, InputKind, PublicInput,
         SchemaVersion, ShortFlag, Validation, input_conflicts_with_previous,
     };
 
@@ -71,7 +74,7 @@ pub mod __internal {
         parse_required(name, value, "option", "--")
     }
 
-    fn parse_required<T: core::str::FromStr>(
+    pub(crate) fn parse_required<T: core::str::FromStr>(
         name: &str,
         input: Option<&str>,
         kind: &str,

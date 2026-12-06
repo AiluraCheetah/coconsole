@@ -68,8 +68,18 @@ For the initial named-option slice, `#[flag(short = 'j')]` supplies one
 explicit short spelling; omitting it MUST NOT infer one. A primitive
 `bool` flag is a switch: present means `true`, absent means `false`, and
 it does not accept a value. A required value-bearing option consumes one
-value through either spelling. Counts, negation, defaults, and further
-aliases are not defined by this slice.
+value through either spelling. Counts, negation, and further aliases are
+not defined by this slice.
+
+For a scalar value-taking named option, an explicit value takes precedence
+over a declared default. Missing or invalid explicit values are usage
+errors, not a reason to fall back. Requirements and conflicts use explicit
+occurrences of canonical option names, including declared short spellings
+resolved to those names. A default neither activates nor fulfills a
+requirement and does not cause a conflict. Validate the relations before
+invocation. Custom validation remains marked as not representable when
+machine metadata cannot express it. Attribute syntax for these rules and
+production Clap wiring are outside this slice.
 
 **Illustrative Rust (uncompiled; not a finalized signature or API):**
 
