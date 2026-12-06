@@ -10,3 +10,6 @@ mod support;
     reason = "descriptor and annotation callers follow stage 03.04"
 )]
 mod signature;
+
+#[expect(dead_code, reason = "the public annotation is wired in stage 03.02")]
+mod descriptor;

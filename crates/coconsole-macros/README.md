@@ -29,7 +29,15 @@ generics, borrowed injection, unsafe and destructured handlers, conflicting
 markers and opaque returns. Signature analysis preserves explicit types for
 Rust to resolve; it does not infer compatibility from their spelling.
 
-Command semantics, descriptors, conditional declarations, macro re-exports
-and result normalization are deferred. The probes do not promise a specific
+Stage 03.03 generates the core declaration and typed sync/async invoker
+without moving type tokens into a child module. The fixture supplies
+canonical core metadata as a const expression, tests both invokers against
+direct calls with `super::` types and a renamed facade, and verifies that a
+duplicate sibling name fails to compile. The caller of the generator supplies
+the metadata and sibling name; neither public naming nor registration is
+specified by this probe.
+
+Command semantics, the public attribute, conditional declarations, macro
+re-exports and result normalization are deferred. The probes do not promise a specific
 attribute grammar, support for multiple facade aliases, or a consumer MSRV.
 The macro dependencies execute on the build host, not in the runtime binary.

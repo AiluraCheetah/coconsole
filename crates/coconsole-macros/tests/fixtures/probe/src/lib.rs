@@ -82,3 +82,42 @@ pub fn signature_probe(args: TokenStream, item: TokenStream) -> TokenStream {
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
+
+#[path = "../../../../src/descriptor.rs"]
+mod descriptor;
+
+#[proc_macro_attribute]
+pub fn descriptor_probe(args: TokenStream, item: TokenStream) -> TokenStream {
+    let name = parse_macro_input!(args as syn::Ident);
+    let function = parse_macro_input!(item as ItemFn);
+    let outcome = (|| -> Result<proc_macro2::TokenStream> {
+        let analysis = signature::analyze(&function.sig)?;
+        let handler = &function.sig.ident;
+        let facade = support::facade_path(handler.span())?;
+        let metadata_type = syn::parse_quote!(::coconsole_core::metadata::CommandMetadata<'static>);
+        let metadata = syn::parse_quote!({
+            use ::coconsole_core::metadata::{
+                CommandIdentity, CommandMetadata, CommandName, SchemaVersion,
+            };
+            let authored = CommandName::new(stringify!(#handler));
+            CommandMetadata::new(
+                CommandIdentity::new(authored, authored, &[]),
+                SchemaVersion::new(1),
+                &[],
+            )
+        });
+        let generated = descriptor::emit(
+            &name,
+            handler,
+            &function.vis,
+            &analysis,
+            &facade,
+            &metadata_type,
+            &metadata,
+        );
+        Ok(quote!(#function #generated))
+    })();
+    outcome
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}

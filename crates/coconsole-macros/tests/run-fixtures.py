@@ -16,6 +16,10 @@ def run_case(directory, target, alias, source, *, errors=None):
     directory.mkdir()
     shutil.copyfile(ROOT / "Cargo.lock", directory / "Cargo.lock")
     (directory / "main.rs").write_bytes((TESTS / "fixtures" / source).read_bytes())
+    core_dep = ""
+    if source.startswith("descriptor"):
+        core = json.dumps((ROOT / "crates/coconsole-core").as_posix())
+        core_dep = f"coconsole-core = {{ path = {core} }}"
     (directory / "Cargo.toml").write_text(
         f"""[package]
 name = "macro-fixture"
@@ -29,6 +33,7 @@ path = "main.rs"
 [dependencies]
 {alias} = {{ package = "coconsole", path = {json.dumps((ROOT / "crates/coconsole").as_posix())}, default-features = false }}
 coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posix())} }}
+{core_dep}
 """,
         encoding="utf-8",
     )
@@ -80,7 +85,13 @@ def main():
             ("use only one input marker per command parameter", 16, b"#[flag]"),
             ("command signatures need an explicit type; opaque, inferred and macro types are unsupported", 19, b"impl Sized"),
         })
-    print("PASS: facade aliases, signature classification, and source-spanned diagnostics.")
+        run_case(work / "descriptor", work / "target", "renamed_facade", "descriptor.rs")
+        run_case(
+            work / "descriptor-collision", work / "target", "renamed_facade",
+            "descriptor-collision.rs",
+            errors={("the name `descriptor` is defined multiple times", 6, b"fn descriptor()")},
+        )
+    print("PASS: facade aliases, signature analysis, typed descriptors, and diagnostics.")
 
 
 
