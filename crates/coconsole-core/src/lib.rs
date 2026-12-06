@@ -4,6 +4,8 @@
 //! composed commands live here. Persistent configuration loading and storage
 //! remain the responsibility of `coconsole-config`.
 
+pub mod command;
+
 /// Stable identity carried from application composition into invocation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApplicationIdentity {
