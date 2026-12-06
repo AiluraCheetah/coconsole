@@ -6,6 +6,7 @@
 
 pub mod command;
 pub mod error;
+pub mod lifecycle;
 pub mod metadata;
 pub mod outcome;
 
