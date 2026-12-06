@@ -3,7 +3,8 @@
 use core::fmt;
 
 use coconsole_core::metadata::{
-    CommandMetadata, first_input_collision, validate_command_spellings,
+    CommandIdentity, CommandMetadata, CommandName, first_input_collision,
+    validate_command_identities,
 };
 
 /// Opaque companion emitted by the command attribute.
@@ -44,36 +45,38 @@ pub const fn generated_command<D>(
 
 /// Collects command declarations explicitly during application composition.
 pub struct Commands {
-    declarations: Vec<CommandMetadata<'static>>,
+    scope: CommandSet,
 }
 
 impl Commands {
-    /// Run an explicit registration function and publish only a valid set.
-    pub fn compose(register: impl FnOnce(&mut Self)) -> Result<CommandSet, RegistrationError> {
-        let mut commands = Self {
-            declarations: Vec::new(),
-        };
-        register(&mut commands);
-
-        validate_command_spellings(&commands.declarations).map_err(|collision| {
-            RegistrationError::DuplicateSpelling {
-                spelling: collision.spelling.as_str(),
-                first: collision.first.as_str(),
-                second: collision.second.as_str(),
-            }
-        })?;
-        for metadata in &commands.declarations {
-            let command = metadata.identity().effective_name().as_str();
-            if let Some(collision) = first_input_collision(metadata.inputs()) {
-                return Err(RegistrationError::DuplicateInput {
-                    command,
-                    input: collision.name(),
-                });
-            }
+    fn empty() -> Self {
+        Self {
+            scope: CommandSet {
+                entries: Vec::new(),
+            },
         }
-        Ok(CommandSet {
-            declarations: commands.declarations,
-        })
+    }
+
+    /// Run an explicit registration function and publish only a valid tree.
+    pub fn compose(register: impl FnOnce(&mut Self)) -> Result<CommandSet, RegistrationError> {
+        let mut commands = Self::empty();
+        register(&mut commands);
+        commands.scope.validate()?;
+        Ok(commands.scope)
+    }
+
+    /// Compose a named group using an ordinary registration function.
+    ///
+    /// The name is one CLI token, not an option or a path. The group's children
+    /// share a scope distinct from their parent's scope.
+    pub fn group(&mut self, name: &'static str, register: impl FnOnce(&mut Self)) {
+        let mut children = Self::empty();
+        register(&mut children);
+        let name = CommandName::new(name);
+        self.scope.entries.push(Entry::Group {
+            identity: CommandIdentity::new(name, name, &[]),
+            children: children.scope,
+        });
     }
 
     /// Include the companion declaration emitted by `#[command]`.
@@ -99,32 +102,122 @@ impl Commands {
     /// let _ = Commands::compose(|commands| commands.register(Handwritten));
     /// ```
     pub fn register<D>(&mut self, descriptor: CommandDescriptor<D>) {
-        self.declarations
-            .push((descriptor.read_metadata)(&descriptor.declaration));
+        let metadata = (descriptor.read_metadata)(&descriptor.declaration);
+        self.scope.entries.push(Entry::Command(metadata));
     }
 }
 
-/// A validated command set in explicit registration order.
+#[derive(Debug)]
+enum Entry {
+    Command(CommandMetadata<'static>),
+    Group {
+        identity: CommandIdentity<'static>,
+        children: CommandSet,
+    },
+}
+
+impl Entry {
+    fn identity(&self) -> &CommandIdentity<'static> {
+        match self {
+            Self::Command(metadata) => metadata.identity(),
+            Self::Group { identity, .. } => identity,
+        }
+    }
+}
+
+/// A validated scope of commands and groups in explicit registration order.
 #[derive(Debug)]
 pub struct CommandSet {
-    declarations: Vec<CommandMetadata<'static>>,
+    entries: Vec<Entry>,
 }
 
 impl CommandSet {
-    /// Canonical names in registration order, without expanding aliases.
+    /// Canonical names of immediate commands and groups, in registration order.
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
-        self.declarations
+        self.entries
             .iter()
-            .map(|command| command.identity().effective_name().as_str())
+            .map(|entry| entry.identity().effective_name().as_str())
     }
 
-    /// Match a canonical spelling or explicit alias and return its canonical name.
+    /// Match an immediate command or group and return its canonical name.
     pub fn resolve(&self, spelling: &str) -> Option<&str> {
-        self.declarations
+        self.find(spelling)
+            .map(|entry| entry.identity().effective_name().as_str())
+    }
+
+    /// Find the validated child scope of an immediate group.
+    pub fn subcommands(&self, spelling: &str) -> Option<&Self> {
+        match self.find(spelling)? {
+            Entry::Group { children, .. } => Some(children),
+            Entry::Command(_) => None,
+        }
+    }
+
+    /// Resolve a complete route to a command and return its canonical segments.
+    ///
+    /// The input contains command/group spellings only, not arguments or flags.
+    /// Missing segments, group-only paths, and extra segments after a command
+    /// do not select a command.
+    pub fn resolve_path(&self, path: &[&str]) -> Option<Vec<&str>> {
+        let (leaf, parents) = path.split_last()?;
+        let mut canonical = Vec::with_capacity(path.len());
+        let mut scope = self;
+        for parent in parents {
+            let Entry::Group { identity, children } = scope.find(parent)? else {
+                return None;
+            };
+            canonical.push(identity.effective_name().as_str());
+            scope = children;
+        }
+        let Entry::Command(metadata) = scope.find(leaf)? else {
+            return None;
+        };
+        canonical.push(metadata.identity().effective_name().as_str());
+        Some(canonical)
+    }
+
+    fn find(&self, spelling: &str) -> Option<&Entry> {
+        self.entries
             .iter()
-            .map(CommandMetadata::identity)
-            .find(|identity| identity.matches(spelling))
-            .map(|identity| identity.effective_name().as_str())
+            .find(|entry| entry.identity().matches(spelling))
+    }
+
+    fn validate(&self) -> Result<(), RegistrationError> {
+        validate_command_identities(self.entries.iter().map(Entry::identity)).map_err(
+            |collision| RegistrationError::DuplicateSpelling {
+                spelling: collision.spelling.as_str(),
+                first: collision.first.as_str(),
+                second: collision.second.as_str(),
+            },
+        )?;
+        for entry in &self.entries {
+            let name = entry.identity().effective_name().as_str();
+            match entry {
+                Entry::Command(metadata) => {
+                    if let Some(collision) = first_input_collision(metadata.inputs()) {
+                        return Err(RegistrationError::DuplicateInput {
+                            command: name,
+                            input: collision.name(),
+                        });
+                    }
+                }
+                Entry::Group { children, .. } => {
+                    if name.is_empty()
+                        || name.starts_with('-')
+                        || name.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+                    {
+                        return Err(RegistrationError::InvalidGroupName { name });
+                    }
+                    children
+                        .validate()
+                        .map_err(|source| RegistrationError::InGroup {
+                            group: name,
+                            source: Box::new(source),
+                        })?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -139,6 +232,18 @@ pub enum RegistrationError {
         first: &'static str,
         /// The later declaration's Rust name.
         second: &'static str,
+    },
+    /// A group name was not a single non-option token.
+    InvalidGroupName {
+        /// The invalid group name.
+        name: &'static str,
+    },
+    /// A child scope contained invalid metadata.
+    InGroup {
+        /// The canonical group containing the error.
+        group: &'static str,
+        /// The error in that group's scope.
+        source: Box<RegistrationError>,
     },
     /// Input names, aliases or short spellings collided within one command.
     DuplicateInput {
@@ -160,6 +265,8 @@ impl fmt::Display for RegistrationError {
                 f,
                 "command spelling '{spelling}' is shared by '{first}' and '{second}'",
             ),
+            Self::InvalidGroupName { name } => write!(f, "invalid command group name {name:?}"),
+            Self::InGroup { group, source } => write!(f, "group '{group}': {source}"),
             Self::DuplicateInput { command, input } => write!(
                 f,
                 "command '{command}' has conflicting CLI input metadata at '{input}'",
@@ -168,7 +275,14 @@ impl fmt::Display for RegistrationError {
     }
 }
 
-impl std::error::Error for RegistrationError {}
+impl std::error::Error for RegistrationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InGroup { source, .. } => Some(source.as_ref()),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -176,6 +290,71 @@ mod tests {
     use coconsole_core::metadata::{
         CommandIdentity, CommandName, InputKind, PublicInput, SchemaVersion, Validation,
     };
+
+    fn register_aliased(commands: &mut Commands) {
+        // Technical metadata fixture: public alias declaration syntax is separate.
+        commands.register(generated_command((), |_| {
+            const ALIASES: &[CommandName<'static>] = &[CommandName::new("b")];
+            CommandMetadata::new(
+                CommandIdentity::new(
+                    CommandName::new("build"),
+                    CommandName::new("build"),
+                    ALIASES,
+                ),
+                SchemaVersion::new(1),
+                &[],
+            )
+        }));
+    }
+
+    #[test]
+    fn aliases_are_local_and_resolve_to_canonical_ancestry() {
+        // The alias can be reused in separate scopes, but does not appear in help names.
+        let scope = Commands::compose(|commands| {
+            commands.group("project", register_aliased);
+            commands.group("ci", register_aliased);
+        })
+        .unwrap();
+        assert_eq!(
+            scope.resolve_path(&["project", "b"]),
+            Some(vec!["project", "build"])
+        );
+        assert_eq!(scope.resolve_path(&["ci", "b"]), Some(vec!["ci", "build"]));
+        assert!(scope.resolve_path(&["b"]).is_none());
+        assert_eq!(
+            scope
+                .subcommands("project")
+                .unwrap()
+                .names()
+                .collect::<Vec<_>>(),
+            ["build"]
+        );
+    }
+
+    #[test]
+    fn a_command_alias_participates_in_the_same_scope_as_group_names() {
+        // Test both registration orders: neither type of node wins a collision.
+        for group_first in [false, true] {
+            let error = Commands::compose(|commands| {
+                if group_first {
+                    commands.group("b", |_| {});
+                    register_aliased(commands);
+                } else {
+                    register_aliased(commands);
+                    commands.group("b", |_| {});
+                }
+            })
+            .unwrap_err();
+            assert_eq!(
+                error,
+                RegistrationError::DuplicateSpelling {
+                    spelling: "b",
+                    first: if group_first { "b" } else { "build" },
+                    second: if group_first { "build" } else { "b" },
+                }
+            );
+        }
+    }
 
     #[test]
     fn invalid_input_metadata_prevents_composition() {
@@ -192,7 +371,8 @@ mod tests {
             SchemaVersion::new(1),
             INPUTS,
         );
-        let error = Commands::compose(|commands| commands.declarations.push(BAD)).unwrap_err();
+        let error = Commands::compose(|commands| commands.scope.entries.push(Entry::Command(BAD)))
+            .unwrap_err();
         assert_eq!(
             error,
             RegistrationError::DuplicateInput {

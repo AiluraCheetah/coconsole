@@ -32,6 +32,9 @@ pub fn register(commands: &mut Commands) {
 ~~~
 
 A descriptor preserves the original function, so the function can be invoked directly in unit tests. Name priority is registration > annotation > inferred kebab-case. Groups are ordinary Rust composition functions, not a mandatory module framework.
+The supported group call and nested route inspection are exercised by the
+[03.11 fixture](../crates/coconsole/tests/command_hierarchy.rs). The
+`.name(...).alias(...)` chain above is illustrative, not implemented by that slice.
 
 ## Arguments and services
 

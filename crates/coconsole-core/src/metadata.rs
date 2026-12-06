@@ -112,27 +112,34 @@ pub struct CommandSpellingCollision<'a> {
 pub fn validate_command_spellings<'a>(
     commands: &[CommandMetadata<'a>],
 ) -> Result<(), CommandSpellingCollision<'a>> {
-    for (index, command) in commands.iter().enumerate() {
-        let current = command.identity();
+    validate_command_identities(commands.iter().map(CommandMetadata::identity))
+}
+
+/// Validate identities that share a scope, including nodes without CLI inputs.
+pub fn validate_command_identities<'a, 'm>(
+    identities: impl Iterator<Item = &'m CommandIdentity<'a>> + Clone,
+) -> Result<(), CommandSpellingCollision<'a>>
+where
+    'a: 'm,
+{
+    for (index, current) in identities.clone().enumerate() {
         for (number, spelling) in current.spellings().enumerate() {
-            if current
+            let earlier = if current
                 .spellings()
                 .take(number)
                 .any(|earlier| earlier == spelling)
             {
+                Some(current)
+            } else {
+                identities
+                    .clone()
+                    .take(index)
+                    .find(|earlier| earlier.matches(spelling.as_str()))
+            };
+            if let Some(earlier) = earlier {
                 return Err(CommandSpellingCollision {
                     spelling,
-                    first: current.declared_name(),
-                    second: current.declared_name(),
-                });
-            }
-            if let Some(earlier) = commands[..index]
-                .iter()
-                .find(|command| command.identity().matches(spelling.as_str()))
-            {
-                return Err(CommandSpellingCollision {
-                    spelling,
-                    first: earlier.identity().declared_name(),
+                    first: earlier.declared_name(),
                     second: current.declared_name(),
                 });
             }
