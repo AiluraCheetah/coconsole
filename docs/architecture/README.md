@@ -46,6 +46,5 @@ primitives.
 
 Core does not depend on the facade, Clap or Tokio; the container does not depend
 on commands; configuration does not depend on the parser. Testing and
-developer tooling are not normal runtime dependencies. The exact dependency
-and Cargo feature graph belongs to [Stage 00.05](../../plan/00-project-foundation.md#substages)
-and the POCs, not to this overview. See [SPEC-22](../specifications/quality-and-packaging.md#spec-22).
+developer tooling are not normal runtime dependencies. The [crate boundary and edge allowlist](crate-boundaries.md) records
+the allowed graph and how to inspect Cargo’s effective features. See [SPEC-22](../specifications/quality-and-packaging.md#spec-22).

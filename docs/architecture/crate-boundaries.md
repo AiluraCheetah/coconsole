@@ -1,0 +1,74 @@
+# Workspace crate boundaries
+
+This is the allowed direct dependency graph, not a list of dependencies to
+install. An edge grants permission only when the crate actually uses it.
+[ADR-22](../decisions/ADR-22.md) and [SPEC-22](../specifications/quality-and-packaging.md#spec-22)
+define the design baseline. Stage [00.05](../../plan/00-project-foundation.md#substages)
+specifies the boundary; [00.08](../../plan/00-project-foundation.md#substages)
+enforces it. The [feature and dependency POC](../specifications/open-evidence.md#poc-11)
+evaluates the effective graph.
+
+## Direct internal edges
+
+An arrow points from a consumer to a dependency. The table is an allowlist;
+unlisted internal edges are forbidden in every target and feature combination.
+No internal Cargo build-dependency edges are planned. Additional crates or
+edges require a documented need and architectural review before adoption.
+
+| Consumer | Responsibility | Allowed normal internal dependencies | Allowed internal dev dependencies |
+| --- | --- | --- | --- |
+| `coconsole-core` | Parser- and runtime-neutral contracts for commands, metadata, execution and failures | None | None |
+| `coconsole-container` | Service registry, graph validation, ownership and resolution; no command dispatch | `coconsole-core` | `coconsole-core` |
+| `coconsole-config` | Typed configuration, environment and paths, TOML load/store; no CLI parsing | `coconsole-core` | `coconsole-core` |
+| `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | None | None |
+| `coconsole` | Public declarative facade, composition, Clap adapter and optional runtime wiring | `coconsole-core`, `coconsole-container`, `coconsole-config` (optional), `coconsole-macros` (required host proc macro) | `coconsole-core`, `coconsole-container`, `coconsole-config`, `coconsole-macros` |
+| `coconsole-testing` | Isolated application fixtures and assertions | `coconsole`, `coconsole-core` | `coconsole`, `coconsole-core` |
+| `coconsole-cli` | Scaffolding and developer tools; no consumer runtime role | `coconsole` | `coconsole`, `coconsole-testing` |
+
+A dependency on a proc-macro crate is normally a Cargo dependency, compiled
+for the build host rather than linked into the consumer binary as runtime
+logic. Put end-to-end facade/macro coverage in downstream fixtures or the
+testing crate, not a reverse dev edge from the facade or macros to testing.
+One valid topological order is core/macros, container/config, facade, testing,
+then CLI (including dev edges). The normal graph reachable from the public
+facade must never include testing or CLI. Core must not acquire Clap, Tokio,
+or the facade; container may read core contracts but not command internals.
+Config does not depend on Clap or the parser adapter.
+
+## Generated versus supported interfaces
+
+Annotated functions and explicit composition of generated descriptors are
+the supported public API. Generated code may access public-but-hidden
+technical contracts through the facade, with paths and signatures verified by
+the [macro POC](../specifications/open-evidence.md#poc-01). Generating such a
+reference does not create a Cargo dependency from the macro crate back to the
+facade or permit handwritten component adapters or manual factories. Do not
+promise a specific hidden module name.
+
+## Features and audit
+
+- The facade always includes macros; JSON is default and disableable. Features
+  may be reserved in the scaffold without providing the behavior yet.
+- Synchronous minimum builds do not require Tokio. Async is optional;
+  multithreading is a separate declarative opt-in. Configuration and full
+  schema support are optional. No TUI feature exists or is planned.
+- Exact dependency versions and feature wiring are implementation/POC work.
+  A declared optional dependency or feature is not proof that it is absent
+  from a resolved graph: another selected package can enable it.
+
+Once the workspace exists, inspect declared edges, including `kind`,
+`optional`, `target`, and package identity:
+
+```sh
+cargo metadata --format-version 1 --no-deps
+cargo tree -p coconsole --no-default-features -e normal,build,features
+cargo tree -p coconsole -e normal,build,features
+cargo tree --workspace --all-features -e normal,build,features
+```
+
+Compare the separate minimal, default, and unified workspace outputs, not just
+the all-features tree. For optional feature paths that actually exist, add
+individual Cargo invocations per feature and target. Audit transitive edges
+and host/build dependencies as well as direct ones. Stage 00.08 adds a
+repeatable guard and a forbidden-edge fixture; it must not add runtime tooling
+dependencies.
