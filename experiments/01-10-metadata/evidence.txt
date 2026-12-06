@@ -1,0 +1,40 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Usage: coconsole-poc-metadata <COMMAND>
+
+Commands:
+  render  Render an artifact [alias: r]
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+{"aliases":["r"],"conflicts":[["fast","safe"]],"description":"Render an artifact","inputs":{"fast":{"default":false,"type":"boolean"},"format":{"choices":["text","summary"],"default":"text","type":"string"},"safe":{"default":false,"type":"boolean"},"tag":{"custom_validation":"not represented","maximum_count":null,"minimum_count":0,"occurrence_arity":1,"type":"array"}},"metadata_version":1,"name":"render"}
+business_initializations=0
+{"$id":"urn:coconsole:poc:decoded-command:v1","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"not":{"properties":{"fast":{"const":true},"safe":{"const":true}},"required":["fast","safe"]},"properties":{"fast":{"default":false,"type":"boolean"},"format":{"default":"text","enum":["text","summary"],"type":"string"},"safe":{"default":false,"type":"boolean"},"tag":{"$comment":"Additional validation not represented","items":{"type":"string"},"minItems":0,"type":"array"}},"type":"object"}
+business_initializations=0
+business_initializations=0
+root suggestions for r: render r
+alias flag suggestions for --f: --format --fast
+format suggestions: text summary
+executed render
+business_initializations=1

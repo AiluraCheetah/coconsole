@@ -1,0 +1,28 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+01 success/Early: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Output, Finally(3), Finally(2), Finally(1)]; stdout="answer\n"; stderr=[]; exit=0
+01 success/Deferred: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1), Output]; stdout="answer\n"; stderr=[]; exit=0
+02 before/Early: [Before(1), Before(2), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Before(2)", "secondary: Finally(2)"]; exit=1
+02 before/Deferred: [Before(1), Before(2), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Before(2)", "secondary: Finally(2)"]; exit=1
+03 handler/Early: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Handler", "secondary: Finally(1)"]; exit=1
+03 handler/Deferred: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Handler", "secondary: Finally(1)"]; exit=1
+04 after/Early: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: After(3)", "secondary: Finally(1)"]; exit=1
+04 after/Deferred: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: After(3)", "secondary: Finally(1)"]; exit=1
+05 cleanup/Early: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Output, Finally(3), Finally(2), Finally(1)]; stdout="answer\n"; stderr=["primary: Finally(3)", "secondary: Finally(1)"]; exit=1
+05 cleanup/Deferred: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Finally(3)", "secondary: Finally(1)"]; exit=1
+06 cancel/Early: [Before(1), Before(2), Before(3), Cancel, Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Cancel", "secondary: Finally(1)"]; exit=1
+06 cancel/Deferred: [Before(1), Before(2), Before(3), Cancel, Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Cancel", "secondary: Finally(1)"]; exit=1
+07 write/Early: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Output, Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Output", "secondary: Finally(1)"]; exit=1
+07 write/Deferred: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Finally(1)"]; exit=1
+08 write-only/Early: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Output, Finally(3), Finally(2), Finally(1)]; stdout=""; stderr=["primary: Output"]; exit=1
+08 write-only/Deferred: [Before(1), Before(2), Before(3), Handler, After(3), After(2), After(1), Finally(3), Finally(2), Finally(1), Output]; stdout=""; stderr=["primary: Output"]; exit=1

@@ -1,0 +1,39 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+coconsole-poc-output v0.0.0
+json-feature ('unit',) (0, '', '')
+json-feature ('exit',) (23, '', '')
+json-feature ('string',) (0, 'hello\nthere\n', '')
+json-feature ('count',) (0, 'count: 3\n', 'context\ncontinues\n')
+json-feature ('fail',) (1, '', 'context\ncontinues\nhandler failed\n')
+json-feature ('bad',) (2, '', 'invalid command\n')
+json-feature ('--json', 'count') (0, '{"count":3}\n', '')
+json-feature ('--json', 'unit') (0, '', '')
+json-feature ('--json', 'exit') (23, '', '')
+json-feature ('--json', 'bad') (2, '', '{"kind":"error","message":"invalid command","status":2}\n')
+json-feature ('--json', 'fail') (1, '', '{"kind":"error","message":"handler failed","status":1}\n')
+json-feature ('--json', '--lines', 'fail') (1, '', '{"kind":"diagnostic","message":"context\\ncontinues"}\n{"kind":"error","message":"handler failed","status":1}\n')
+json-feature ('--json', '--mixed', 'fail') (1, '', 'context\ncontinues\n{"kind":"error","message":"handler failed","status":1}\n')
+json-feature closed pipe: 1 '{"kind":"error","message":"primary output failed","status":1}\n'
+text-only ('unit',) (0, '', '')
+text-only ('exit',) (23, '', '')
+text-only ('string',) (0, 'hello\nthere\n', '')
+text-only ('count',) (0, 'count: 3\n', 'context\ncontinues\n')
+text-only ('fail',) (1, '', 'context\ncontinues\nhandler failed\n')
+text-only ('bad',) (2, '', 'invalid command\n')
+text-only ('--json', 'count') (2, '', 'JSON not compiled in\n')
