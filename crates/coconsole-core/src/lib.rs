@@ -4,6 +4,7 @@
 //! composed commands live here. Persistent configuration loading and storage
 //! remain the responsibility of `coconsole-config`.
 
+pub mod capability;
 pub mod command;
 pub mod error;
 pub mod lifecycle;
