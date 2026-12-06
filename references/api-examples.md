@@ -1,24 +1,34 @@
 # Illustrative API examples
 
-These examples document target ergonomics, not a released or compiled API. Attribute names and registration contracts reflect approved choices where specified; exact signatures and auxiliary methods require POCs.
+Except where identified as implemented, these examples document target
+ergonomics, not a released or compiled API. Attribute names and registration
+contracts reflect approved choices where specified; exact signatures and
+auxiliary methods require POCs.
 
 ## Root command
 
+Composition is implemented; production parsing and dispatch are not:
+
 ~~~rust
-use coconsole::prelude::*;
-use std::process::ExitCode;
+use coconsole::{Application, RegistrationError, command};
 
 #[command]
-fn greet(#[arg] name: String, console: Console) {
-    console.info(format!("Hello, {name}!"));
+fn sum_values(#[arg] left: i32, #[arg] right: i32) -> i64 {
+    i64::from(left) + i64::from(right)
 }
 
-fn main() -> ExitCode {
-    Application::new("greet").root(greet::COMMAND).run()
+fn main() -> Result<(), RegistrationError> {
+    let app = Application::new("sum").root(sum_values::COMMAND)?;
+    assert_eq!(app.name(), "sum");
+    Ok(())
 }
 ~~~
 
-Invocation: greet Coco. A synchronous binary must not require Tokio.
+The [standalone fixture](../crates/coconsole/tests/standalone_root.rs) exercises
+`sum 2 40` and `sum --help` at the parser-neutral boundary, not as production
+shell commands. There is no synthetic `sum-values` subcommand, separate
+application macro, or mandatory `console.rs`. The synchronous fixture does not
+require Tokio.
 
 ## Multi-command composition
 

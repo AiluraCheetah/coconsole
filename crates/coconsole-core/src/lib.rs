@@ -18,6 +18,11 @@ pub struct ApplicationIdentity {
 }
 
 impl ApplicationIdentity {
+    /// Creates an identity for parser-neutral application composition.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into() }
+    }
+
     /// The application name used as its user-facing invocation identity.
     pub fn name(&self) -> &str {
         &self.name
@@ -34,7 +39,7 @@ impl Application {
     /// Begin composing an application with its user-facing name.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
-            identity: ApplicationIdentity { name: name.into() },
+            identity: ApplicationIdentity::new(name),
         }
     }
 

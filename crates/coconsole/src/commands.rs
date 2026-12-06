@@ -23,6 +23,24 @@ pub struct CommandDescriptor<D> {
     read_metadata: fn(&D) -> CommandMetadata<'static>,
 }
 
+impl<D> CommandDescriptor<D> {
+    pub(crate) fn metadata(&self) -> CommandMetadata<'static> {
+        (self.read_metadata)(&self.declaration)
+    }
+}
+
+pub(crate) fn validate_inputs(
+    metadata: &CommandMetadata<'static>,
+) -> Result<(), RegistrationError> {
+    if let Some(collision) = first_input_collision(metadata.inputs()) {
+        return Err(RegistrationError::DuplicateInput {
+            command: metadata.identity().effective_name().as_str(),
+            input: collision.name(),
+        });
+    }
+    Ok(())
+}
+
 impl<D> core::ops::Deref for CommandDescriptor<D> {
     type Target = D;
 
@@ -102,7 +120,7 @@ impl Commands {
     /// let _ = Commands::compose(|commands| commands.register(Handwritten));
     /// ```
     pub fn register<D>(&mut self, descriptor: CommandDescriptor<D>) {
-        let metadata = (descriptor.read_metadata)(&descriptor.declaration);
+        let metadata = descriptor.metadata();
         self.scope.entries.push(Entry::Command(metadata));
     }
 }
@@ -193,14 +211,7 @@ impl CommandSet {
         for entry in &self.entries {
             let name = entry.identity().effective_name().as_str();
             match entry {
-                Entry::Command(metadata) => {
-                    if let Some(collision) = first_input_collision(metadata.inputs()) {
-                        return Err(RegistrationError::DuplicateInput {
-                            command: name,
-                            input: collision.name(),
-                        });
-                    }
-                }
+                Entry::Command(metadata) => validate_inputs(metadata)?,
                 Entry::Group { children, .. } => {
                     if name.is_empty()
                         || name.starts_with('-')

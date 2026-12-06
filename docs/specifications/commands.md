@@ -72,6 +72,18 @@ or an `Inject<T>` wrapper.
 subcommands, without requiring a `console.rs` file. Coexistence rules for root
 input and subcommands are not specified by this requirement.
 
+`Application::new("sum").root(sum_values::COMMAND)` takes the same
+generated companion as explicit command registration. It validates CLI input
+metadata before publishing the root. The standalone application name is the
+invocation identity; the handler's name does not become an argv prefix. The
+validated root cannot acquire a second root or a command set.
+
+Reproduce direct typed binding, help without input, and missing, malformed
+and excess inputs with `cargo test -p coconsole --test standalone_root --locked`.
+This fixture feeds normalized positional tokens to the generated binder and
+uses generated metadata for usage text. Production Clap integration, help
+rendering, dispatch and root/subcommand coexistence are not implemented here.
+
 ### SPEC-06
 
 **Signature boundary.** Initially support ordinary synchronous and asynchronous

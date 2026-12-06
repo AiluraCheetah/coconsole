@@ -3,6 +3,9 @@
 pub use coconsole_macros::{Args, command};
 pub use commands::{CommandSet, Commands, RegistrationError};
 
+pub use application::{Application, RootApplication};
+
+mod application;
 mod commands;
 mod flag_rules;
 
@@ -15,6 +18,7 @@ pub mod __internal {
     //! are coordinated with the macro implementation and may change without a
     //! semver-stable manual-API guarantee.
 
+    pub use crate::application::root_descriptor;
     pub use crate::commands::{CommandDescriptor, generated_command};
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
