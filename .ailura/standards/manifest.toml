@@ -1,0 +1,11 @@
+schema-version = 1
+modules = ["github-policy"]
+
+[source]
+channel = "rolling"
+
+[project]
+type = "single"
+
+[module-options."github-policy"]
+default-pr-template = "inside"

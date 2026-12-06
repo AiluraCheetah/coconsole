@@ -1,0 +1,4 @@
+[[input-overrides]]
+input = "enable-status-comment"
+value = "false"
+reason = "Publish policy results in the check summary without provisioning a dedicated write credential."
