@@ -12,7 +12,7 @@ ROOT = TESTS.parents[2]
 CARGO = os.environ.get("CARGO", "cargo")
 
 
-def run_case(directory, target, alias, source, *, invalid=False):
+def run_case(directory, target, alias, source, *, errors=None):
     directory.mkdir()
     shutil.copyfile(ROOT / "Cargo.lock", directory / "Cargo.lock")
     (directory / "main.rs").write_bytes((TESTS / "fixtures" / source).read_bytes())
@@ -32,13 +32,13 @@ coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posi
 """,
         encoding="utf-8",
     )
-    command = [CARGO, "check" if invalid else "run", "--offline", "--target-dir", str(target)]
-    if invalid:
+    command = [CARGO, "check" if errors else "run", "--offline", "--target-dir", str(target)]
+    if errors:
         command.append("--message-format=json")
     result = subprocess.run(command, cwd=directory, capture_output=True, text=True, check=False)
-    if not invalid and result.returncode == 0:
+    if not errors and result.returncode == 0:
         return
-    if invalid and result.returncode != 0:
+    if errors and result.returncode != 0:
         diagnostics = [
             msg["message"]
             for line in result.stdout.splitlines()
@@ -46,16 +46,19 @@ coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posi
             and (msg := json.loads(line)).get("reason") == "compiler-message"
             and msg["message"]["level"] == "error"
         ]
-        if len(diagnostics) == 1 and diagnostics[0]["message"] == "unsupported probe option":
-            primary = [span for span in diagnostics[0]["spans"] if span["is_primary"]]
-            file = (directory / "main.rs").read_bytes()
-            if (
-                len(primary) == 1
-                and Path(primary[0]["file_name"]).name == "main.rs"
-                and primary[0]["line_start"] == 3
-                and file[primary[0]["byte_start"]:primary[0]["byte_end"]] == b'rejected = "value"'
-            ):
-                return
+        observed = set()
+        data = (directory / "main.rs").read_bytes()
+        for error in diagnostics:
+            primary = [span for span in error["spans"] if span["is_primary"]]
+            if len(primary) == 1 and Path(primary[0]["file_name"]).name == "main.rs":
+                span = primary[0]
+                observed.add((
+                    error["message"],
+                    span["line_start"],
+                    data[span["byte_start"]:span["byte_end"]],
+                ))
+        if len(diagnostics) == len(errors) and observed == errors:
+            return
     raise SystemExit(f"{directory.name} did not match expectations:\n{result.stdout}\n{result.stderr}")
 
 
@@ -64,8 +67,21 @@ def main():
         work = Path(work)
         for alias in ("coconsole", "renamed"):
             run_case(work / alias, work / "target", alias, "consumer.rs")
-        run_case(work / "invalid", work / "target", "renamed", "unsupported.rs", invalid=True)
-    print("PASS: canonical and aliased facade paths; unsupported option points to its source.")
+        run_case(work / "invalid", work / "target", "renamed", "unsupported.rs", errors={
+            ("unsupported probe option", 3, b'rejected = "value"'),
+        })
+        run_case(work / "signature", work / "target", "renamed", "signature.rs")
+        run_case(work / "invalid-signatures", work / "target", "renamed", "invalid-signatures.rs",
+                 errors={
+            ("command handlers cannot declare generic parameters", 4, b"<T>"),
+            ("borrowed command injection is unsupported; use an owned service type", 7, b"(&'static u32)"),
+            ("command handlers cannot be unsafe", 10, b"unsafe"),
+            ("use a named command parameter without destructuring", 13, b"(a, b)"),
+            ("use only one input marker per command parameter", 16, b"#[flag]"),
+            ("command signatures need an explicit type; opaque, inferred and macro types are unsupported", 19, b"impl Sized"),
+        })
+    print("PASS: facade aliases, signature classification, and source-spanned diagnostics.")
+
 
 
 if __name__ == "__main__":

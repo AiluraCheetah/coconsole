@@ -27,3 +27,58 @@ fn expand(args: proc_macro2::TokenStream, function: ItemFn) -> Result<proc_macro
         };
     })
 }
+
+#[path = "../../../../src/signature.rs"]
+mod signature;
+
+#[proc_macro_attribute]
+pub fn signature_probe(args: TokenStream, item: TokenStream) -> TokenStream {
+    let expected = parse_macro_input!(args as syn::LitStr);
+    let mut function = parse_macro_input!(item as ItemFn);
+    let outcome = (|| -> Result<proc_macro2::TokenStream> {
+        let analysis = signature::analyze(&function.sig)?;
+        let output = match analysis.output {
+            signature::Return::ImplicitUnit => "unit".into(),
+            signature::Return::Declared(ty) => quote!(#ty).to_string(),
+        };
+        let parameters = analysis
+            .parameters
+            .iter()
+            .map(|parameter| {
+                let signature::Parameter {
+                    name,
+                    ty,
+                    source,
+                    marker,
+                } = parameter;
+                let marker = marker.map_or_else(String::new, |attribute| {
+                    let meta = &attribute.meta;
+                    quote!(#meta).to_string()
+                });
+                format!("{name}:{source:?}:{}:{marker}", quote!(#ty))
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        let observed = format!("{:?};{output};{parameters}", analysis.mode);
+        if expected.value() != observed {
+            return Err(syn::Error::new(
+                expected.span(),
+                format!("unexpected signature analysis: {observed}"),
+            ));
+        }
+        // Remove fixture-only markers so Rust type-checks the original handler.
+        for input in &mut function.sig.inputs {
+            if let syn::FnArg::Typed(input) = input {
+                input.attrs.retain(|attr| {
+                    !["arg", "flag", "args"]
+                        .iter()
+                        .any(|name| attr.path().is_ident(name))
+                });
+            }
+        }
+        Ok(quote!(#function))
+    })();
+    outcome
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}

@@ -4,3 +4,9 @@
 // first production annotation. Do not export a temporary macro to test them.
 #[expect(dead_code, reason = "first production caller belongs to stage 03.02")]
 mod support;
+
+#[expect(
+    dead_code,
+    reason = "descriptor and annotation callers follow stage 03.04"
+)]
+mod signature;
