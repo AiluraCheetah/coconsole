@@ -52,6 +52,13 @@ class ArchitectureTests(unittest.TestCase):
         self.assertIn("Forbidden core dependencies: clap",
                       guard.resolved({guard.CORE, "clap"}, minimal, minimal))
 
+    def test_core_rejects_facade_and_tokio(self):
+        minimal = {guard.FACADE, guard.MACROS}
+        self.assertIn("Forbidden core dependencies: coconsole",
+                      guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal))
+        self.assertIn("Forbidden core dependencies: tokio",
+                      guard.resolved({guard.CORE, "tokio"}, minimal, minimal))
+
 
 if __name__ == "__main__":
     unittest.main()
