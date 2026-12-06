@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-macros"
-description = "Procedural macro scaffold; no public macros are implemented."
+description = "Shared procedural macro infrastructure; no public macros yet."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,3 +12,9 @@ proc-macro = true
 
 [lints]
 workspace = true
+
+[dependencies]
+proc-macro-crate = "3"
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }

@@ -1,1 +1,6 @@
-//! Procedural macro scaffold; no public macros are implemented.
+//! Shared procedural macro infrastructure; no public macros yet.
+
+// 03.01 exercises the helpers from downstream fixtures; 03.02 wires the
+// first production annotation. Do not export a temporary macro to test them.
+#[expect(dead_code, reason = "first production caller belongs to stage 03.02")]
+mod support;
