@@ -15,8 +15,7 @@ python scripts/check_architecture.py
 ```
 
 The Rust CI quality job runs the format, lint, and architecture commands
-above; build/test jobs run workspace checks across platforms. Hosted CI is
-added separately in Stage 00.09.
+above; build/test jobs run workspace checks across platforms. See the [CI contract](ci.md) for triggers, expected jobs and required-check behavior.
 
 ## Architecture and exceptions
 

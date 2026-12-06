@@ -1,0 +1,82 @@
+---
+name: Rust CI
+
+"on":
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: Rust quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use pinned development toolchain
+        run: cargo --version
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Architecture guard and fixtures
+        run: |
+          python3 -m unittest discover -s scripts -p "test_*.py"
+          python3 scripts/check_architecture.py
+
+  build:
+    name: Rust build and test (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+          - platform: windows
+            runner: windows-latest
+          - platform: macos
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use pinned development toolchain
+        run: cargo --version
+      - name: Check default workspace
+        run: cargo check --workspace --locked
+      - name: Test default workspace
+        run: cargo test --workspace --locked
+      - name: Check minimal facade
+        run: cargo check -p coconsole --no-default-features --locked
+      - name: Test minimal facade
+        run: cargo test -p coconsole --no-default-features --locked
+
+  gate:
+    name: Rust CI gate
+    if: ${{ always() }}
+    needs: [quality, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Reject incomplete or unsuccessful checks
+        if: ${{ needs.quality.result != 'success' || needs.build.result != 'success' }}
+        run: exit 1
+      - name: Record passing checks
+        run: echo "Rust quality and all three build/test jobs passed."
