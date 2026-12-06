@@ -13,6 +13,7 @@ default = ["json"]
 json = []
 
 [dependencies]
+coconsole-core = { path = "../coconsole-core" }
 coconsole-macros = { path = "../coconsole-macros" }
 
 [lints]

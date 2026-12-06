@@ -43,7 +43,8 @@ technical contracts through the facade, with paths and signatures verified by
 the [macro POC](../specifications/open-evidence.md#poc-01). Generating such a
 reference does not create a Cargo dependency from the macro crate back to the
 facade or permit handwritten component adapters or manual factories. Do not
-promise a specific hidden module name.
+promise a specific hidden module name. The hidden path is a coordinated
+generated-code ABI, not a supported extension API.
 
 ## Features and audit
 

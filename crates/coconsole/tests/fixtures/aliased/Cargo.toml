@@ -1,0 +1,10 @@
+[package]
+name = "coconsole-fixture-aliased"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+renamed_console = { package = "coconsole", path = "../../.." }
+
+[workspace]

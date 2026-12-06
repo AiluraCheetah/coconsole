@@ -6,6 +6,7 @@ version = 4
 name = "coconsole"
 version = "0.0.0"
 dependencies = [
+ "coconsole-core",
  "coconsole-macros",
 ]
 
