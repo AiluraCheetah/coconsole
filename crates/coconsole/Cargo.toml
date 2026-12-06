@@ -13,6 +13,7 @@ default = ["json"]
 json = []
 
 [dependencies]
+clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }
 coconsole-core = { path = "../coconsole-core" }
 coconsole-macros = { path = "../coconsole-macros" }
 

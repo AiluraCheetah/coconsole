@@ -8,6 +8,7 @@ pub use application::{Application, RootApplication};
 mod application;
 mod commands;
 mod flag_rules;
+mod parser;
 
 #[doc(hidden)]
 pub mod __internal {
@@ -25,6 +26,7 @@ pub mod __internal {
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };
+    pub use crate::parser::{Invocation, Parser};
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
     };

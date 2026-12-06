@@ -112,10 +112,19 @@ enclosing leaf's scope. Globals are visible at each level, and locals remain
 visible only to their leaf; effective metadata is shared by parser and help.
 
 Reproduce with `cargo test -p coconsole --test global_options --locked`.
-The fixture covers a global before, between and after nested command tokens,
-local-only visibility, and preflight rejection of naming collisions. This
-slice does not add public global declaration syntax or Clap wiring, and does
-not choose repeated-option precedence, deduplication or merging semantics.
+The projection fixture covers placement and validates inherited names, while
+the Clap adapter consumes the same metadata. The same global option MUST NOT
+appear more than once in an invocation, even at different levels or through
+different aliases. Reject a repeated occurrence as invalid usage rather than
+choosing a value or deduplicating silently.
+
+Reproduce the adapter with `cargo test -p coconsole --test clap_adapter --locked`.
+It preflights metadata before building Clap, renders help from that metadata,
+and normalizes valid argv for the generated binders without invoking handlers.
+Declared defaults stay distinct from explicit input; typed conversion and typed
+default validation remain binding concerns. Built-in help/version entry points,
+public global declaration syntax, dispatch, and root/subcommand coexistence
+are outside the adapter slice.
 
 For the initial named-option slice, `#[flag(short = 'j')]` supplies one
 explicit short spelling; omitting it MUST NOT infer one. A primitive

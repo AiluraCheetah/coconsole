@@ -126,7 +126,7 @@ impl Commands {
 }
 
 #[derive(Debug)]
-enum Entry {
+pub(crate) enum Entry {
     Command(CommandMetadata<'static>),
     Group {
         identity: CommandIdentity<'static>,
@@ -135,7 +135,7 @@ enum Entry {
 }
 
 impl Entry {
-    fn identity(&self) -> &CommandIdentity<'static> {
+    pub(crate) fn identity(&self) -> &CommandIdentity<'static> {
         match self {
             Self::Command(metadata) => metadata.identity(),
             Self::Group { identity, .. } => identity,
@@ -146,7 +146,7 @@ impl Entry {
 /// A validated scope of commands and groups in explicit registration order.
 #[derive(Debug)]
 pub struct CommandSet {
-    entries: Vec<Entry>,
+    pub(crate) entries: Vec<Entry>,
 }
 
 impl CommandSet {

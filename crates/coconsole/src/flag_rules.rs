@@ -71,8 +71,19 @@ pub fn validate_flag_rules(
     inputs: &[PublicInput<'_>],
     supplied: impl Fn(&str) -> bool,
 ) -> Result<(), CommandError> {
-    visit_inputs(inputs, &mut |input| validate_definition(input, inputs))?;
+    validate_flag_definitions(inputs)?;
+    validate_flag_presence(inputs, supplied)
+}
+
+pub(crate) fn validate_flag_presence(
+    inputs: &[PublicInput<'_>],
+    supplied: impl Fn(&str) -> bool,
+) -> Result<(), CommandError> {
     visit_inputs(inputs, &mut |input| validate_presence(input, &supplied))
+}
+
+pub(crate) fn validate_flag_definitions(inputs: &[PublicInput<'_>]) -> Result<(), CommandError> {
+    visit_inputs(inputs, &mut |input| validate_definition(input, inputs))
 }
 
 fn visit_inputs<'a>(
