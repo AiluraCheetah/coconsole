@@ -55,8 +55,14 @@ coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posi
         data = (directory / "main.rs").read_bytes()
         for error in diagnostics:
             primary = [span for span in error["spans"] if span["is_primary"]]
-            if len(primary) == 1 and Path(primary[0]["file_name"]).name == "main.rs":
-                span = primary[0]
+            if len(primary) != 1:
+                continue
+            span = primary[0]
+            # Const evaluation reports its primary span inside core's panic
+            # macro; follow expansion spans to the actual declaration.
+            while Path(span["file_name"]).name != "main.rs" and span.get("expansion"):
+                span = span["expansion"]["span"]
+            if Path(span["file_name"]).name == "main.rs":
                 observed.add((
                     error["message"],
                     span["line_start"],
@@ -106,7 +112,7 @@ def main():
             work / "command-options", work / "target", "renamed_facade", "command-options.rs",
             errors={
                 ("command attribute options are not supported yet", 3, b'name = "custom"'),
-                ("this command input marker is not implemented yet", 7, b"#[args]"),
+                ("use bare #[args] for an explicit argument group", 7, b"#[args(prefix)]"),
             },
         )
         run_case(work / "positionals", work / "target", "renamed_facade", "positionals.rs")
@@ -128,6 +134,17 @@ def main():
                 ("short option must be one ASCII letter or digit in single quotes", 10, b'"jj"'),
                 ("short option must be one ASCII letter or digit", 13, b"'-'"),
                 ("use an explicit short option: short = 'x'", 16, b"short"),
+            },
+        )
+        run_case(work / "groups", work / "target", "renamed_facade", "groups.rs")
+        run_case(
+            work / "group-conflicts", work / "target", "renamed_facade", "group-conflicts.rs",
+            errors={
+                ("evaluation panicked: input declaration 'jobs' conflicts with an earlier CLI name or short option", 10, b"jobs"),
+                ("evaluation panicked: input declaration 'options' conflicts with an earlier CLI name or short option", 13, b"options"),
+                ("Args requires a struct with named fields", 16, b"Tuple"),
+                ("Args fields require #[arg] or #[flag]", 20, b"value"),
+                ("nested Args groups are not supported", 26, b"inner"),
             },
         )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")

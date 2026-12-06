@@ -215,106 +215,147 @@ pub enum InputCollisionKind {
     NameConflictsWithAlias,
 }
 
-/// Returns the first collision found in the effective scope of `inputs`.
+/// Returns the first collision among the effective inputs of a command.
 ///
-/// The check rejects duplicate names, duplicate aliases, alias/name conflicts,
-/// and duplicate short flags without silently shadowing any declaration.
-/// Group members are checked within their own group scope.
-pub fn first_input_collision<'a>(inputs: &'a [PublicInput<'a>]) -> Option<InputCollision<'a>> {
+/// Group labels are structural; their members share the enclosing CLI scope.
+pub const fn first_input_collision<'a>(
+    inputs: &'a [PublicInput<'a>],
+) -> Option<InputCollision<'a>> {
     let mut i = 0;
     while i < inputs.len() {
-        let current = &inputs[i];
-        let current_name = current.name().as_str();
+        let current = inputs[i];
+        let local = match current.kind() {
+            InputKind::Group { members } => first_input_collision(members),
+            _ => self_alias_collision(current),
+        };
+        if local.is_some() {
+            return local;
+        }
+        let earlier = collision_with_previous(inputs, i);
+        if earlier.is_some() {
+            return earlier;
+        }
+        i += 1;
+    }
+    None
+}
 
-        // Check name against previous names and aliases.
-        let mut j = 0;
-        while j < i {
-            let previous = &inputs[j];
-            if str_eq(current_name, previous.name().as_str()) {
-                return Some(InputCollision {
-                    kind: InputCollisionKind::DuplicateName,
-                    name: current_name,
-                });
+/// Tests one declaration against earlier declarations in the same command scope.
+pub const fn input_conflicts_with_previous(inputs: &[PublicInput<'_>], index: usize) -> bool {
+    index < inputs.len() && collision_with_previous(inputs, index).is_some()
+}
+
+const fn collision_with_previous<'a>(
+    inputs: &'a [PublicInput<'a>],
+    index: usize,
+) -> Option<InputCollision<'a>> {
+    let mut previous = 0;
+    while previous < index {
+        let collision = overlap(inputs[index], inputs[previous]);
+        if collision.is_some() {
+            return collision;
+        }
+        previous += 1;
+    }
+    None
+}
+
+const fn overlap<'a>(a: PublicInput<'a>, b: PublicInput<'a>) -> Option<InputCollision<'a>> {
+    if let InputKind::Group { members } = a.kind() {
+        let mut i = 0;
+        while i < members.len() {
+            let collision = overlap(members[i], b);
+            if collision.is_some() {
+                return collision;
             }
-            if aliases_contain(previous.kind(), current_name) {
+            i += 1;
+        }
+        return None;
+    }
+    if let InputKind::Group { members } = b.kind() {
+        let mut i = 0;
+        while i < members.len() {
+            let collision = overlap(a, members[i]);
+            if collision.is_some() {
+                return collision;
+            }
+            i += 1;
+        }
+        return None;
+    }
+    let a_name = a.name().as_str();
+    let b_name = b.name().as_str();
+    if str_eq(a_name, b_name) {
+        return Some(InputCollision {
+            kind: InputCollisionKind::DuplicateName,
+            name: a_name,
+        });
+    }
+    if aliases_contain(b.kind(), a_name) {
+        return Some(InputCollision {
+            kind: InputCollisionKind::NameConflictsWithAlias,
+            name: a_name,
+        });
+    }
+    if let InputKind::Flag { short, aliases, .. } = a.kind() {
+        let mut i = 0;
+        while i < aliases.len() {
+            let alias = aliases[i].as_str();
+            if str_eq(alias, b_name) {
                 return Some(InputCollision {
                     kind: InputCollisionKind::NameConflictsWithAlias,
-                    name: current_name,
+                    name: alias,
                 });
             }
-            j += 1;
+            if aliases_contain(b.kind(), alias) {
+                return Some(InputCollision {
+                    kind: InputCollisionKind::DuplicateAlias,
+                    name: alias,
+                });
+            }
+            i += 1;
         }
+        if let (
+            Some(short),
+            InputKind::Flag {
+                short: Some(earlier),
+                ..
+            },
+        ) = (short, b.kind())
+            && short.get() == earlier.get()
+        {
+            return Some(InputCollision {
+                kind: InputCollisionKind::DuplicateShort,
+                name: a_name,
+            });
+        }
+    }
+    None
+}
 
-        // Check current aliases and short against previous inputs.
-        if let InputKind::Flag { short, aliases, .. } = current.kind() {
-            let mut a = 0;
-            while a < aliases.len() {
-                let alias = aliases[a].as_str();
-                let mut j = 0;
-                while j < i {
-                    let previous = &inputs[j];
-                    if str_eq(alias, previous.name().as_str()) {
-                        return Some(InputCollision {
-                            kind: InputCollisionKind::NameConflictsWithAlias,
-                            name: alias,
-                        });
-                    }
-                    if aliases_contain(previous.kind(), alias) {
-                        return Some(InputCollision {
-                            kind: InputCollisionKind::DuplicateAlias,
-                            name: alias,
-                        });
-                    }
-                    j += 1;
-                }
-                // alias vs earlier aliases in same input
-                let mut b = 0;
-                while b < a {
-                    if str_eq(alias, aliases[b].as_str()) {
-                        return Some(InputCollision {
-                            kind: InputCollisionKind::DuplicateAlias,
-                            name: alias,
-                        });
-                    }
-                    b += 1;
-                }
-                // alias vs current name
-                if str_eq(alias, current_name) {
+const fn self_alias_collision(input: PublicInput<'_>) -> Option<InputCollision<'_>> {
+    if let InputKind::Flag { aliases, .. } = input.kind() {
+        let mut i = 0;
+        while i < aliases.len() {
+            let alias = aliases[i].as_str();
+            let mut j = 0;
+            while j < i {
+                if str_eq(alias, aliases[j].as_str()) {
                     return Some(InputCollision {
-                        kind: InputCollisionKind::NameConflictsWithAlias,
+                        kind: InputCollisionKind::DuplicateAlias,
                         name: alias,
                     });
                 }
-                a += 1;
+                j += 1;
             }
-
-            if let Some(short) = short {
-                let mut j = 0;
-                while j < i {
-                    if let InputKind::Flag {
-                        short: Some(prev_short),
-                        ..
-                    } = inputs[j].kind()
-                        && prev_short.get() == short.get()
-                    {
-                        return Some(InputCollision {
-                            kind: InputCollisionKind::DuplicateShort,
-                            name: current_name,
-                        });
-                    }
-                    j += 1;
-                }
+            if str_eq(alias, input.name().as_str()) {
+                return Some(InputCollision {
+                    kind: InputCollisionKind::NameConflictsWithAlias,
+                    name: alias,
+                });
             }
+            i += 1;
         }
-
-        // Validate group members in their own scope.
-        if let InputKind::Group { members } = current.kind()
-            && let Some(collision) = first_input_collision(members)
-        {
-            return Some(collision);
-        }
-
-        i += 1;
     }
     None
 }
@@ -395,6 +436,27 @@ mod tests {
     use crate::command::CommandDeclaration;
 
     const SCHEMA_V1: SchemaVersion = SchemaVersion::new(1);
+
+    #[test]
+    fn group_members_share_the_enclosing_cli_scope() {
+        let direct = PublicInput::new(
+            CommandName::new("jobs"),
+            InputKind::Positional,
+            Validation::None,
+        );
+        let members = [direct];
+        let grouped = PublicInput::new(
+            CommandName::new("options"),
+            InputKind::Group { members: &members },
+            Validation::None,
+        );
+        for inputs in [[direct, grouped], [grouped, direct], [grouped, grouped]] {
+            let collision = first_input_collision(&inputs).expect("same effective CLI name");
+            assert_eq!(collision.kind(), InputCollisionKind::DuplicateName);
+            assert_eq!(collision.name(), "jobs");
+            assert!(super::input_conflicts_with_previous(&inputs, 1));
+        }
+    }
 
     #[test]
     fn identity_preserves_declared_and_effective_names_and_aliases() {

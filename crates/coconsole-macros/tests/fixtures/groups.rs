@@ -1,0 +1,83 @@
+use ::renamed_facade::{
+    __internal::{FlagInput, InputKind, PublicInput},
+    command,
+};
+
+mod declaration {
+    use ::renamed_facade::Args;
+
+    #[derive(Args)]
+    pub(super) struct Options {
+        #[arg]
+        pub(super) origin: String,
+        #[flag(short = 'j')]
+        pub(super) jobs: u16,
+    }
+}
+
+use declaration::Options as BuildOptions;
+
+struct Service(u32);
+
+#[command]
+fn grouped(#[arg] target: String, #[args] options: BuildOptions, service: Service) -> String {
+    render(target, options.origin, options.jobs, service)
+}
+
+#[command]
+fn direct(
+    #[arg] target: String,
+    #[arg] origin: String,
+    #[flag(short = 'j')] jobs: u16,
+    service: Service,
+) -> String {
+    render(target, origin, jobs, service)
+}
+
+fn render(target: String, origin: String, jobs: u16, service: Service) -> String {
+    format!("{target}:{origin}:{jobs}:{}", service.0)
+}
+
+fn value(name: &str) -> Option<FlagInput<'static>> {
+    (name == "jobs").then_some(FlagInput::Value("8"))
+}
+
+fn main() {
+    let grouped_descriptor = grouped::COMMAND.__typed();
+    let direct_descriptor = direct::COMMAND.__typed();
+    let grouped_metadata = grouped_descriptor.declaration().meta().inputs();
+    let direct_metadata = direct_descriptor.declaration().meta().inputs();
+    let InputKind::Group { members } = grouped_metadata[1].kind() else {
+        panic!("missing group");
+    };
+    let leaves: Vec<PublicInput<'_>> = std::iter::once(grouped_metadata[0])
+        .chain(members.iter().copied())
+        .collect();
+    assert_eq!(leaves, direct_metadata);
+    assert_eq!(members[0].name().as_str(), "origin");
+    assert_eq!(members[1].name().as_str(), "jobs");
+    assert_eq!(grouped_metadata.len(), 2);
+    let (target, group) = grouped::COMMAND
+        .__parse_inputs(["dist", "src"], value)
+        .unwrap();
+    let actual = (grouped_descriptor.invoker().handler())(target, group, Service(3));
+    let (target, origin) = direct::COMMAND
+        .__parse_positionals(["dist", "src"])
+        .unwrap();
+    let (jobs,) = direct::COMMAND.__parse_flags(value).unwrap();
+    let expected = (direct_descriptor.invoker().handler())(target, origin, jobs, Service(3));
+    assert_eq!(actual, expected);
+    assert_eq!(actual, "dist:src:8:3");
+    let error = grouped::COMMAND
+        .__parse_inputs(["dist"], value)
+        .err()
+        .unwrap();
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(error.message(), "missing positional argument 'origin'");
+    let error = grouped::COMMAND
+        .__parse_inputs(["dist", "src"], |_| Some(FlagInput::Value("invalid")))
+        .err()
+        .unwrap();
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(error.message(), "invalid value for option '--jobs'");
+}

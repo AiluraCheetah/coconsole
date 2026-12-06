@@ -53,7 +53,7 @@ let _declaration = show_status::COMMAND;
 Both surfaces share the handler's visibility and conditional compilation.
 The current slice accepts bare `#[command]` on lowercase snake-case functions
 and supports typed owned parameters without registering or resolving services.
-Attribute arguments, groups, custom naming, parser integration,
+Attribute arguments, custom naming, parser integration,
 registration and result normalization are deferred. The fixture tests alias
 and re-export behavior as well as disabled and private command paths. Macro
 dependencies execute on the build host, not in the runtime binary; the
@@ -82,3 +82,30 @@ slice recognizes primitive `bool` syntax for switches, not type aliases.
 The parser fixture resolves spellings from canonical metadata and exercises
 the typed bridge; production Clap integration, defaults, counts, negation and
 extra aliases are deferred.
+
+Stage 03.07 supports explicit groups made of named fields:
+
+```rust
+use coconsole::{Args, command};
+
+#[derive(Args)]
+struct BuildOptions {
+    #[arg]
+    source: String,
+    #[flag(short = 'j')]
+    jobs: u16,
+}
+
+#[command]
+fn build(#[args] options: BuildOptions) -> String {
+    format!("{}:{}", options.source, options.jobs)
+}
+```
+
+Grouped fields use the same metadata and typed conversion as direct
+parameters, in declaration order. The group name adds no CLI prefix; members
+share the command's CLI scope and collisions are diagnosed during compilation.
+Unannotated handler parameters remain injected. Every group field must have
+`#[arg]` or `#[flag]`; tuple, generic, implicit and nested groups are not
+supported. The isolated fixtures exercise binding and rejection without
+introducing the production parser.

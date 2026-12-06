@@ -103,9 +103,28 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
         ));
     }
 
+    let (source, marker) = input_marker(&input.attrs)?;
+
+    require_explicit_type(&input.ty)?;
+    if source == Source::Injected && matches!(ungroup(&input.ty), Type::Reference(_)) {
+        return Err(unsupported(
+            &input.ty,
+            "borrowed command injection is unsupported; use an owned service type",
+        ));
+    }
+
+    Ok(Parameter {
+        name: &name.ident,
+        ty: &input.ty,
+        source,
+        marker,
+    })
+}
+
+pub(crate) fn input_marker(attrs: &[Attribute]) -> Result<(Source, Option<&Attribute>)> {
     let mut source = Source::Injected;
     let mut marker = None;
-    for attr in &input.attrs {
+    for attr in attrs {
         let path = attr.path();
         let next = if path.is_ident("arg") {
             Source::Positional
@@ -126,20 +145,7 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
         marker = Some(attr);
     }
 
-    require_explicit_type(&input.ty)?;
-    if source == Source::Injected && matches!(ungroup(&input.ty), Type::Reference(_)) {
-        return Err(unsupported(
-            &input.ty,
-            "borrowed command injection is unsupported; use an owned service type",
-        ));
-    }
-
-    Ok(Parameter {
-        name: &name.ident,
-        ty: &input.ty,
-        source,
-        marker,
-    })
+    Ok((source, marker))
 }
 
 fn ungroup(mut ty: &Type) -> &Type {
@@ -152,7 +158,7 @@ fn ungroup(mut ty: &Type) -> &Type {
     }
 }
 
-fn require_explicit_type(ty: &Type) -> Result<()> {
+pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {
     match ungroup(ty) {
         Type::ImplTrait(_) | Type::Infer(_) | Type::Macro(_) | Type::Verbatim(_) => {
             Err(unsupported(

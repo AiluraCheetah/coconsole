@@ -4,6 +4,6 @@ use ::renamed_facade::command;
 fn named() {}
 
 #[command]
-fn input(#[args] value: bool) {}
+fn input(#[args(prefix)] value: bool) {}
 
 fn main() {}
