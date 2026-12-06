@@ -5,6 +5,7 @@
 //! remain the responsibility of `coconsole-config`.
 
 pub mod command;
+pub mod error;
 pub mod metadata;
 
 /// Stable identity carried from application composition into invocation.
