@@ -37,7 +37,7 @@ primitives.
 | Crate | Responsibility |
 | --- | --- |
 | `coconsole` | Public declarative facade, application composition and Clap adapter |
-| `coconsole-core` | Shared command, metadata, execution and result/error contracts |
+| `coconsole-core` | Parser- and runtime-neutral application composition, command, metadata, execution and result/error contracts |
 | `coconsole-container` | Service graph validation and dependency resolution |
 | `coconsole-macros` | Declarative attributes/derives, descriptors and generated adapters |
 | `coconsole-config` | Typed TOML configuration, environment, paths and persistence |

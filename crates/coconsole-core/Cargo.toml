@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-core"
-description = "Shared contracts scaffold."
+description = "Parser- and runtime-neutral application composition contracts."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
