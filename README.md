@@ -9,6 +9,7 @@ framework or a release.
 - [Architecture decision records and change process](docs/decisions/README.md)
 - [Open decisions and required proof-of-concept evidence](docs/specifications/open-evidence.md)
 - [Development toolchain and local checks](docs/development.md)
+- [GitHub milestones, blockers and research briefs](docs/planning/github-work.md)
 - [Design references](references/README.md) and [implementation plan](plan/README.md)
 
 ## License
