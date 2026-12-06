@@ -107,9 +107,12 @@ pub fn descriptor_probe(args: TokenStream, item: TokenStream) -> TokenStream {
             )
         });
         let generated = descriptor::emit(
-            &name,
+            descriptor::Site {
+                name: &name,
+                visibility: &function.vis,
+                receiver: false,
+            },
             handler,
-            &function.vis,
             &analysis,
             &facade,
             &metadata_type,

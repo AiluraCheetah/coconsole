@@ -1,0 +1,123 @@
+//! Wire the analyzed signature and typed descriptor behind the public attribute.
+
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
+use syn::{Attribute, ItemFn, LitStr, Meta, Result};
+
+use crate::{descriptor, signature, support};
+
+pub(crate) fn expand(args: TokenStream, function: ItemFn) -> Result<TokenStream> {
+    if let Some(option) = support::parse_options(args)?.first() {
+        return Err(support::unsupported(
+            option,
+            "command attribute options are not supported yet",
+        ));
+    }
+
+    let sig = &function.sig;
+    let name = &sig.ident;
+    let vis = &function.vis;
+    let analysis = signature::analyze(sig)?;
+    if let Some(marker) = analysis.parameters.iter().find_map(|input| input.marker) {
+        return Err(support::unsupported(
+            marker,
+            "command input markers are not implemented yet",
+        ));
+    }
+
+    // Only the already-defined common Rust naming form is supported here;
+    // custom names and aliases are owned by stage 03.09.
+    let raw = name.to_string();
+    let declared = raw.strip_prefix("r#").unwrap_or(&raw);
+    let parts = declared.split('_');
+    if !parts.clone().all(|part| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    }) {
+        return Err(support::unsupported(
+            name,
+            "for now, use a lowercase snake_case command name without empty segments",
+        ));
+    }
+    let effective = LitStr::new(&parts.collect::<Vec<_>>().join("-"), name.span());
+    let declared = LitStr::new(declared, name.span());
+    let facade = support::facade_path(name.span())?;
+    let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
+    let metadata = syn::parse_quote!({
+        use #facade::__internal::{CommandIdentity, CommandMetadata, CommandName, SchemaVersion};
+        CommandMetadata::new(
+            CommandIdentity::new(CommandName::new(#declared), CommandName::new(#effective), &[]),
+            SchemaVersion::new(1),
+            &[],
+        )
+    });
+
+    // Keeping the inherent impl beside the handler preserves relative type
+    // paths. The companion need not name the async function's opaque future.
+    let method = format_ident!("__typed", span = name.span());
+    let typed = descriptor::emit(
+        descriptor::Site {
+            name: &method,
+            visibility: &syn::parse_quote!(pub),
+            receiver: true,
+        },
+        name,
+        &analysis,
+        &facade,
+        &metadata_type,
+        &metadata,
+    );
+    let gates = conditional_attrs(&function.attrs)?;
+
+    Ok(quote! {
+        #function
+
+        #(#gates)*
+        #vis mod #name {
+            /// The typed declaration produced by the command attribute.
+            pub const COMMAND: Declaration = Declaration { _private: () };
+
+            #[doc(hidden)]
+            pub struct Declaration {
+                _private: (),
+            }
+        }
+
+        #(#gates)*
+        impl #name::Declaration {
+            #[doc(hidden)]
+            #typed
+        }
+    })
+}
+
+fn conditional_attrs(attrs: &[Attribute]) -> Result<Vec<TokenStream>> {
+    attrs
+        .iter()
+        .filter_map(|attr| conditional_meta(&attr.meta).transpose())
+        .map(|meta| meta.map(|meta| quote!(#[#meta])))
+        .collect()
+}
+
+fn conditional_meta(meta: &Meta) -> Result<Option<TokenStream>> {
+    if meta.path().is_ident("cfg") {
+        return Ok(Some(quote!(#meta)));
+    }
+    let Meta::List(list) = meta else {
+        return Ok(None);
+    };
+    if !list.path.is_ident("cfg_attr") {
+        return Ok(None);
+    }
+    let items = support::parse_options(list.tokens.clone())?;
+    let mut items = items.iter();
+    let Some(condition) = items.next() else {
+        return Ok(None);
+    };
+    let nested: Vec<_> = items
+        .filter_map(|item| conditional_meta(item).transpose())
+        .collect::<Result<_>>()?;
+    Ok((!nested.is_empty()).then(|| quote!(cfg_attr(#condition, #(#nested),*))))
+}

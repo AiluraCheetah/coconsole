@@ -2,9 +2,8 @@
 
 Stage 03.01 provides private helpers for comma-separated attribute metadata,
 source-spanned errors, and absolute paths to the consumer's facade alias.
-Only the temporary downstream probe emits tokens here. It uses the real
-facade's hidden command ABI without creating a macros-to-facade Cargo edge.
-There is no public command attribute or registration API yet.
+Generated code uses the facade's hidden command ABI without creating a
+macros-to-facade Cargo edge.
 
 From the repository root, with the pinned toolchain and Python 3:
 
@@ -37,7 +36,25 @@ duplicate sibling name fails to compile. The caller of the generator supplies
 the metadata and sibling name; neither public naming nor registration is
 specified by this probe.
 
-Command semantics, the public attribute, conditional declarations, macro
-re-exports and result normalization are deferred. The probes do not promise a specific
-attribute grammar, support for multiple facade aliases, or a consumer MSRV.
-The macro dependencies execute on the build host, not in the runtime binary.
+Stage 03.02 exposes the selector value alongside the original handler:
+
+```rust
+use coconsole::command;
+
+#[command]
+fn show_status() -> String {
+    String::from("ready")
+}
+
+assert_eq!(show_status(), "ready");
+let _declaration = show_status::COMMAND;
+```
+
+Both surfaces share the handler's visibility and conditional compilation.
+The current slice accepts bare `#[command]` on lowercase snake-case functions
+and supports typed owned parameters without registering or resolving services.
+Attribute arguments, CLI input markers, custom naming, parser integration,
+registration and result normalization are deferred. The fixture tests alias
+and re-export behavior as well as disabled and private command paths. Macro
+dependencies execute on the build host, not in the runtime binary; the
+development toolchain does not establish the consumer MSRV.

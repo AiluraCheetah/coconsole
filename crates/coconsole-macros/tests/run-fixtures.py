@@ -91,8 +91,25 @@ def main():
             "descriptor-collision.rs",
             errors={("the name `descriptor` is defined multiple times", 6, b"fn descriptor()")},
         )
-    print("PASS: facade aliases, signature analysis, typed descriptors, and diagnostics.")
-
+        run_case(work / "command", work / "target", "renamed_facade", "command.rs")
+        run_case(
+            work / "command-gates", work / "target", "renamed_facade", "command-gates.rs",
+            errors={
+                ("cannot find function `disabled` in this scope", 17, b"disabled"),
+                ("cannot find module or crate `disabled` in this scope", 18, b"disabled"),
+                ("cannot find function `disabled_nested` in this scope", 19, b"disabled_nested"),
+                ("cannot find module or crate `disabled_nested` in this scope", 20, b"disabled_nested"),
+                ("module `private` is private", 21, b"private"),
+            },
+        )
+        run_case(
+            work / "command-options", work / "target", "renamed_facade", "command-options.rs",
+            errors={
+                ("command attribute options are not supported yet", 3, b'name = "custom"'),
+                ("command input markers are not implemented yet", 7, b"#[arg]"),
+            },
+        )
+    print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")
 
 
 if __name__ == "__main__":

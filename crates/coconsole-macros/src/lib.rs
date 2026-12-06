@@ -1,15 +1,18 @@
-//! Shared procedural macro infrastructure; no public macros yet.
+//! Procedural macros used by the Coconsole declarative facade.
 
-// 03.01 exercises the helpers from downstream fixtures; 03.02 wires the
-// first production annotation. Do not export a temporary macro to test them.
-#[expect(dead_code, reason = "first production caller belongs to stage 03.02")]
+use proc_macro::TokenStream;
+use syn::{ItemFn, parse_macro_input};
+
+mod command;
+mod descriptor;
+mod signature;
 mod support;
 
-#[expect(
-    dead_code,
-    reason = "descriptor and annotation callers follow stage 03.04"
-)]
-mod signature;
-
-#[expect(dead_code, reason = "the public annotation is wired in stage 03.02")]
-mod descriptor;
+/// Expose a command declaration without replacing the annotated function.
+#[proc_macro_attribute]
+pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
+    let function = parse_macro_input!(item as ItemFn);
+    command::expand(args.into(), function)
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}

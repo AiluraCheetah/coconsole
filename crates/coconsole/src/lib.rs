@@ -1,7 +1,6 @@
-//! Public declarative facade scaffold; no commands are implemented.
+//! Public declarative facade for Coconsole.
 
-// The supported facade always builds with its generated-code crate.
-use coconsole_macros as _;
+pub use coconsole_macros::command;
 
 #[doc(hidden)]
 pub mod __internal {
@@ -14,5 +13,8 @@ pub mod __internal {
 
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
+    };
+    pub use coconsole_core::metadata::{
+        CommandIdentity, CommandMetadata, CommandName, SchemaVersion,
     };
 }

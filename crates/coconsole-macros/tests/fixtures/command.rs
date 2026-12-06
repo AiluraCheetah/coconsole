@@ -1,0 +1,60 @@
+pub struct Watts(u32);
+pub type Reply = u32;
+
+mod api {
+    pub use ::renamed_facade::command as publish;
+}
+
+mod handlers {
+    use crate::api::publish;
+
+    // Test alias resolution from the actual expansion site.
+    mod renamed_facade {
+        mod __internal {}
+    }
+
+    #[publish]
+    pub fn power_on(watts: super::Watts) -> super::Reply {
+        watts.0 + 1
+    }
+
+    #[publish]
+    #[cfg_attr(all(), cfg(all()))]
+    pub(crate) async fn power_off(watts: super::Watts) -> super::Reply {
+        watts.0 - 1
+    }
+
+    #[publish]
+    fn private() {}
+
+    pub fn use_private() {
+        private();
+        (private::COMMAND.__typed().invoker().handler())();
+    }
+}
+
+use handlers::power_on as start;
+
+fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
+    let mut pin = std::pin::pin!(future);
+    let mut ctx = std::task::Context::from_waker(std::task::Waker::noop());
+    match pin.as_mut().poll(&mut ctx) {
+        std::task::Poll::Ready(value) => value,
+        std::task::Poll::Pending => panic!("fixture future must complete immediately"),
+    }
+}
+
+fn main() {
+    let sync = start::COMMAND.__typed();
+    let identity = sync.declaration().meta().identity();
+    let asynchronous = handlers::power_off::COMMAND.__typed();
+    assert_eq!(identity.declared_name().as_str(), "power_on");
+    assert_eq!(identity.effective_name().as_str(), "power-on");
+    assert!(sync.declaration().meta().inputs().is_empty());
+    assert_eq!(start(Watts(2)), (sync.invoker().handler())(Watts(2)));
+    assert_eq!(
+        complete(handlers::power_off(Watts(2))),
+        complete((asynchronous.invoker().handler())(Watts(2))),
+    );
+    handlers::use_private();
+}

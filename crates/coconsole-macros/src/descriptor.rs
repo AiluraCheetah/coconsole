@@ -6,19 +6,30 @@ use syn::{Expr, Ident, Path, Type, Visibility};
 
 use crate::signature::{Analysis, Mode, Return};
 
+pub(crate) struct Site<'a> {
+    pub(crate) name: &'a Ident,
+    pub(crate) visibility: &'a Visibility,
+    pub(crate) receiver: bool,
+}
+
 /// Emit a sibling, leaving the original function and its lexical paths alone.
 ///
 /// The caller supplies the name and already resolved metadata. This helper
 /// does not select public names, interpret marker options or define registration.
 pub(crate) fn emit(
-    descriptor: &Ident,
+    site: Site<'_>,
     handler: &Ident,
-    visibility: &Visibility,
     analysis: &Analysis<'_>,
     facade: &Path,
     metadata_type: &Type,
     metadata: &Expr,
 ) -> TokenStream {
+    let Site {
+        name,
+        visibility,
+        receiver,
+    } = site;
+    let receiver = receiver.then(|| quote!(&self));
     let arguments = analysis.parameters.iter().map(|parameter| parameter.ty);
     let output = match analysis.output {
         Return::ImplicitUnit => quote!(()),
@@ -39,8 +50,8 @@ pub(crate) fn emit(
 
     // Preserve the identifier's input span for the compiler's duplicate-name
     // diagnostic. The output and argument tokens keep their original spans.
-    quote_spanned! {descriptor.span()=>
-        #visibility const fn #descriptor() -> #facade::__internal::#command<
+    quote_spanned! {name.span()=>
+        #visibility const fn #name(#receiver) -> #facade::__internal::#command<
             #metadata_type,
             impl #callable(#(#arguments),*) -> #output + ::core::marker::Copy,
         > {
