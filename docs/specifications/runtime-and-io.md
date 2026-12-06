@@ -1,0 +1,63 @@
+# Runtime, hooks and terminal I/O
+
+Source: [ADR-13–ADR-17](../../references/decisions.md#execution-and-io)
+and [ADR-23](../../references/decisions.md#agents-packaging-and-quality).
+See the [traceability index](README.md#adr-coverage) and
+[POC-03](open-evidence.md#poc-03) through [POC-05](open-evidence.md#poc-05).
+
+### SPEC-13
+
+**Execution modes.** Preserve separate synchronous and asynchronous execution
+paths. Reject async dependencies of sync handlers, including transitive
+dependencies, rather than inserting a hidden `block_on`. A sync-only app MUST
+be able to run without Tokio. For the optional Tokio async integration, default
+to `current_thread`; multithreaded use requires declarative opt-in. An async
+handler may use both sync and async dependencies. Integration with an already
+running runtime is deferred. Help, version and machine introspection MUST NOT
+initialize business services or start an unnecessary runtime.
+
+### SPEC-14
+
+**Cancellation and panics.** Cancellation is cooperative; it does not guarantee
+that blocking code can be interrupted. Resource release follows Rust's RAII.
+Panics retain natural Rust behavior and MUST NOT be converted into ordinary
+business errors. Do not promise hook execution after abrupt termination.
+
+### SPEC-15
+
+**Lifecycle hooks.** Use annotated functions and generated adapters. Run
+before hooks in registration order; run after and finally in reverse order.
+If a before hook fails, do not invoke the handler and finalize initiated hooks.
+After hooks observe, not replace or mutate, the handler result. Preserve the
+primary error and report secondary finalization errors without replacing it.
+Exact hook pairing/eligibility, adapter inputs, cancellation points, and
+the effect of after/finalization failures without an existing primary error
+need evidence. Output timing relative to finalization is not decided.
+
+### SPEC-16
+
+**Stream roles.** Expose a composed `Console` facade. Use stdin for input,
+stdout for primary results and stderr for diagnostics. In JSON mode, redirect
+auxiliary output to stderr or suppress it; do not mix it with primary JSON
+data on stdout. Noninteractive execution MUST NOT hang waiting for input.
+The exact auxiliary-diagnostic policy when structured errors also use stderr
+is open. Do not guarantee machine framing for consumer writes that bypass
+framework output APIs.
+
+### SPEC-17
+
+**Results and status.** Support native `()`, `String`, `ExitCode`, and
+compatible `Result<T, E>`. Provide custom output via `CommandOutput` and an
+optional derive, with JSON gated by its capability. Successful JSON MUST be
+the direct data, not a mandatory envelope. Structured errors are sent to
+stderr. Standard exit codes are 0 for success, 1 for general failure and 2
+for invalid usage; custom codes are permitted. Returning `()` or `ExitCode`
+does not by itself specify a JSON payload, and the error object shape remains
+open. See [POC-05](open-evidence.md#poc-05).
+
+### SPEC-23
+
+**Persistent consumers.** Workers and daemons own their loops. The framework
+only supplies signals, cooperative cancellation and lifecycle behavior. It
+does not supervise processes or schedule work. REPL support is deferred
+pending demonstrated demand.

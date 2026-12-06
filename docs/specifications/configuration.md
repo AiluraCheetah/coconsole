@@ -1,0 +1,34 @@
+# Configuration and environment
+
+Source: [ADR-18–ADR-20](../../references/decisions.md#configuration).
+See the [traceability index](README.md#adr-coverage) and
+[POC-07](open-evidence.md#poc-07) and [POC-08](open-evidence.md#poc-08).
+
+### SPEC-18
+
+**Format and responsibility.** TOML is the sole official persistent config
+format. Keep loading/merging, editing persisted sources, environment access
+and path resolution separate. No engine is selected: decide between Figment
+and a lightweight loader with equivalent behavioral and performance evidence.
+
+### SPEC-19
+
+**Effective configuration.** From highest to lowest precedence: explicit
+overrides, environment, project, user, defaults. Merge tables recursively and
+replace arrays, rather than concatenate them. Use typed configuration,
+injectable environment access, native platform directories, and a declared
+project-local path. Flag-to-config association is explicit. Optional dotenv
+MUST be isolated from process-global environment changes. Its exact precedence
+relative to other environment inputs is open; do not add an extra precedence
+layer by inference.
+
+### SPEC-20
+
+**Persistence and secrets.** Edit only the selected persistent source; never
+serialize the effective merged configuration back into it. Lock cross-process
+read-modify-write operations and replace files atomically where supported.
+Preserve comments, formatting and unknown fields. If the source is invalid,
+report an error and leave it unchanged. Validate edits before saving. Redact
+secrets from diagnostics and never persist environment-derived values by
+accident. An external secret store is optional. Platform-specific locking,
+replacement, durability and failure behavior require evidence.

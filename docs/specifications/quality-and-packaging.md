@@ -1,0 +1,56 @@
+# Metadata, packaging and quality
+
+Source: [ADR-21–ADR-26](../../references/decisions.md#agents-packaging-and-quality);
+[SPEC-23](runtime-and-io.md#spec-23) is in the runtime specification.
+See the [traceability index](README.md#adr-coverage) for related milestones.
+
+### SPEC-21
+
+**Metadata and introspection.** Use canonical effective command metadata for
+the parser, human help, completion and machine introspection. Publish basic
+JSON metadata with JSON enabled; make full JSON Schema an additional feature.
+Version the machine schema explicitly and independently. Expose only
+user-provided inputs, not DI parameters or secret values. Effective names,
+flags, aliases, types, cardinalities, defaults and representable constraints
+must match the actual parser; identify custom validations that cannot be
+represented instead of offering false guarantees. Introspection MUST NOT
+construct services or start Tokio just to describe a command. Skills and MCP
+are deferred; exact discovery invocations and schema layout are not approved.
+
+### SPEC-22
+
+**Workspace and capabilities.** Maintain the seven-crate split described in
+the [architecture overview](../architecture/README.md#workspace-boundaries).
+Macros are mandatory for the public facade, and JSON ships enabled by default
+but must be disableable. Other capabilities are optional; the sync-only app has
+no mandatory Tokio dependency. Do not expose a TUI capability. Exact Cargo
+feature names, dependencies and propagation are open; an optional output
+derive does not make the framework's declarative macros optional.
+
+### SPEC-24
+
+**Test isolation.** Each test application gets its own dependency container,
+singleton state, environment, input and output. Test-only overrides are
+declarative and do not create a production manual injection API. Tests MUST NOT
+mutate process-global environment to simulate input. Validate declarations with
+positive and negative macro tests and verify introspection against actual
+parsing. See [POC-09](open-evidence.md#poc-09).
+
+### SPEC-25
+
+**Performance evidence.** Establish absolute and relative budgets only after
+benchmarks against equivalent baselines. CI regression checks MUST use measured
+tolerances. Use reproducible profiles and comparable workloads, covering binary
+size, startup and execution, memory/allocations, threads, build time/disk,
+dependency count and scaling. Earlier numeric examples are not budgets.
+See [POC-10](open-evidence.md#poc-10).
+
+### SPEC-26
+
+**Platform and distribution.** Use Rust 2024 on stable Rust, supporting Linux,
+Windows and macOS. Choose MSRV from demonstrated needs and dependencies, with
+1.85 as the minimum possible version, not a promise to support 1.85. Coordinate
+crate versions initially and document breaking changes during alpha. Public
+distribution targets GitHub and crates.io; documentation and Rustdoc are in
+English. The target license is MIT OR Apache-2.0, but the existing LICENSE is
+MIT until Stage 00.06 applies the dual-license decision.
