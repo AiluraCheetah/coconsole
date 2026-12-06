@@ -5,6 +5,7 @@ use syn::{ItemFn, parse_macro_input};
 
 mod command;
 mod descriptor;
+mod positional;
 mod signature;
 mod support;
 

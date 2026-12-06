@@ -14,7 +14,22 @@ pub mod __internal {
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
     };
+    pub use coconsole_core::error::CommandError;
     pub use coconsole_core::metadata::{
-        CommandIdentity, CommandMetadata, CommandName, SchemaVersion,
+        CommandIdentity, CommandMetadata, CommandName, InputKind, PublicInput, SchemaVersion,
+        Validation,
     };
+
+    /// Binds one required positional for generated adapters.
+    pub fn required_positional<T: core::str::FromStr>(
+        name: &str,
+        input: Option<&str>,
+    ) -> Result<T, CommandError> {
+        let input = input.ok_or_else(|| {
+            CommandError::invalid_usage(format!("missing positional argument '{name}'"))
+        })?;
+        input.parse().map_err(|_| {
+            CommandError::invalid_usage(format!("invalid value for positional argument '{name}'"))
+        })
+    }
 }

@@ -4,9 +4,9 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{Attribute, ItemFn, LitStr, Meta, Result};
 
-use crate::{descriptor, signature, support};
+use crate::{descriptor, positional, signature, support};
 
-pub(crate) fn expand(args: TokenStream, function: ItemFn) -> Result<TokenStream> {
+pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStream> {
     if let Some(option) = support::parse_options(args)?.first() {
         return Err(support::unsupported(
             option,
@@ -18,12 +18,7 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> Result<TokenStream>
     let name = &sig.ident;
     let vis = &function.vis;
     let analysis = signature::analyze(sig)?;
-    if let Some(marker) = analysis.parameters.iter().find_map(|input| input.marker) {
-        return Err(support::unsupported(
-            marker,
-            "command input markers are not implemented yet",
-        ));
-    }
+    let positionals = positional::collect(&analysis)?;
 
     // Only the already-defined common Rust naming form is supported here;
     // custom names and aliases are owned by stage 03.09.
@@ -45,12 +40,15 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> Result<TokenStream>
     let declared = LitStr::new(declared, name.span());
     let facade = support::facade_path(name.span())?;
     let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
+    let inputs = positional::metadata(&positionals, &facade);
+    let binder = positional::binder(&positionals, &facade);
     let metadata = syn::parse_quote!({
         use #facade::__internal::{CommandIdentity, CommandMetadata, CommandName, SchemaVersion};
+        const INPUTS: &[#facade::__internal::PublicInput<'static>] = #inputs;
         CommandMetadata::new(
             CommandIdentity::new(CommandName::new(#declared), CommandName::new(#effective), &[]),
             SchemaVersion::new(1),
-            &[],
+            INPUTS,
         )
     });
 
@@ -70,6 +68,9 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> Result<TokenStream>
         &metadata,
     );
     let gates = conditional_attrs(&function.attrs)?;
+    let name = name.clone();
+    let vis = vis.clone();
+    positional::strip_markers(&mut function);
 
     Ok(quote! {
         #function
@@ -89,6 +90,7 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> Result<TokenStream>
         impl #name::Declaration {
             #[doc(hidden)]
             #typed
+            #binder
         }
     })
 }

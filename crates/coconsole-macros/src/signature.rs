@@ -19,10 +19,8 @@ pub(crate) enum Source {
 }
 
 pub(crate) struct Parameter<'a> {
-    #[allow(dead_code, reason = "consumed by the input declaration stages")]
     pub(crate) name: &'a Ident,
     pub(crate) ty: &'a Type,
-    #[allow(dead_code, reason = "consumed by the input declaration stages")]
     pub(crate) source: Source,
     /// Preserve marker arguments for the feature that owns their grammar.
     pub(crate) marker: Option<&'a Attribute>,

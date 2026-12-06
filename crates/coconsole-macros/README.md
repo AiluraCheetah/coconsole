@@ -53,8 +53,18 @@ let _declaration = show_status::COMMAND;
 Both surfaces share the handler's visibility and conditional compilation.
 The current slice accepts bare `#[command]` on lowercase snake-case functions
 and supports typed owned parameters without registering or resolving services.
-Attribute arguments, CLI input markers, custom naming, parser integration,
+Attribute arguments, named flags, groups, custom naming, parser integration,
 registration and result normalization are deferred. The fixture tests alias
 and re-export behavior as well as disabled and private command paths. Macro
 dependencies execute on the build host, not in the runtime binary; the
 development toolchain does not establish the consumer MSRV.
+
+
+Stage 03.05 accepts bare `#[arg]` on required positional parameters. The
+generated bridge parses each annotated type using Rust's `FromStr`, in
+declaration order. The same list feeds canonical public metadata; unannotated
+injected parameters are not included. The function remains callable directly.
+The isolated fixture uses the generated bridge and metadata to verify usage
+text, typed values, and usage failures before the handler is called. It is not
+the production Clap adapter. Optional/repeating inputs, default values, and
+custom constraints are deferred.

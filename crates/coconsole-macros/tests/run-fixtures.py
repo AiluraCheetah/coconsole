@@ -106,7 +106,17 @@ def main():
             work / "command-options", work / "target", "renamed_facade", "command-options.rs",
             errors={
                 ("command attribute options are not supported yet", 3, b'name = "custom"'),
-                ("command input markers are not implemented yet", 7, b"#[arg]"),
+                ("this command input marker is not implemented yet", 7, b"#[flag]"),
+            },
+        )
+        run_case(work / "positionals", work / "target", "renamed_facade", "positionals.rs")
+        run_case(
+            work / "positional-conflicts", work / "target", "renamed_facade",
+            "positional-conflicts.rs",
+            errors={
+                ("use only one input marker per command parameter", 6, b"#[flag]"),
+                ("duplicate positional argument name", 12, b"r#value"),
+                ("use bare #[arg] for a required positional", 15, b'#[arg(default = "value")]'),
             },
         )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")
