@@ -5,6 +5,7 @@ mod coconsole {
     pub struct CommandDeclaration<T>(T);
 }
 
+// The canonical consumer exercises a typed synchronous invoker through the hidden ABI.
 pub fn uses_hidden_command_contract() {
     let declaration = ::coconsole::__internal::CommandDeclaration::new("greet");
     let invoker = ::coconsole::__internal::SyncInvoker::new(|| "ok");

@@ -5,6 +5,7 @@ mod renamed_console {
     pub struct CommandDeclaration<T>(T);
 }
 
+// The renamed dependency must expose the same hidden ABI for an asynchronous invoker.
 pub fn uses_hidden_command_contract() {
     let declaration = ::renamed_console::__internal::CommandDeclaration::new("greet");
     let invoker = ::renamed_console::__internal::AsyncInvoker::new(|| async { "ok" });

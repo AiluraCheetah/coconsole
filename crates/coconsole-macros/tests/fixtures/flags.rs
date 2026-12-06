@@ -12,6 +12,7 @@ fn build(#[flag(short = 'j')] jobs: u16, service: Service, #[flag] release: bool
     (jobs, release)
 }
 
+// Resolve spellings from generated metadata instead of hard-coding fixture aliases.
 fn run(args: &[&str]) -> Result<(u16, bool), CommandError> {
     let declaration = build::COMMAND.__typed();
     let inputs = declaration.declaration().meta().inputs();
@@ -41,6 +42,7 @@ fn run(args: &[&str]) -> Result<(u16, bool), CommandError> {
     Ok((declaration.invoker().handler())(jobs, Service, release))
 }
 
+// Help lists only declared spellings and shows which option consumes a value.
 fn main() {
     let declaration = build::COMMAND.__typed();
     let inputs = declaration.declaration().meta().inputs();
@@ -67,25 +69,32 @@ fn main() {
         })
         .collect();
     assert_eq!(help, ["--jobs, -j <VALUE>", "--release"]);
+    // The declared long and short spellings must bind the same typed value.
     assert_eq!(run(&["--jobs", "8", "--release"]).unwrap(), (8, true));
     assert_eq!(run(&["-j", "8", "--release"]).unwrap(), (8, true));
+    // An omitted Boolean switch binds false without consuming a value.
     assert_eq!(run(&["-j", "8"]).unwrap(), (8, false));
+    // Reject text that cannot be converted to the declared numeric type.
     assert_eq!(
         run(&["-j", "nope"]).unwrap_err().message(),
         "invalid value for option '--jobs'"
     );
+    // A value-taking option must not succeed without its required value.
     assert_eq!(
         run(&["--jobs"]).unwrap_err().message(),
         "missing option '--jobs'"
     );
+    // The initial letter of a flag does not create an implicit short alias.
     assert_eq!(
         run(&["-j", "8", "-r"]).unwrap_err().message(),
         "unknown option '-r'"
     );
+    // Negation is not part of the supported option grammar.
     assert_eq!(
         run(&["-j", "8", "--no-release"]).unwrap_err().exit_code(),
         2
     );
+    // Reject a supplied Boolean value even if a future parser hands it to the binder.
     let unexpected_value = build::COMMAND
         .__parse_flags(|name| match name {
             "jobs" => Some(FlagInput::Value("8")),
@@ -98,5 +107,6 @@ fn main() {
         unexpected_value.message(),
         "option '--release' does not take a value"
     );
+    // The annotated function can still be called directly with Rust values.
     assert_eq!(build(8, Service, true), (8, true));
 }

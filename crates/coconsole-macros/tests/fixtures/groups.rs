@@ -6,6 +6,7 @@ use ::renamed_facade::{
 mod declaration {
     use ::renamed_facade::Args;
 
+    // This group combines one typed positional and a named option with an explicit short spelling.
     #[derive(Args)]
     pub(super) struct Options {
         #[arg]
@@ -19,11 +20,13 @@ use declaration::Options as BuildOptions;
 
 struct Service(u32);
 
+// Mix a direct positional, an explicit group, and a separately injected service.
 #[command]
 fn grouped(#[arg] target: String, #[args] options: BuildOptions, service: Service) -> String {
     render(target, options.origin, options.jobs, service)
 }
 
+// Use direct declarations as the control for equivalent grouped inputs.
 #[command]
 fn direct(
     #[arg] target: String,
@@ -45,6 +48,7 @@ fn value(name: &str) -> Option<FlagInput<'static>> {
 fn main() {
     let grouped_descriptor = grouped::COMMAND.__typed();
     let direct_descriptor = direct::COMMAND.__typed();
+    // Flatten only the group's metadata for comparison; the injected service must not appear.
     let grouped_metadata = grouped_descriptor.declaration().meta().inputs();
     let direct_metadata = direct_descriptor.declaration().meta().inputs();
     let InputKind::Group { members } = grouped_metadata[1].kind() else {
@@ -57,6 +61,7 @@ fn main() {
     assert_eq!(members[0].name().as_str(), "origin");
     assert_eq!(members[1].name().as_str(), "jobs");
     assert_eq!(grouped_metadata.len(), 2);
+    // Bind both declarations with the same inputs and compare real handler results.
     let (target, group) = grouped::COMMAND
         .__parse_inputs(["dist", "src"], value)
         .unwrap();
@@ -68,12 +73,14 @@ fn main() {
     let expected = (direct_descriptor.invoker().handler())(target, origin, jobs, Service(3));
     assert_eq!(actual, expected);
     assert_eq!(actual, "dist:src:8:3");
+    // A missing group positional keeps the same usage code and field name as a direct input.
     let error = grouped::COMMAND
         .__parse_inputs(["dist"], value)
         .err()
         .unwrap();
     assert_eq!(error.exit_code(), 2);
     assert_eq!(error.message(), "missing positional argument 'origin'");
+    // A bad named value fails conversion inside the group, before invocation.
     let error = grouped::COMMAND
         .__parse_inputs(["dist", "src"], |_| Some(FlagInput::Value("invalid")))
         .err()

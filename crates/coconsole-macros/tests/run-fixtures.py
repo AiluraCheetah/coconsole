@@ -79,40 +79,40 @@ def main():
         for alias in ("coconsole", "renamed"):
             run_case(work / alias, work / "target", alias, "consumer.rs")
         run_case(work / "invalid", work / "target", "renamed", "unsupported.rs", errors={
-            ("unsupported probe option", 3, b'rejected = "value"'),
+            ("unsupported probe option", 4, b'rejected = "value"'),
         })
         run_case(work / "signature", work / "target", "renamed", "signature.rs")
         run_case(work / "invalid-signatures", work / "target", "renamed", "invalid-signatures.rs",
                  errors={
-            ("command handlers cannot declare generic parameters", 4, b"<T>"),
-            ("borrowed command injection is unsupported; use an owned service type", 7, b"(&'static u32)"),
-            ("command handlers cannot be unsafe", 10, b"unsafe"),
-            ("use a named command parameter without destructuring", 13, b"(a, b)"),
-            ("use only one input marker per command parameter", 16, b"#[flag]"),
-            ("command signatures need an explicit type; opaque, inferred and macro types are unsupported", 19, b"impl Sized"),
+            ("command handlers cannot declare generic parameters", 5, b"<T>"),
+            ("borrowed command injection is unsupported; use an owned service type", 9, b"(&'static u32)"),
+            ("command handlers cannot be unsafe", 13, b"unsafe"),
+            ("use a named command parameter without destructuring", 17, b"(a, b)"),
+            ("use only one input marker per command parameter", 21, b"#[flag]"),
+            ("command signatures need an explicit type; opaque, inferred and macro types are unsupported", 25, b"impl Sized"),
         })
         run_case(work / "descriptor", work / "target", "renamed_facade", "descriptor.rs")
         run_case(
             work / "descriptor-collision", work / "target", "renamed_facade",
             "descriptor-collision.rs",
-            errors={("the name `descriptor` is defined multiple times", 6, b"fn descriptor()")},
+            errors={("the name `descriptor` is defined multiple times", 7, b"fn descriptor()")},
         )
         run_case(work / "command", work / "target", "renamed_facade", "command.rs")
         run_case(
             work / "command-gates", work / "target", "renamed_facade", "command-gates.rs",
             errors={
-                ("cannot find function `disabled` in this scope", 17, b"disabled"),
-                ("cannot find module or crate `disabled` in this scope", 18, b"disabled"),
-                ("cannot find function `disabled_nested` in this scope", 19, b"disabled_nested"),
-                ("cannot find module or crate `disabled_nested` in this scope", 20, b"disabled_nested"),
-                ("module `private` is private", 21, b"private"),
+                ("cannot find function `disabled` in this scope", 21, b"disabled"),
+                ("cannot find module or crate `disabled` in this scope", 22, b"disabled"),
+                ("cannot find function `disabled_nested` in this scope", 24, b"disabled_nested"),
+                ("cannot find module or crate `disabled_nested` in this scope", 25, b"disabled_nested"),
+                ("module `private` is private", 27, b"private"),
             },
         )
         run_case(
             work / "command-options", work / "target", "renamed_facade", "command-options.rs",
             errors={
-                ("command attribute options are not supported yet", 3, b'name = "custom"'),
-                ("use bare #[args] for an explicit argument group", 7, b"#[args(prefix)]"),
+                ("command attribute options are not supported yet", 4, b'name = "custom"'),
+                ("use bare #[args] for an explicit argument group", 9, b"#[args(prefix)]"),
             },
         )
         run_case(work / "positionals", work / "target", "renamed_facade", "positionals.rs")
@@ -120,31 +120,31 @@ def main():
             work / "positional-conflicts", work / "target", "renamed_facade",
             "positional-conflicts.rs",
             errors={
-                ("use only one input marker per command parameter", 6, b"#[flag]"),
-                ("duplicate positional argument name", 12, b"r#value"),
-                ("use bare #[arg] for a required positional", 15, b'#[arg(default = "value")]'),
+                ("use only one input marker per command parameter", 7, b"#[flag]"),
+                ("duplicate positional argument name", 14, b"r#value"),
+                ("use bare #[arg] for a required positional", 18, b'#[arg(default = "value")]'),
             },
         )
         run_case(work / "flags", work / "target", "renamed_facade", "flags.rs")
         run_case(
             work / "flag-conflicts", work / "target", "renamed_facade", "flag-conflicts.rs",
             errors={
-                ("duplicate short option '-j'", 4, b"'j'"),
-                ("duplicate effective option name", 7, b"r#jobs"),
-                ("short option must be one ASCII letter or digit in single quotes", 10, b'"jj"'),
-                ("short option must be one ASCII letter or digit", 13, b"'-'"),
-                ("use an explicit short option: short = 'x'", 16, b"short"),
+                ("duplicate short option '-j'", 5, b"'j'"),
+                ("duplicate effective option name", 9, b"r#jobs"),
+                ("short option must be one ASCII letter or digit in single quotes", 13, b'"jj"'),
+                ("short option must be one ASCII letter or digit", 17, b"'-'"),
+                ("use an explicit short option: short = 'x'", 21, b"short"),
             },
         )
         run_case(work / "groups", work / "target", "renamed_facade", "groups.rs")
         run_case(
             work / "group-conflicts", work / "target", "renamed_facade", "group-conflicts.rs",
             errors={
-                ("evaluation panicked: input declaration 'jobs' conflicts with an earlier CLI name or short option", 10, b"jobs"),
-                ("evaluation panicked: input declaration 'options' conflicts with an earlier CLI name or short option", 13, b"options"),
-                ("Args requires a struct with named fields", 16, b"Tuple"),
-                ("Args fields require #[arg] or #[flag]", 20, b"value"),
-                ("nested Args groups are not supported", 26, b"inner"),
+                ("evaluation panicked: input declaration 'jobs' conflicts with an earlier CLI name or short option", 12, b"jobs"),
+                ("evaluation panicked: input declaration 'options' conflicts with an earlier CLI name or short option", 16, b"options"),
+                ("Args requires a struct with named fields", 20, b"Tuple"),
+                ("Args fields require #[arg] or #[flag]", 25, b"value"),
+                ("nested Args groups are not supported", 32, b"inner"),
             },
         )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")

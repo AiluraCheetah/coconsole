@@ -13,17 +13,20 @@ mod handlers {
         mod __internal {}
     }
 
+    // The re-exported attribute preserves public access and super-relative types.
     #[publish]
     pub fn power_on(watts: super::Watts) -> super::Reply {
         watts.0 + 1
     }
 
+    // An enabled conditional async command remains accessible at crate scope.
     #[publish]
     #[cfg_attr(all(), cfg(all()))]
     pub(crate) async fn power_off(watts: super::Watts) -> super::Reply {
         watts.0 - 1
     }
 
+    // Both private surfaces remain available from inside the defining module.
     #[publish]
     fn private() {}
 
@@ -44,13 +47,16 @@ fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
     }
 }
 
+// Re-exporting the handler name must also carry its companion module.
 fn main() {
     let sync = start::COMMAND.__typed();
     let identity = sync.declaration().meta().identity();
     let asynchronous = handlers::power_off::COMMAND.__typed();
+    // The Rust name and CLI spelling are distinct; injected types are not CLI inputs.
     assert_eq!(identity.declared_name().as_str(), "power_on");
     assert_eq!(identity.effective_name().as_str(), "power-on");
     assert!(sync.declaration().meta().inputs().is_empty());
+    // Calling either generated invoker must agree with calling its original handler.
     assert_eq!(start(Watts(2)), (sync.invoker().handler())(Watts(2)));
     assert_eq!(
         complete(handlers::power_off(Watts(2))),

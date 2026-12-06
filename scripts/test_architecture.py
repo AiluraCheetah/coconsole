@@ -21,11 +21,13 @@ def workspace():
 
 class ArchitectureTests(unittest.TestCase):
     def test_valid_graph_and_permitted_dev_edge(self):
+        # The CLI can use testing as a dev dependency without exposing it to consumers.
         packages = workspace()
         packages[guard.CLI]["dependencies"] = [dependency(guard.TESTING, "dev")]
         self.assertEqual([], guard.declarations(packages.values()))
 
     def test_forbidden_edges_including_optional_build_and_dev(self):
+        # Optional, build and dev edges must not evade the crate dependency allowlist.
         for owner, target, kind in [
             (guard.CORE, guard.FACADE, None),
             (guard.FACADE, guard.TESTING, None),
@@ -39,12 +41,14 @@ class ArchitectureTests(unittest.TestCase):
                               guard.declarations(packages.values()))
 
     def test_configuration_cannot_be_mandatory(self):
+        # A required config dependency would defeat the facade's minimal feature set.
         packages = workspace()
         packages[guard.FACADE]["dependencies"].append(dependency(guard.CONFIG))
         self.assertIn("Facade configuration dependency must be optional",
                       guard.declarations(packages.values()))
 
     def test_resolved_paths(self):
+        # Clap belongs in the facade, not in core; Tokio must stay out of the minimal facade.
         minimal = {guard.FACADE, guard.MACROS, "clap"}
         self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal))
         self.assertIn("Forbidden minimal facade dependencies: tokio",
@@ -53,6 +57,7 @@ class ArchitectureTests(unittest.TestCase):
                       guard.resolved({guard.CORE, "clap"}, minimal, minimal))
 
     def test_core_rejects_facade_and_tokio(self):
+        # Resolved dependency auditing rejects forbidden transitive core edges.
         minimal = {guard.FACADE, guard.MACROS}
         self.assertIn("Forbidden core dependencies: coconsole",
                       guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal))

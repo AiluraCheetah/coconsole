@@ -23,12 +23,14 @@ fn check_existing_path(path: &std::path::Path) {
 
 #[test]
 fn unicode_path_and_argument() {
+    // Unicode and spaces must survive both argv and path handling.
     check_path(OsStr::new("ação-漢字-🦀 with space"));
 }
 
 #[cfg(unix)]
 #[test]
 fn non_utf8_unix_path_and_argument() {
+    // On Unix, non-UTF-8 bytes must survive path and argv boundaries unchanged.
     use std::os::unix::ffi::OsStrExt;
     let bytes = b"file-\xff";
     let name = OsStr::from_bytes(bytes);
@@ -62,6 +64,7 @@ fn non_utf8_unix_path_and_argument() {
 #[cfg(windows)]
 #[test]
 fn windows_os_string_preserves_non_scalar_utf16_in_memory() {
+    // On Windows, retain unpaired UTF-16 in OsString without converting it to Unicode text.
     use std::{
         ffi::OsString,
         os::windows::ffi::{OsStrExt, OsStringExt},
@@ -75,6 +78,7 @@ fn windows_os_string_preserves_non_scalar_utf16_in_memory() {
 
 #[test]
 fn explicit_exit_codes_survive_child_process_boundary() {
+    // Assert the actual child exit status rather than inferring it from printed output.
     assert_eq!(
         probe().args(["exit", "42"]).status().unwrap().code(),
         Some(42)
@@ -87,6 +91,7 @@ fn explicit_exit_codes_survive_child_process_boundary() {
 
 #[test]
 fn early_pipe_close_returns_explicit_code() {
+    // Close the pipe early to exercise the fixture's explicit broken-pipe status.
     let mut child = probe().arg("pipe").stdout(Stdio::piped()).spawn().unwrap();
     drop(child.stdout.take());
     assert_eq!(child.wait().unwrap().code(), Some(74));
@@ -95,6 +100,7 @@ fn early_pipe_close_returns_explicit_code() {
 #[cfg(feature = "locks")]
 #[test]
 fn advisory_file_lock_contends_across_processes() {
+    // Hold the lock in another process so the test checks OS contention, not a local guard.
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("lock");
     let file = fs::OpenOptions::new()
@@ -120,6 +126,7 @@ fn advisory_file_lock_contends_across_processes() {
 #[cfg(all(unix, feature = "signals"))]
 #[test]
 fn real_sigint_after_handler_ready() {
+    // Wait for handler readiness before sending SIGINT to exercise installed cancellation.
     use std::io::{BufRead, BufReader};
     let mut child = probe()
         .arg("signal")
@@ -146,6 +153,7 @@ fn real_sigint_after_handler_ready() {
 #[cfg(all(windows, feature = "signals"))]
 #[test]
 fn windows_console_handler_registration_only() {
+    // Without a guaranteed Windows console, verify registration but not event delivery.
     let output = probe().args(["signal", "register-only"]).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert_eq!(

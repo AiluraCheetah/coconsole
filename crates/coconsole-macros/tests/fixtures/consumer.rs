@@ -8,6 +8,7 @@ mod renamed {
     mod __internal {}
 }
 
+// The same expansion must compile with either Cargo spelling despite local shadowing.
 #[probe(check)]
 fn handler() -> u8 {
     42

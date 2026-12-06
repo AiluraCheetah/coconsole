@@ -9,11 +9,13 @@ mod local {
         mod __internal {}
     }
 
+    // Keep sync argument and return types at the handler's lexical depth.
     #[descriptor_probe(sync_descriptor)]
     pub(super) fn sync(value: super::Amount) -> super::Reply {
         value.0 + 1
     }
 
+    // The async adapter must preserve those paths without boxing the future.
     #[descriptor_probe(async_descriptor)]
     pub(super) async fn asynchronous(value: super::Amount) -> super::Reply {
         value.0 + 2
@@ -29,6 +31,7 @@ fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
     }
 }
 
+// The generated synchronous descriptor can be instantiated in a const context.
 fn main() {
     const MODE: renamed_facade::__internal::ExecutionMode =
         local::sync_descriptor().execution_mode();
@@ -39,6 +42,7 @@ fn main() {
         asynchronous.execution_mode(),
         ::renamed_facade::__internal::ExecutionMode::Async
     );
+    // Check both generated invokers against calls to the unchanged Rust handlers.
     assert_eq!(
         sync.declaration()
             .meta()

@@ -23,6 +23,7 @@ fn run(path: &Path, args: &[&str]) -> std::process::Output {
 
 #[test]
 fn preserves_document_and_permissions() {
+    // A successful update must preserve unrelated TOML formatting and file permissions.
     let (_directory, path) = setup(INITIAL);
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     assert!(run(&path, &[]).status.success());
@@ -38,6 +39,7 @@ fn preserves_document_and_permissions() {
 
 #[test]
 fn precommit_fault_preserves_original_then_retry_works() {
+    // Failure before replacement must leave the original bytes and permit a retry.
     let (directory, path) = setup(INITIAL);
     let out = run(&path, &["--inject-before-rename"]);
     assert!(!out.status.success());
@@ -49,6 +51,7 @@ fn precommit_fault_preserves_original_then_retry_works() {
 
 #[test]
 fn postcommit_fault_reports_possible_durability_loss_without_rollback_claim() {
+    // After replacement, report potential durability loss without claiming a rollback.
     let (_directory, path) = setup(INITIAL);
     let out = run(&path, &["--inject-after-rename"]);
     assert!(!out.status.success());
@@ -61,6 +64,7 @@ fn postcommit_fault_reports_possible_durability_loss_without_rollback_claim() {
 
 #[test]
 fn process_environment_values_never_enter_the_selected_toml_document() {
+    // An environment override affects the effective value, not the saved TOML.
     let (_directory, path) = setup(INITIAL);
     let out = Command::new(BIN)
         .arg(&path)
@@ -76,10 +80,15 @@ fn process_environment_values_never_enter_the_selected_toml_document() {
 
 #[test]
 fn invalid_documents_fail_and_do_not_leak_or_change_bytes() {
+    // Invalid input must not be echoed or rewritten.
     for raw in [
+        // Broken TOML must not disclose the surrounding secret.
         "counter = 'secret-sentinel'\nunclosed = [",
+        // Well-formed TOML with the wrong type must also redact the value.
         "counter = 'secret-sentinel'\n",
+        // The counter's lower bound is part of validation.
         "counter = -1\n",
+        // Incrementing the maximum supported integer must fail without wrapping.
         "counter = 9223372036854775807\n",
     ] {
         let (_directory, path) = setup(raw);
@@ -92,6 +101,7 @@ fn invalid_documents_fail_and_do_not_leak_or_change_bytes() {
 
 #[test]
 fn rejects_final_symlinks_for_config_and_lock() {
+    // Reject final-component symlinks for both the document and its lock file.
     let (directory, target) = setup(INITIAL);
     let alias = directory.path().join("alias.toml");
     symlink(&target, &alias).unwrap();
@@ -103,6 +113,7 @@ fn rejects_final_symlinks_for_config_and_lock() {
 
 #[test]
 fn child_processes_serialize_and_unlocked_readers_see_complete_documents() {
+    // Competing processes serialize writes; readers see complete old or new documents.
     let (_directory, path) = setup(INITIAL);
     for _ in 0..12 {
         let mut children: Vec<_> = (0..4)

@@ -1,3 +1,4 @@
+// Negative control: a nested adapter misresolves super-relative signature types.
 pub struct Amount;
 
 mod handlers {

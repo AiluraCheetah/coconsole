@@ -1,3 +1,4 @@
+// Control: a fixed canonical path works without an alias and fails when Cargo renames it.
 use RUNTIME_IMPORT::fixed_path;
 
 #[fixed_path] // primary

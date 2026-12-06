@@ -1,3 +1,4 @@
+// The manifest-aware adapter must compile when Cargo renames the facade dependency.
 use coco_alias::poc_command;
 
 #[poc_command]
