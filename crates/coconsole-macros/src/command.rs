@@ -86,7 +86,11 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
         #(#gates)*
         #vis mod #name {
             /// The typed declaration produced by the command attribute.
-            pub const COMMAND: Declaration = Declaration { _private: () };
+            pub const COMMAND: #facade::__internal::CommandDescriptor<Declaration> =
+                #facade::__internal::generated_command(
+                    Declaration { _private: () },
+                    |declaration| *declaration.__typed().declaration().meta(),
+                );
 
             #[doc(hidden)]
             pub struct Declaration {
