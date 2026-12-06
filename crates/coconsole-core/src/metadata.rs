@@ -79,10 +79,66 @@ impl<'a> CommandIdentity<'a> {
         self.effective_name
     }
 
+    /// Match a CLI token against the effective name or an explicit alias.
+    pub fn matches(&self, spelling: &str) -> bool {
+        self.spellings().any(|name| name.as_str() == spelling)
+    }
+
+    fn spellings(&self) -> impl Iterator<Item = CommandName<'a>> + '_ {
+        core::iter::once(self.effective_name).chain(self.aliases.iter().copied())
+    }
+
     /// Optional aliases declared for the command.
     pub const fn aliases(&self) -> &'a [CommandName<'a>] {
         self.aliases
     }
+}
+
+/// A spelling assigned more than once within one command scope.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommandSpellingCollision<'a> {
+    /// The canonical spelling or alias that is duplicated.
+    pub spelling: CommandName<'a>,
+    /// The source declaration that first used the spelling.
+    pub first: CommandName<'a>,
+    /// The declaration that introduced the collision.
+    pub second: CommandName<'a>,
+}
+
+/// Validate canonical names and aliases before a parser uses an effective scope.
+///
+/// Separate scopes can reuse names. Earlier inferred or annotated names that
+/// have been overridden are not reserved unless explicitly retained as aliases.
+pub fn validate_command_spellings<'a>(
+    commands: &[CommandMetadata<'a>],
+) -> Result<(), CommandSpellingCollision<'a>> {
+    for (index, command) in commands.iter().enumerate() {
+        let current = command.identity();
+        for (number, spelling) in current.spellings().enumerate() {
+            if current
+                .spellings()
+                .take(number)
+                .any(|earlier| earlier == spelling)
+            {
+                return Err(CommandSpellingCollision {
+                    spelling,
+                    first: current.declared_name(),
+                    second: current.declared_name(),
+                });
+            }
+            if let Some(earlier) = commands[..index]
+                .iter()
+                .find(|command| command.identity().matches(spelling.as_str()))
+            {
+                return Err(CommandSpellingCollision {
+                    spelling,
+                    first: earlier.identity().declared_name(),
+                    second: current.declared_name(),
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A single-character short flag for a named option.
@@ -460,6 +516,30 @@ impl<'a> CommandMetadata<'a> {
             schema_version,
             inputs,
         }
+    }
+
+    /// Apply naming choices to declaration metadata with its inferred name.
+    ///
+    /// Registration takes precedence over the annotation and the already
+    /// generated kebab-case name. The original declaration name remains
+    /// available for diagnostics. No displaced name becomes an implicit alias.
+    /// An explicit alias list is used as-is; otherwise retain declaration aliases.
+    pub const fn resolve_names(
+        mut self,
+        annotation: Option<CommandName<'a>>,
+        registration: Option<CommandName<'a>>,
+        aliases: Option<&'a [CommandName<'a>]>,
+    ) -> Self {
+        let effective = match (registration, annotation) {
+            (Some(name), _) | (None, Some(name)) => name,
+            (None, None) => self.identity.effective_name(),
+        };
+        let aliases = match aliases {
+            Some(explicit) => explicit,
+            None => self.identity.aliases(),
+        };
+        self.identity = CommandIdentity::new(self.identity.declared_name(), effective, aliases);
+        self
     }
 
     /// Canonical command identity.

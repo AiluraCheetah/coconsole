@@ -30,6 +30,10 @@ explicit annotation, inferred kebab-case function name. Aliases are optional.
 The effective name and any declared aliases MUST be used consistently by
 parsing, help and introspection.
 
+Overridden spellings are not implicit aliases. Check effective names and
+explicit aliases for duplicates within the same command scope before lookup.
+Independent scopes may reuse a spelling.
+
 ### SPEC-04
 
 **Parameter sources.** Treat `#[arg]` as a positional input, `#[flag]` as a named
