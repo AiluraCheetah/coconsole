@@ -1,0 +1,57 @@
+"""Positive and negative contract fixtures for the workspace checker."""
+import unittest
+
+import check_architecture as guard
+
+
+def dependency(name, kind=None, *, optional=False):
+    return {"name": name, "kind": kind, "optional": optional, "target": None}
+
+
+def workspace():
+    packages = {
+        name: {"name": name, "features": {}, "dependencies": [], "targets": []}
+        for name in guard.ALLOWED
+    }
+    packages[guard.FACADE]["dependencies"] = [dependency(guard.MACROS)]
+    packages[guard.FACADE]["features"] = {"default": ["json"], "json": []}
+    packages[guard.MACROS]["targets"] = [{"kind": ["proc-macro"]}]
+    return packages
+
+
+class ArchitectureTests(unittest.TestCase):
+    def test_valid_graph_and_permitted_dev_edge(self):
+        packages = workspace()
+        packages[guard.CLI]["dependencies"] = [dependency(guard.TESTING, "dev")]
+        self.assertEqual([], guard.declarations(packages.values()))
+
+    def test_forbidden_edges_including_optional_build_and_dev(self):
+        for owner, target, kind in [
+            (guard.CORE, guard.FACADE, None),
+            (guard.FACADE, guard.TESTING, None),
+            (guard.MACROS, guard.CORE, "build"),
+            (guard.CONFIG, guard.MACROS, "dev"),
+        ]:
+            with self.subTest(owner=owner, target=target, kind=kind):
+                packages = workspace()
+                packages[owner]["dependencies"].append(dependency(target, kind, optional=True))
+                self.assertIn(f"Forbidden {kind or 'normal'} edge: {owner} -> {target}",
+                              guard.declarations(packages.values()))
+
+    def test_configuration_cannot_be_mandatory(self):
+        packages = workspace()
+        packages[guard.FACADE]["dependencies"].append(dependency(guard.CONFIG))
+        self.assertIn("Facade configuration dependency must be optional",
+                      guard.declarations(packages.values()))
+
+    def test_resolved_paths(self):
+        minimal = {guard.FACADE, guard.MACROS, "clap"}
+        self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal))
+        self.assertIn("Forbidden minimal facade dependencies: tokio",
+                      guard.resolved({guard.CORE}, minimal | {"tokio"}, minimal))
+        self.assertIn("Forbidden core dependencies: clap",
+                      guard.resolved({guard.CORE, "clap"}, minimal, minimal))
+
+
+if __name__ == "__main__":
+    unittest.main()

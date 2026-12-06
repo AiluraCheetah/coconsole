@@ -1,0 +1,110 @@
+"""Verify Coconsole's declared crate boundaries and resolved feature paths."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+# Consumer -> (normal, dev). Keep synchronized with docs/architecture/crate-boundaries.md.
+CORE = "coconsole-core"
+FACADE = "coconsole"
+CONTAINER = "coconsole-container"
+CONFIG = "coconsole-config"
+MACROS = "coconsole-macros"
+TESTING = "coconsole-testing"
+CLI = "coconsole-cli"
+ALLOWED = {
+    CORE: (set(), set()),
+    CONTAINER: ({CORE}, {CORE}),
+    CONFIG: ({CORE}, {CORE}),
+    MACROS: (set(), set()),
+    FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS}),
+    TESTING: ({FACADE, CORE}, {FACADE, CORE}),
+    CLI: ({FACADE}, {FACADE, TESTING}),
+}
+CLAP = {"clap", "clap_builder", "clap_derive"}
+TOKIO = {"tokio", "tokio-macros"}
+CORE_FORBIDDEN = CLAP | TOKIO
+CONSUMER_FORBIDDEN = {TESTING, CLI, "ratatui"}
+
+
+def declarations(packages):
+    errors = []
+    names = {p["name"] for p in packages}
+    if names != ALLOWED.keys():
+        errors.append(f"Workspace package mismatch: {sorted(names ^ ALLOWED.keys())}")
+    for package in packages:
+        name = package["name"]
+        if name not in ALLOWED:
+            continue
+        normal, dev = ALLOWED[name]
+        for dep in package["dependencies"]:
+            target = dep["name"]  # Underlying package, even if renamed.
+            kind = dep["kind"] or "normal"
+            allowed = {"normal": normal, "dev": dev}.get(kind, set())
+            if target in ALLOWED and target not in allowed:
+                errors.append(f"Forbidden {kind} edge: {name} -> {target}")
+            if name == CORE and target in CORE_FORBIDDEN:
+                errors.append(f"Forbidden core dependency: {target}")
+            if name == FACADE and target == CONFIG and kind == "normal" and not dep["optional"]:
+                errors.append("Facade configuration dependency must be optional")
+        if name == FACADE:
+            macros = [
+                dep for dep in package["dependencies"]
+                if dep["name"] == MACROS and dep["kind"] is None and not dep["optional"]
+                and dep["target"] is None
+            ]
+            if not macros:
+                errors.append("Facade needs a non-optional, untargeted proc-macro dependency")
+            features = package["features"]
+            if features.get("default") != ["json"] or "json" not in features:
+                errors.append("JSON must be the sole default facade feature and disableable")
+        if name == MACROS and not any("proc-macro" in t["kind"] for t in package["targets"]):
+            errors.append("Macro target must be a host proc macro")
+    return errors
+
+
+def cargo(*args):
+    return subprocess.check_output(
+        ["cargo", *args], cwd=Path(__file__).resolve().parents[1], text=True
+    )
+
+
+def tree(package, flags):
+    lines = cargo("tree", "--locked", "-p", package, "-e", "normal,build",
+                  "--prefix", "none", "--format", "{p}", *flags).splitlines()
+    return {line.split()[0] for line in lines if line.strip()}
+
+
+def resolved(core, minimal, default):
+    errors = []
+    for mode, found, forbidden in [
+        ("core", core, CORE_FORBIDDEN | {FACADE}),
+        ("minimal facade", minimal, TOKIO | CONSUMER_FORBIDDEN),
+        ("default facade", default, CONSUMER_FORBIDDEN),
+    ]:
+        if matched := found & forbidden:
+            errors.append(f"Forbidden {mode} dependencies: {', '.join(sorted(matched))}")
+    for mode, found in [("minimal", minimal), ("default", default)]:
+        if MACROS not in found:
+            errors.append(f"Facade is missing its proc-macro dependency in {mode} build")
+    return errors
+
+
+def main():
+    packages = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))["packages"]
+    errors = declarations(packages)
+    if not errors:
+        errors.extend(resolved(
+            tree(CORE, ["--all-features"]),
+            tree(FACADE, ["--no-default-features"]),
+            tree(FACADE, []),
+        ))
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print("Declared crate boundaries and core/minimal/default dependency paths passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

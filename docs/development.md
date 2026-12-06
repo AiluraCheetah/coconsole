@@ -43,7 +43,8 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 
 A nonzero status is a failure; read the diagnostic before changing code or
 settings. See [crate boundaries](architecture/crate-boundaries.md) for
-separate minimal/default feature and dependency audits.
+separate minimal/default feature and dependency audits. See [quality checks](quality.md)
+for the architecture guard and lint policy.
 
 The initial workspace intentionally implements no framework functionality.
 The facade’s default `json` marker is disableable, but does not serialize output
