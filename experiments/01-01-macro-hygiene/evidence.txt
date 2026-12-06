@@ -1,0 +1,17 @@
+Verified on Rust 1.100.1 (20ddd0171 2026-11-25), x86_64-unknown-linux-gnu.
+Workspace tests: 4 default, 5 with all features; rustfmt and Clippy passed.
+Production workspace check and architecture guard passed.
+
+python3 run-ui.py:
+PASS generic: macro diagnostic: generic handlers are not supported (generic.rs:2)
+PASS borrowed: macro diagnostic: borrowed parameters are not supported by this POC (borrowed.rs:2)
+PASS destructuring: macro diagnostic: expected a plain parameter identifier (destructuring.rs:2)
+PASS unsafe-handler: macro diagnostic: unsafe handlers are not supported (unsafe-handler.rs:2)
+PASS cfg-disabled: E0433: cannot find module or crate `erased` in this scope (cfg-disabled.rs:7)
+PASS cfg-attr-disabled: E0433: cannot find module or crate `erased` in this scope (cfg-attr-disabled.rs:7)
+PASS private: E0603: module `hidden` is private (private.rs:8)
+PASS collision: E0428: the name `duplicate` is defined multiple times (collision.rs:3)
+PASS relative-path: E0425: cannot find type `Amount` in module `super` (relative-path.rs:5)
+PASS fixed-canonical: compiled
+PASS fixed-renamed: E0433: cannot find `coconsole_poc_runtime` in the list of imported crates (path-control.rs:3)
+PASS cargo-aware-renamed: compiled

@@ -1,0 +1,12 @@
+[package]
+name = "coconsole-poc-consumer"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coco_alias = { package = "coconsole-poc-runtime", path = "../runtime" }
+
+[features]
+extras = []
