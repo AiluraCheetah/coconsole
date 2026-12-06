@@ -1,0 +1,51 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+   Compiling poc-01-03-heterogeneous-parameters v0.0.0 (experiments/01-03-heterogeneous-parameters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running unittests src/lib.rs (experiments/01-03-heterogeneous-parameters/target/debug/build/poc-01-03-heterogeneous-parameters/5fc14804062b2d2d/out/poc_01_03_heterogeneous_parameters-5fc14804062b2d2d)
+
+running 3 tests
+test tests::generated_and_handwritten_control_agree_on_success_and_failure ... ok
+test tests::rejects_invalid_inputs_without_treating_services_as_cli_flags ... ok
+test tests::preserves_direct_calls_and_extracts_heterogeneous_roles ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (experiments/01-03-heterogeneous-parameters/target/debug/build/poc-handler-attribute/f2a4d05c00ad738d/out/poc_handler_attribute-f2a4d05c00ad738d)
+
+running 1 test
+test tests::diagnostics_reject_generic_and_borrowed_parameters ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests poc_01_03_heterogeneous_parameters
+
+running 2 tests
+error: borrowed handler parameters are not supported
+  --> src/lib.rs:11:22
+   |
+11 | fn borrowed(service: &Service) {}
+   |                      ^^^^^^^^
+
+error: aborting due to 1 previous error
+
+test src/lib.rs - (line 7) - compile fail ... ok
+error: generic handlers are not supported
+ --> src/lib.rs:5:11
+  |
+5 | fn generic<T>(#[arg] input: T) {}
+  |           ^^^
+
+error: aborting due to 1 previous error
+
+test src/lib.rs - (line 2) - compile fail ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests poc_handler_attribute
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Checking poc-01-03-heterogeneous-parameters v0.0.0 (experiments/01-03-heterogeneous-parameters)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.08s

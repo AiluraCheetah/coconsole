@@ -1,0 +1,10 @@
+[package]
+name = "poc-01-03-heterogeneous-parameters"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+poc-handler-attribute = { path = "attribute" }

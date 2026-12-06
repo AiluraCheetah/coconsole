@@ -1,0 +1,25 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.06s
+     Running unittests src/lib.rs (experiments/01-04-clap-hierarchy/target/debug/build/poc-01-04-clap-hierarchy/9122b97895751e66/out/poc_01_04_clap_hierarchy-9122b97895751e66)
+
+running 6 tests
+test tests::preflight_rejects_visible_collisions_not_distinct_scopes ... ok
+test tests::root_mode_has_a_required_positional ... ok
+test tests::identical_aliases_in_separate_scopes_resolve_to_canonical_names ... ok
+test tests::allowing_subcommands_to_negate_root_requirement_changes_the_grammar ... ok
+
+thread 'tests::native_clap_debug_validation_panics_on_duplicate_long' (410) panicked at <cargo-registry>/clap_builder-4.6.10/src/builder/debug_asserts.rs:110:17:
+Command poc: Long option names must be unique for each argument, but '--verbose' is in use by both 'global-verbose' and 'collision'
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tests::globals_before_between_and_after_levels_are_visible_at_leaf ... ok
+test tests::native_clap_debug_validation_panics_on_duplicate_long ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests poc_01_04_clap_hierarchy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s

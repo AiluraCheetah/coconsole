@@ -1,0 +1,54 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (experiments/01-02-command-descriptors/target/debug/build/poc-01-02-command-descriptors/fd18f9e20b212aa8/out/poc_01_02_command_descriptors-fd18f9e20b212aa8)
+
+running 2 tests
+inline bytes: overlay 32, snapshot 56; owned metadata buffers: root 0/2, override 1/2
+test tests::equivalent_inputs_keep_root_and_grouped_command_behavior ... ok
+test tests::storage_outlives_configuration_and_override_reuses_input_buffer ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests poc_01_02_command_descriptors
+
+running 1 test
+error[E0425]: cannot find type `Amount` in module `super`
+  --> src/lib.rs:10:29
+   |
+10 |         fn invoke(x: super::Amount) -> super::Amount { super::original(x) }
+   |                             ^^^^^^ not found in `super`
+   |
+help: consider importing this struct
+   |
+10 +         use crate::Amount;
+   |
+help: if you import `Amount`, refer to it directly
+   |
+10 -         fn invoke(x: super::Amount) -> super::Amount { super::original(x) }
+10 +         fn invoke(x: Amount) -> super::Amount { super::original(x) }
+   |
+
+error[E0425]: cannot find type `Amount` in module `super`
+  --> src/lib.rs:10:47
+   |
+10 |         fn invoke(x: super::Amount) -> super::Amount { super::original(x) }
+   |                                               ^^^^^^ not found in `super`
+   |
+help: consider importing this struct
+   |
+10 +         use crate::Amount;
+   |
+help: if you import `Amount`, refer to it directly
+   |
+10 -         fn invoke(x: super::Amount) -> super::Amount { super::original(x) }
+10 +         fn invoke(x: super::Amount) -> Amount { super::original(x) }
+   |
+
+error: aborting due to 2 previous errors
+
+For more information about this error, try `rustc --explain E0425`.
+test src/lib.rs - (line 5) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s
