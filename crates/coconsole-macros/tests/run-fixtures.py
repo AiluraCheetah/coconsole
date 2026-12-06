@@ -1,5 +1,6 @@
 """Exercise the private macro helpers via isolated downstream Cargo builds."""
 
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -51,7 +52,7 @@ coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posi
             and (msg := json.loads(line)).get("reason") == "compiler-message"
             and msg["message"]["level"] == "error"
         ]
-        observed = set()
+        observed = []
         data = (directory / "main.rs").read_bytes()
         for error in diagnostics:
             primary = [span for span in error["spans"] if span["is_primary"]]
@@ -63,12 +64,12 @@ coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posi
             while Path(span["file_name"]).name != "main.rs" and span.get("expansion"):
                 span = span["expansion"]["span"]
             if Path(span["file_name"]).name == "main.rs":
-                observed.add((
+                observed.append((
                     error["message"],
                     span["line_start"],
                     data[span["byte_start"]:span["byte_end"]],
                 ))
-        if len(diagnostics) == len(errors) and observed == errors:
+        if len(diagnostics) == len(errors) and Counter(observed) == Counter(errors):
             return
     raise SystemExit(f"{directory.name} did not match expectations:\n{result.stdout}\n{result.stderr}")
 
@@ -146,6 +147,14 @@ def main():
                 ("Args fields require #[arg] or #[flag]", 25, b"value"),
                 ("nested Args groups are not supported", 32, b"inner"),
             },
+        )
+        run_case(
+            work / "handwritten-group", work / "target", "renamed_facade", "handwritten-group.rs",
+            errors=[("mismatched types", 12, b"Handwritten")] * 2,
+        )
+        run_case(
+            work / "legacy-group-trait", work / "target", "renamed_facade", "legacy-group-trait.rs",
+            errors={("unresolved import `renamed_facade::__internal::DerivedArgs`", 1, b"DerivedArgs")},
         )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")
 

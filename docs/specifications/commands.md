@@ -47,7 +47,9 @@ Independent scopes may reuse a spelling.
 
 **Parameter sources.** Treat `#[arg]` as a positional input, `#[flag]` as a named
 option, and `#[args]` as an explicit grouped-input declaration. Support direct
-parameters and grouped structs. Unannotated parameters are injected, not
+parameters and grouped structs declared with `#[derive(Args)]`. A handwritten
+binder or metadata provider is not a supported way to declare a group.
+Unannotated parameters are injected, not
 inferred CLI inputs. Do not require a parameter bag, including a partial bag,
 or an `Inject<T>` wrapper.
 

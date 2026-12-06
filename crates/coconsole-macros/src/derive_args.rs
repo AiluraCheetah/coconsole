@@ -71,16 +71,12 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         quote!(#name: #bind)
     });
     Ok(quote! {
-        impl #facade::__internal::DerivedArgs for #name {
-            const INPUTS: &'static [#facade::__internal::PublicInput<'static>] = #metadata;
-
-            fn __bind<'__coconsole>(
-                #pos: &mut impl ::core::iter::Iterator<Item = &'__coconsole str>,
-                #flags: &mut impl ::core::ops::FnMut(&str)
-                    -> ::core::option::Option<#facade::__internal::FlagInput<'__coconsole>>,
-            ) -> ::core::result::Result<Self, #facade::__internal::CommandError> {
-                ::core::result::Result::Ok(Self { #(#assignments,)* })
-            }
+        impl #name {
+            #[doc(hidden)]
+            pub const __COCONSOLE_ARGS: #facade::__internal::ArgumentGroup<Self> =
+                #facade::__internal::generated_args(#metadata, |#pos, #flags| {
+                    ::core::result::Result::Ok(Self { #(#assignments,)* })
+                });
         }
     })
 }

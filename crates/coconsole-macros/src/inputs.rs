@@ -179,7 +179,7 @@ pub(crate) fn metadata(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
             Kind::Group => {
                 let ty = input.ty;
                 quote_spanned!(ty.span()=> #facade::__internal::InputKind::Group {
-                    members: <#ty as #facade::__internal::DerivedArgs>::INPUTS,
+                    members: #facade::__internal::ArgumentGroup::<#ty>::inputs(&<#ty>::__COCONSOLE_ARGS),
                 })
             }
             Kind::Flag { short, switch } => {
@@ -284,7 +284,9 @@ pub(crate) fn bind_value(
             quote_spanned!(span=> #facade::__internal::required_flag::<#ty>(#name, #flags(#name))?)
         }
         Kind::Group => {
-            quote_spanned!(span=> <#ty as #facade::__internal::DerivedArgs>::__bind(&mut #pos, &mut #flags)?)
+            quote_spanned!(span=> #facade::__internal::ArgumentGroup::<#ty>::bind(
+                &<#ty>::__COCONSOLE_ARGS, &mut #pos, &mut #flags
+            )?)
         }
     }
 }

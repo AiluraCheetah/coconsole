@@ -35,6 +35,9 @@ A descriptor preserves the original function, so the function can be invoked dir
 
 ## Arguments and services
 
+Declare grouped fields with `#[derive(Args)]` and opt in at the handler with
+`#[args]`. There is no parallel handwritten group binder API.
+
 ~~~rust
 #[derive(Args)]
 struct BuildArgs {
