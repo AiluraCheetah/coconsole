@@ -313,6 +313,8 @@ impl core::fmt::Display for ServiceRegistrationError {
 
 impl std::error::Error for ServiceRegistrationError {}
 
+use std::sync::{Arc, Mutex};
+
 trait DescriptorEntry: core::any::Any {
     fn as_any(&self) -> &dyn core::any::Any;
 }
@@ -326,6 +328,7 @@ impl<T: ?Sized + 'static, I: 'static> DescriptorEntry for ServiceDescriptor<T, I
 struct Entry {
     name: &'static str,
     descriptor: Box<dyn DescriptorEntry>,
+    singleton: Mutex<Option<Box<dyn core::any::Any>>>,
 }
 
 impl core::fmt::Debug for Entry {
@@ -379,6 +382,7 @@ impl Services {
         self.entries.push(Entry {
             name,
             descriptor: Box::new(service),
+            singleton: Mutex::new(None),
         });
         Ok(())
     }
@@ -422,7 +426,7 @@ pub enum ResolveError<E> {
     Missing { name: &'static str },
     /// The stored descriptor does not match the requested service/invocation.
     TypeMismatch { name: &'static str },
-    /// The service is not a transient.
+    /// The service lifetime does not match the requested resolution.
     LifetimeMismatch {
         name: &'static str,
         found: ServiceLifetime,
@@ -448,7 +452,7 @@ impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
             }
             Self::LifetimeMismatch { name, found } => write!(
                 formatter,
-                "service '{name}' has lifetime {found:?}, not transient"
+                "service '{name}' has lifetime {found:?}, which does not match the requested resolution"
             ),
             Self::ModeMismatch { name, found } => write!(
                 formatter,
@@ -619,6 +623,74 @@ impl FrozenServices {
             .as_inner()
             .call()
             .map_err(ResolveError::Constructor)
+    }
+
+    /// Resolves a synchronous singleton service, returning a shared `Arc<T>`.
+    ///
+    /// The constructor runs lazily on the first successful resolution. Later
+    /// calls return cloned handles to the same instance; no value is cloned and
+    /// ownership of the singleton is not transferred. Separate frozen registries
+    /// keep separate instances. A constructor failure is returned to the caller
+    /// and does not cache a fallback instance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ResolveError`] when the service is missing, the stored
+    /// descriptor does not match the requested service/invocation, the
+    /// descriptor is not a synchronous singleton, or the constructor returns
+    /// an error.
+    pub fn resolve_singleton<T: 'static, I: SyncTransientConstructor<T> + 'static>(
+        &self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<Arc<T>, ResolveError<I::Error>> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.name == identity.name());
+        let Some(entry) = entry else {
+            return Err(ResolveError::Missing {
+                name: identity.name(),
+            });
+        };
+        let Some(descriptor) = entry
+            .descriptor
+            .as_any()
+            .downcast_ref::<ServiceDescriptor<T, I>>()
+        else {
+            return Err(ResolveError::TypeMismatch {
+                name: identity.name(),
+            });
+        };
+        if descriptor.lifetime() != ServiceLifetime::Singleton {
+            return Err(ResolveError::LifetimeMismatch {
+                name: identity.name(),
+                found: descriptor.lifetime(),
+            });
+        }
+        if descriptor.constructor_mode() != ConstructorMode::Sync {
+            return Err(ResolveError::ModeMismatch {
+                name: identity.name(),
+                found: descriptor.constructor_mode(),
+            });
+        }
+        let mut guard = entry
+            .singleton
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(existing) = guard.as_ref() {
+            let arc = existing
+                .downcast_ref::<Arc<T>>()
+                .expect("singleton cache type matches descriptor");
+            return Ok(Arc::clone(arc));
+        }
+        let value = descriptor
+            .invocation()
+            .as_inner()
+            .call()
+            .map_err(ResolveError::Constructor)?;
+        let arc = Arc::new(value);
+        *guard = Some(Box::new(Arc::clone(&arc)));
+        Ok(arc)
     }
 
     fn names(&self) -> Vec<&'static str> {
