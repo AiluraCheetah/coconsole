@@ -1,11 +1,38 @@
 //! Public declarative facade for Coconsole.
 
-pub use coconsole_macros::{Args, command, service, singleton};
+pub use coconsole_macros::{Args, command, service};
+
+/// Declare a singleton constructor. Named trait views use
+/// `#[singleton(bind(key = dyn Trait))]`.
+///
+/// Trait conformance is checked by Rust's `Arc` coercion:
+///
+/// ```compile_fail,E0277
+/// use coconsole::singleton;
+/// trait Read {}
+/// struct Unrelated;
+/// #[singleton(bind(reader = dyn Read))]
+/// fn build() -> Unrelated { Unrelated }
+/// ```
+///
+/// Thread-safe trait bounds apply only when requested:
+///
+/// ```compile_fail,E0277
+/// use coconsole::singleton;
+/// use std::rc::Rc;
+/// trait Read {}
+/// struct Local(Rc<()>);
+/// impl Read for Local {}
+/// #[singleton(bind(reader = dyn Read + Send + Sync))]
+/// fn build() -> Local { Local(Rc::new(())) }
+/// ```
+pub use coconsole_macros::singleton;
 pub use commands::{CommandSet, Commands, RegistrationError};
 
 pub use application::{Application, CommandApplication, RootApplication};
 pub use coconsole_container::{
-    FrozenServices, ResolveError, ServiceRegistrationError, Services, SyncTransientConstructor,
+    ConstructorFailure, FrozenServices, ResolveError, ServiceRegistrationError, Services,
+    SyncTransientConstructor, TraitResolveError,
 };
 pub use coconsole_macros::console;
 
@@ -52,7 +79,8 @@ pub mod __internal {
     pub use crate::text_output::{invoke_native, normalize_native_return, render_text};
     pub use coconsole_container::{
         ConstructorMode, DependencyKind, DependencyRequest, ServiceDescriptor, ServiceIdentity,
-        ServiceIdentityRef, ServiceLifetime,
+        ServiceIdentityRef, ServiceLifetime, erase_binding, generated_binding,
+        resolve_binding_target,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 

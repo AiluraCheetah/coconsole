@@ -19,6 +19,16 @@ traits. Do not silently clone a singleton into an owned value or transfer
 ownership of the singleton instance. Scoped services and a universal `Arc`
 requirement are not part of the initial contract.
 
+Declare a shared view with `#[singleton(bind(reader = dyn Reader))]` on a
+synchronous, parameterless constructor. Register its generated `SERVICE` in
+the existing service composition; it publishes both the original service key
+and the named trait key together. After freeze,
+`registry.resolve_singleton_trait::<dyn Reader>("reader")` returns the same
+allocation as a concrete resolution. The caller does not name the concrete
+type or its constructor. Add `Send + Sync` to the declared trait object only
+when the consumer requires it. Trait bindings neither accept user callbacks
+nor keep a second instance cache.
+
 ### SPEC-10
 
 **Validation and optionality.** Validate declarations at compile time where
@@ -28,6 +38,10 @@ required dependency is an error. Optional resolution returns `None` only when
 the dependency is absent; if registered and its constructor fails, propagate the
 failure. This distinction also applies to optional shared services. Graph
 checks MUST NOT construct a service just to verify presence.
+
+The optional trait lookup follows the same rule as concrete lookups: only an
+unregistered key returns `None`. A wrong kind or type at a registered key is
+an error, as is a failed constructor.
 
 ### SPEC-11
 

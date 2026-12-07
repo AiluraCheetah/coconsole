@@ -111,7 +111,7 @@ def main():
                 ("service constructors do not accept command input markers; declare only service dependencies", 19, b"#[arg]"),
                 ("service constructors cannot be unsafe", 23, b"unsafe"),
                 ("service constructors need an explicit type; opaque, inferred and macro types are unsupported", 27, b"impl Sized"),
-                ("#[singleton] does not accept options", 31, b"options"),
+                ("use #[singleton(bind(key = dyn Trait))]", 31, b"options"),
                 ("#[singleton] requires a constructor function", 35, b"struct NotAFunction;"),
                 ("service constructors may have only one #[service] or #[singleton] activation", 39, b"#[service]"),
                 ("service constructors may have only one #[service] or #[singleton] activation", 44, b"#[singleton]"),

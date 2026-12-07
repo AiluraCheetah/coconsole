@@ -26,7 +26,7 @@ unsafe fn unsafe_constructor() -> u8 { 0 }
 #[singleton]
 fn opaque() -> impl Sized { 0u8 }
 
-// The attribute intentionally accepts no extra syntax or options.
+// Unknown options cannot enter the singleton binding grammar.
 #[singleton(foo)]
 fn options() -> u8 { 0 }
 

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::{FrozenServices, ResolveError, ServiceIdentity, SyncTransientConstructor};
+use crate::{
+    FrozenServices, ResolveError, ServiceIdentity, SyncTransientConstructor, TraitResolveError,
+};
 
 impl FrozenServices {
     /// Resolve an optional synchronous transient as a fresh owned value.
@@ -25,6 +27,13 @@ impl FrozenServices {
         identity: ServiceIdentity<T>,
     ) -> Result<Option<Arc<T>>, ResolveError<I::Error>> {
         optional(self.resolve_singleton::<T, I>(identity))
+    }
+    /// Resolve a shared trait key, treating only an unregistered key as absent.
+    pub fn resolve_optional_singleton_trait<T: ?Sized + 'static>(
+        &self,
+        name: &'static str,
+    ) -> Result<Option<Arc<T>>, TraitResolveError> {
+        optional(self.resolve_singleton_trait(name))
     }
 }
 

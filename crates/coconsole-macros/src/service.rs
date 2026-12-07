@@ -2,7 +2,11 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{FnArg, ItemFn, Pat, Result, ReturnType, Type};
+use syn::{
+    FnArg, Ident, ItemFn, Meta, Pat, Result, ReturnType, Token, Type,
+    parse::{Parse, ParseStream},
+    punctuated::Punctuated,
+};
 
 use crate::support;
 
@@ -12,12 +16,7 @@ pub(crate) fn expand(
     lifetime: TokenStream,
     attribute: &str,
 ) -> Result<TokenStream> {
-    if !args.is_empty() {
-        return Err(support::unsupported(
-            &function.sig.ident,
-            &format!("#[{attribute}] does not accept options"),
-        ));
-    }
+    let bindings = parse_bindings(args, &function, attribute)?;
 
     if let Some(activation) = function.attrs.iter().find(|attr| {
         attr.path()
@@ -195,6 +194,29 @@ pub(crate) fn expand(
         (ty, value, TokenStream::new())
     };
 
+    let bind = if bindings.is_empty() {
+        TokenStream::new()
+    } else {
+        let entries = bindings.iter().map(|binding| {
+            let raw = binding.name.to_string();
+            let name = syn::LitStr::new(raw.trim_start_matches("r#"), binding.name.span());
+            let object = &binding.object;
+            quote! {
+                #facade::__internal::generated_binding(#name, || {
+                    #facade::__internal::erase_binding::<#object>(|services| {
+                        let original = #facade::__internal::resolve_binding_target::<#service_identity_ty, #invocation_ty>(
+                            services,
+                            #facade::__internal::ServiceIdentity::new(#service_name),
+                        )?;
+                        let shared: ::std::sync::Arc<#object> = original;
+                        ::core::result::Result::Ok(shared)
+                    })
+                })
+            }
+        });
+        quote!(.with_generated_bindings(&[#(#entries),*]))
+    };
+
     // Keep the original constructor callable.
     strip_markers(&mut function);
     let original = function;
@@ -212,14 +234,14 @@ pub(crate) fn expand(
         #(#gates)*
         #[doc(hidden)]
         #[allow(non_upper_case_globals)]
-        #inner_vis const #hidden: #facade::__internal::ServiceDescriptor<#service_identity_ty, #invocation_ty> =
+        #vis const #hidden: #facade::__internal::ServiceDescriptor<#service_identity_ty, #invocation_ty> =
             #facade::__internal::ServiceDescriptor::generated(
                 #facade::__internal::ServiceIdentity::<#service_identity_ty>::new(#service_name),
                 #facade::__internal::ServiceLifetime::#lifetime,
                 #mode,
                 &[#(#dep_entries),*],
                 #invocation_value,
-            );
+            ) #bind;
 
         #(#gates)*
         #vis mod #name_mod {
@@ -227,6 +249,60 @@ pub(crate) fn expand(
             #inner_vis use super::#hidden as SERVICE;
         }
     })
+}
+
+struct Binding {
+    name: Ident,
+    object: Type,
+}
+
+impl Parse for Binding {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        let name = input.parse()?;
+        input.parse::<Token![=]>()?;
+        let object = input.parse()?;
+        if !matches!(&object, Type::TraitObject(object) if object.dyn_token.is_some()) {
+            return Err(support::unsupported(
+                &object,
+                "binding target must be a dyn trait type",
+            ));
+        }
+        Ok(Self { name, object })
+    }
+}
+
+fn parse_bindings(args: TokenStream, function: &ItemFn, attribute: &str) -> Result<Vec<Binding>> {
+    if args.is_empty() {
+        return Ok(Vec::new());
+    }
+    if attribute != "singleton" {
+        return Err(support::unsupported(
+            &function.sig.ident,
+            &format!("#[{attribute}] does not accept options"),
+        ));
+    }
+    let options = support::parse_options(args)?;
+    let Some(Meta::List(bind)) = options.first() else {
+        return Err(support::unsupported(
+            &function.sig.ident,
+            "use #[singleton(bind(key = dyn Trait))]",
+        ));
+    };
+    if options.len() != 1 || !bind.path.is_ident("bind") {
+        return Err(support::unsupported(
+            bind,
+            "use #[singleton(bind(key = dyn Trait))]",
+        ));
+    }
+    if function.sig.asyncness.is_some() || !function.sig.inputs.is_empty() {
+        return Err(support::unsupported(
+            bind,
+            "trait bindings currently require a synchronous singleton with no constructor parameters",
+        ));
+    }
+    let bindings =
+        bind.parse_args_with(Punctuated::<Binding, Token![,]>::parse_separated_nonempty)?;
+    Ok(bindings.into_iter().collect())
 }
 
 struct Dep {

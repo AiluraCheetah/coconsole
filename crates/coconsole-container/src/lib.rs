@@ -4,7 +4,12 @@
 //! consumes the composition into a [`FrozenServices`] registry whose sealed
 //! lookups expose the same descriptors. No constructor runs during registration
 //! or freeze, and the mutable composition has no resolution path.
+mod binding;
 mod optional;
+
+pub use binding::{ConstructorFailure, TraitResolveError};
+#[doc(hidden)]
+pub use binding::{GeneratedBinding, erase_binding, generated_binding, resolve_binding_target};
 
 /// Lifetime of a declared service.
 ///
@@ -177,6 +182,7 @@ pub struct ServiceDescriptor<T: ?Sized, I> {
     dependencies: &'static [DependencyRequest],
     invocation: Invocation<I>,
     generated: bool,
+    bindings: &'static [GeneratedBinding],
 }
 
 impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for ServiceDescriptor<T, I> {
@@ -189,6 +195,7 @@ impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for ServiceDescriptor<T, I
             .field("dependencies", &self.dependencies)
             .field("invocation", &self.invocation)
             .field("generated", &self.generated)
+            .field("bindings", &self.bindings)
             .finish()
     }
 }
@@ -204,6 +211,7 @@ impl<T: ?Sized, I: Clone> Clone for ServiceDescriptor<T, I> {
             dependencies: self.dependencies,
             invocation: self.invocation.clone(),
             generated: self.generated,
+            bindings: self.bindings,
         }
     }
 }
@@ -216,6 +224,11 @@ impl<T: ?Sized, I: PartialEq> PartialEq for ServiceDescriptor<T, I> {
             && self.dependencies == other.dependencies
             && self.invocation == other.invocation
             && self.generated == other.generated
+            && self
+                .bindings
+                .iter()
+                .map(|binding| binding.name)
+                .eq(other.bindings.iter().map(|binding| binding.name))
     }
 }
 
@@ -237,6 +250,7 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
             dependencies,
             invocation: Invocation::new(invocation),
             generated: false,
+            bindings: &[],
         }
     }
 
@@ -256,6 +270,7 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
             dependencies,
             invocation: Invocation::new(invocation),
             generated: true,
+            bindings: &[],
         }
     }
 
@@ -316,20 +331,32 @@ impl std::error::Error for ServiceRegistrationError {}
 
 use std::sync::{Arc, Mutex};
 
-trait DescriptorEntry: core::any::Any {
-    fn as_any(&self) -> &dyn core::any::Any;
-}
-
-impl<T: ?Sized + 'static, I: 'static> DescriptorEntry for ServiceDescriptor<T, I> {
-    fn as_any(&self) -> &dyn core::any::Any {
-        self
-    }
-}
+type ErasedInstance = Mutex<Option<Box<dyn core::any::Any>>>;
+type CheckedService<'a, T, I> = (&'a ServiceDescriptor<T, I>, &'a ErasedInstance);
 
 struct Entry {
     name: &'static str,
-    descriptor: Box<dyn DescriptorEntry>,
-    singleton: Mutex<Option<Box<dyn core::any::Any>>>,
+    payload: EntryPayload,
+}
+
+enum EntryPayload {
+    Service {
+        descriptor: Box<dyn core::any::Any>,
+        singleton: ErasedInstance,
+    },
+    Binding(Box<dyn core::any::Any>),
+}
+
+impl EntryPayload {
+    fn service(&self) -> Option<(&dyn core::any::Any, &ErasedInstance)> {
+        match self {
+            Self::Service {
+                descriptor,
+                singleton,
+            } => Some((descriptor.as_ref(), singleton)),
+            Self::Binding(_) => None,
+        }
+    }
 }
 
 impl core::fmt::Debug for Entry {
@@ -377,28 +404,37 @@ impl Services {
         if !service.generated {
             return Err(ServiceRegistrationError::NotGenerated { name });
         }
-        if self.entries.iter().any(|entry| entry.name == name) {
+        let bindings = service.bindings;
+        let names = core::iter::once(name).chain(bindings.iter().map(|binding| binding.name));
+        if let Some(name) = names.clone().enumerate().find_map(|(index, name)| {
+            (self.contains(name) || names.clone().take(index).any(|earlier| earlier == name))
+                .then_some(name)
+        }) {
             return Err(ServiceRegistrationError::Duplicate { name });
         }
         self.entries.push(Entry {
             name,
-            descriptor: Box::new(service),
-            singleton: Mutex::new(None),
+            payload: EntryPayload::Service {
+                descriptor: Box::new(service),
+                singleton: Mutex::new(None),
+            },
         });
+        self.entries
+            .extend(bindings.iter().copied().map(GeneratedBinding::entry));
         Ok(())
     }
 
-    /// Number of registered service declarations.
+    /// Number of registered keys, including trait bindings.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    /// Whether no service declarations have been registered.
+    /// Whether no service keys have been registered.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// Whether a declaration with the given generated key is registered.
+    /// Whether the given service or trait key is registered.
     pub fn contains(&self, name: &str) -> bool {
         self.entries.iter().any(|entry| entry.name == name)
     }
@@ -439,6 +475,20 @@ pub enum ResolveError<E> {
     },
     /// The constructor ran and returned an error; no fallback instance exists.
     Constructor(E),
+}
+
+impl<E> ResolveError<E> {
+    fn map_constructor<F>(self, map: impl FnOnce(E) -> F) -> ResolveError<F> {
+        match self {
+            Self::Missing { name } => ResolveError::Missing { name },
+            Self::TypeMismatch { name } => ResolveError::TypeMismatch { name },
+            Self::LifetimeMismatch { name, found } => {
+                ResolveError::LifetimeMismatch { name, found }
+            }
+            Self::ModeMismatch { name, found } => ResolveError::ModeMismatch { name, found },
+            Self::Constructor(error) => ResolveError::Constructor(map(error)),
+        }
+    }
 }
 
 impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
@@ -544,33 +594,71 @@ impl core::fmt::Debug for FrozenServices {
 }
 
 impl FrozenServices {
-    /// Number of registered service declarations.
+    /// Number of registered keys, including trait bindings.
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    /// Whether no service declarations are registered.
+    /// Whether no service keys are registered.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// Whether a declaration with the given generated key is registered.
+    /// Whether the given service or trait key is registered.
     pub fn contains(&self, name: &str) -> bool {
         self.entries.iter().any(|entry| entry.name == name)
     }
 
     /// Returns the registered descriptor for `identity`, if present.
     ///
+    /// Trait views do not have standalone constructor descriptors.
     /// The returned descriptor is the same descriptor that was registered;
     /// lookup does not construct the service.
     pub fn descriptor<T: ?Sized + 'static, I: 'static>(
         &self,
         identity: ServiceIdentity<T>,
     ) -> Option<&ServiceDescriptor<T, I>> {
+        let (descriptor, _) = self
+            .lookup::<core::convert::Infallible>(identity.name())
+            .ok()?
+            .service()?;
+        descriptor.downcast_ref()
+    }
+
+    fn lookup<E>(&self, name: &'static str) -> Result<&EntryPayload, ResolveError<E>> {
         self.entries
             .iter()
-            .find(|entry| entry.name == identity.name())
-            .and_then(|entry| entry.descriptor.as_any().downcast_ref())
+            .find(|entry| entry.name == name)
+            .map(|entry| &entry.payload)
+            .ok_or(ResolveError::Missing { name })
+    }
+
+    fn checked_sync<T: 'static, I: SyncTransientConstructor<T> + 'static>(
+        &self,
+        identity: ServiceIdentity<T>,
+        lifetime: ServiceLifetime,
+    ) -> Result<CheckedService<'_, T, I>, ResolveError<I::Error>> {
+        let name = identity.name();
+        let (descriptor, cache) = self
+            .lookup(name)?
+            .service()
+            .ok_or(ResolveError::TypeMismatch { name })?;
+        let descriptor = descriptor
+            .downcast_ref::<ServiceDescriptor<T, I>>()
+            .ok_or(ResolveError::TypeMismatch { name })?;
+        if descriptor.lifetime() != lifetime {
+            return Err(ResolveError::LifetimeMismatch {
+                name,
+                found: descriptor.lifetime(),
+            });
+        }
+        if descriptor.constructor_mode() != ConstructorMode::Sync {
+            return Err(ResolveError::ModeMismatch {
+                name,
+                found: descriptor.constructor_mode(),
+            });
+        }
+        Ok((descriptor, cache))
     }
 
     /// Resolves a synchronous transient service, constructing a new owned `T`.
@@ -589,36 +677,7 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<I::Error>> {
-        let entry = self
-            .entries
-            .iter()
-            .find(|entry| entry.name == identity.name());
-        let Some(entry) = entry else {
-            return Err(ResolveError::Missing {
-                name: identity.name(),
-            });
-        };
-        let Some(descriptor) = entry
-            .descriptor
-            .as_any()
-            .downcast_ref::<ServiceDescriptor<T, I>>()
-        else {
-            return Err(ResolveError::TypeMismatch {
-                name: identity.name(),
-            });
-        };
-        if descriptor.lifetime() != ServiceLifetime::Transient {
-            return Err(ResolveError::LifetimeMismatch {
-                name: identity.name(),
-                found: descriptor.lifetime(),
-            });
-        }
-        if descriptor.constructor_mode() != ConstructorMode::Sync {
-            return Err(ResolveError::ModeMismatch {
-                name: identity.name(),
-                found: descriptor.constructor_mode(),
-            });
-        }
+        let (descriptor, _) = self.checked_sync::<T, I>(identity, ServiceLifetime::Transient)?;
         descriptor
             .invocation()
             .as_inner()
@@ -644,40 +703,9 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
-        let entry = self
-            .entries
-            .iter()
-            .find(|entry| entry.name == identity.name());
-        let Some(entry) = entry else {
-            return Err(ResolveError::Missing {
-                name: identity.name(),
-            });
-        };
-        let Some(descriptor) = entry
-            .descriptor
-            .as_any()
-            .downcast_ref::<ServiceDescriptor<T, I>>()
-        else {
-            return Err(ResolveError::TypeMismatch {
-                name: identity.name(),
-            });
-        };
-        if descriptor.lifetime() != ServiceLifetime::Singleton {
-            return Err(ResolveError::LifetimeMismatch {
-                name: identity.name(),
-                found: descriptor.lifetime(),
-            });
-        }
-        if descriptor.constructor_mode() != ConstructorMode::Sync {
-            return Err(ResolveError::ModeMismatch {
-                name: identity.name(),
-                found: descriptor.constructor_mode(),
-            });
-        }
-        let mut guard = entry
-            .singleton
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+        let (descriptor, cache) =
+            self.checked_sync::<T, I>(identity, ServiceLifetime::Singleton)?;
+        let mut guard = cache.lock().unwrap_or_else(|poison| poison.into_inner());
         if let Some(existing) = guard.as_ref() {
             let arc = existing
                 .downcast_ref::<Arc<T>>()
