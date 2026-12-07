@@ -99,6 +99,26 @@ def main():
             errors={("the name `descriptor` is defined multiple times", 7, b"fn descriptor()")},
         )
         run_case(work / "command", work / "target", "renamed_facade", "command.rs")
+        run_case(work / "service", work / "target", "renamed_facade", "service.rs")
+        run_case(work / "service-visibility", work / "target", "renamed_facade", "service-visibility.rs")
+        run_case(work / "service-names", work / "target", "renamed_facade", "service-names.rs")
+        run_case(
+            work / "invalid-service", work / "target", "renamed_facade",
+            "invalid-service.rs",
+            errors={
+                ("service constructors cannot declare generic parameters", 7, b"<T>"),
+                ("borrowed service dependencies are unsupported; use an owned dependency type", 12, b"&Dep"),
+                ("service constructors cannot be unsafe", 17, b"unsafe"),
+                ("use a named service dependency without destructuring", 22, b"(a, b)"),
+                ("service constructors do not accept command input markers; declare only service dependencies", 28, b"#[arg]"),
+                ("service constructors need an explicit type; opaque, inferred and macro types are unsupported", 33, b"impl Sized"),
+                ("#[service] does not accept options", 38, b"named"),
+                ("#[service] requires a constructor function", 43, b"struct NotAFunction;"),
+                ("service constructors cannot declare an explicit ABI", 46, b'extern "C"'),
+                ("conditional service dependency parameters are not supported", 51, b"#[cfg(any())]"),
+                ("service constructors need an explicit type; opaque, inferred and macro types are unsupported", 56, b"impl Sized"),
+            },
+        )
         run_case(
             work / "command-gates", work / "target", "renamed_facade", "command-gates.rs",
             errors={

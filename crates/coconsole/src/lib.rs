@@ -1,6 +1,6 @@
 //! Public declarative facade for Coconsole.
 
-pub use coconsole_macros::{Args, command};
+pub use coconsole_macros::{Args, command, service};
 pub use commands::{CommandSet, Commands, RegistrationError};
 
 pub use application::{Application, CommandApplication, RootApplication};
@@ -47,6 +47,10 @@ pub mod __internal {
     };
 
     pub use crate::text_output::{invoke_native, normalize_native_return, render_text};
+    pub use coconsole_container::{
+        ConstructorMode, DependencyKind, DependencyRequest, ServiceDescriptor, ServiceIdentity,
+        ServiceIdentityRef, ServiceLifetime,
+    };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 
     type GroupBinder<T> = for<'a> fn(

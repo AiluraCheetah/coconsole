@@ -38,9 +38,14 @@ name = "coconsole"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "coconsole-container",
  "coconsole-core",
  "coconsole-macros",
 ]
+
+[[package]]
+name = "coconsole-container"
+version = "0.0.0"
 
 [[package]]
 name = "coconsole-core"

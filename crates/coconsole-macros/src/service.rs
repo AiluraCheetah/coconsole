@@ -1,0 +1,389 @@
+//! Expand a transient service constructor into a callable function and descriptor.
+
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
+use syn::{FnArg, ItemFn, Pat, Result, ReturnType, Type};
+
+use crate::support;
+
+pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStream> {
+    if !args.is_empty() {
+        return Err(support::unsupported(
+            &function.sig.ident,
+            "#[service] does not accept options",
+        ));
+    }
+
+    let name = function.sig.ident.clone();
+    let vis = function.vis.clone();
+    let sig = &function.sig;
+
+    if let Some(unsafety) = &sig.unsafety {
+        return Err(support::unsupported(
+            unsafety,
+            "service constructors cannot be unsafe",
+        ));
+    }
+    if !sig.generics.params.is_empty() {
+        return Err(support::unsupported(
+            &sig.generics,
+            "service constructors cannot declare generic parameters",
+        ));
+    }
+    if let Some(clause) = &sig.generics.where_clause {
+        return Err(support::unsupported(
+            clause,
+            "service constructors cannot have a where clause",
+        ));
+    }
+    if let Some(variadic) = &sig.variadic {
+        return Err(support::unsupported(
+            variadic,
+            "service constructors cannot be variadic",
+        ));
+    }
+    if let Some(abi) = &sig.abi {
+        return Err(support::unsupported(
+            abi,
+            "service constructors cannot declare an explicit ABI",
+        ));
+    }
+
+    let mut deps = Vec::new();
+    let mut dep_types = Vec::new();
+    let mut dep_arg_names = Vec::new();
+    for input in &sig.inputs {
+        let FnArg::Typed(input) = input else {
+            return Err(support::unsupported(
+                input,
+                "service constructors cannot take a self receiver",
+            ));
+        };
+        let Pat::Ident(binding) = input.pat.as_ref() else {
+            return Err(support::unsupported(
+                &input.pat,
+                "use a named service dependency without destructuring",
+            ));
+        };
+        if binding.by_ref.is_some() || binding.subpat.is_some() {
+            return Err(support::unsupported(
+                &input.pat,
+                "use a plain or mutable dependency name",
+            ));
+        }
+        if let Some(marker) = input.attrs.iter().find(|attr| is_input_marker(attr.path())) {
+            return Err(support::unsupported(
+                marker,
+                "service constructors do not accept command input markers; declare only service dependencies",
+            ));
+        }
+        if let Some(attr) = input
+            .attrs
+            .iter()
+            .find(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"))
+        {
+            return Err(support::unsupported(
+                attr,
+                "conditional service dependency parameters are not supported",
+            ));
+        }
+
+        require_explicit_type(&input.ty)?;
+        if matches!(ungroup(&input.ty), Type::Reference(_)) {
+            return Err(support::unsupported(
+                &input.ty,
+                "borrowed service dependencies are unsupported; use an owned dependency type",
+            ));
+        }
+
+        let raw = binding.ident.to_string();
+        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
+        let (kind, service_ty) = dependency_kind(&input.ty);
+        deps.push(Dep {
+            name: syn::LitStr::new(declared, binding.ident.span()),
+            service_ty,
+            kind,
+        });
+        dep_types.push((*input.ty).clone());
+        dep_arg_names.push(binding.ident.clone());
+    }
+
+    let output = match &sig.output {
+        ReturnType::Default => syn::parse_quote!(()),
+        ReturnType::Type(_, ty) => {
+            require_explicit_type(ty)?;
+            (**ty).clone()
+        }
+    };
+
+    let facade = support::facade_path(name.span())?;
+    let raw = name.to_string();
+    let declared = raw.strip_prefix("r#").unwrap_or(&raw);
+    let service_name = syn::LitStr::new(declared, name.span());
+    let gates = conditional_attrs(&function.attrs)?;
+
+    let dep_entries = deps.iter().map(|dep| {
+        let dep_name = &dep.name;
+        let service_ty = &dep.service_ty;
+        let ctor = match dep.kind {
+            DepKind::Required => quote!(required),
+            DepKind::Optional => quote!(optional),
+        };
+        quote! {
+            #facade::__internal::DependencyRequest::#ctor(
+                #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name).as_ref(),
+            )
+        }
+    });
+
+    let mode = if sig.asyncness.is_some() {
+        quote!(#facade::__internal::ConstructorMode::Async)
+    } else {
+        quote!(#facade::__internal::ConstructorMode::Sync)
+    };
+
+    let hidden = format_ident!(
+        "__COCONSOLE_SERVICE_DESCRIPTOR_{}",
+        name.to_string().trim_start_matches("r#"),
+        span = name.span()
+    );
+
+    let (invocation_ty, invocation_value, helper) = if sig.asyncness.is_some() {
+        let future_ty: Type = syn::parse_quote!(
+            ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = #output>>>
+        );
+        let arg_tys = &dep_types;
+        let arg_names = &dep_arg_names;
+        let wrapper = format_ident!(
+            "__coconsole_service_invoke_{}",
+            name.to_string().trim_start_matches("r#"),
+            span = name.span()
+        );
+        let ty = quote!(fn(#(#arg_tys),*) -> #future_ty);
+        let value = quote!(#wrapper as fn(#(#arg_tys),*) -> #future_ty);
+        let helper = quote! {
+            #(#gates)*
+            #[doc(hidden)]
+            #[allow(non_snake_case)]
+            #vis fn #wrapper(#(#arg_names: #arg_tys),*) -> #future_ty {
+                ::std::boxed::Box::pin(#name(#(#arg_names),*))
+            }
+        };
+        (ty, value, helper)
+    } else {
+        let arg_tys = &dep_types;
+        let ty = quote!(fn(#(#arg_tys),*) -> #output);
+        let value = quote!(#name as fn(#(#arg_tys),*) -> #output);
+        (ty, value, TokenStream::new())
+    };
+
+    let descriptor = quote! {
+        #facade::__internal::ServiceDescriptor::<#output, #invocation_ty>::new(
+            #facade::__internal::ServiceIdentity::<#output>::new(#service_name),
+            #facade::__internal::ServiceLifetime::Transient,
+            #mode,
+            &[#(#dep_entries),*],
+            #invocation_value,
+        )
+    };
+
+    // Keep the original constructor callable.
+    strip_markers(&mut function);
+    let original = function;
+    let name_mod = name.clone();
+    let inner_vis: TokenStream = match &vis {
+        syn::Visibility::Inherited => quote!(pub(super)),
+        other => quote!(#other),
+    };
+
+    Ok(quote! {
+        #original
+
+        #helper
+
+        #(#gates)*
+        #[doc(hidden)]
+        #[allow(non_upper_case_globals)]
+        #inner_vis const #hidden: #facade::__internal::ServiceDescriptor<#output, #invocation_ty> = #descriptor;
+
+        #(#gates)*
+        #vis mod #name_mod {
+            /// The generated transient service descriptor.
+            #inner_vis use super::#hidden as SERVICE;
+        }
+    })
+}
+
+struct Dep {
+    name: syn::LitStr,
+    service_ty: Type,
+    kind: DepKind,
+}
+
+enum DepKind {
+    Required,
+    Optional,
+}
+
+fn dependency_kind(ty: &Type) -> (DepKind, Type) {
+    if let Some(inner) = option_inner(ty) {
+        (DepKind::Optional, inner.clone())
+    } else {
+        (DepKind::Required, ty.clone())
+    }
+}
+
+fn option_inner(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = ungroup(ty) else {
+        return None;
+    };
+    if path.qself.is_some() {
+        return None;
+    }
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Option" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    if args.args.len() != 1 {
+        return None;
+    }
+    let syn::GenericArgument::Type(inner) = args.args.first()? else {
+        return None;
+    };
+    // Accept Option<T>, std::option::Option<T>, core::option::Option<T>.
+    let segments = &path.path.segments;
+    let is_option = segments.len() == 1
+        || (segments.len() == 3
+            && (segments[0].ident == "std" || segments[0].ident == "core")
+            && segments[1].ident == "option"
+            && segments[2].ident == "Option");
+    is_option.then_some(inner)
+}
+
+fn is_input_marker(path: &syn::Path) -> bool {
+    path.is_ident("arg")
+        || path.is_ident("flag")
+        || path.is_ident("args")
+        || path.is_ident("globals")
+}
+
+fn require_explicit_type(ty: &Type) -> Result<()> {
+    match ungroup(ty) {
+        Type::ImplTrait(_) | Type::Infer(_) | Type::Macro(_) | Type::Verbatim(_) => {
+            return Err(support::unsupported(
+                ty,
+                "service constructors need an explicit type; opaque, inferred and macro types are unsupported",
+            ));
+        }
+        Type::Array(t) => require_explicit_type(&t.elem)?,
+        Type::BareFn(t) => {
+            for input in &t.inputs {
+                require_explicit_type(&input.ty)?;
+            }
+            if let ReturnType::Type(_, ret) = &t.output {
+                require_explicit_type(ret)?;
+            }
+        }
+        Type::Paren(t) => require_explicit_type(&t.elem)?,
+        Type::Path(t) => {
+            if let Some(qself) = &t.qself {
+                require_explicit_type(&qself.ty)?;
+            }
+            for segment in &t.path.segments {
+                match &segment.arguments {
+                    syn::PathArguments::None => {}
+                    syn::PathArguments::AngleBracketed(args) => {
+                        for arg in &args.args {
+                            if let syn::GenericArgument::Type(inner) = arg {
+                                require_explicit_type(inner)?;
+                            }
+                        }
+                    }
+                    syn::PathArguments::Parenthesized(args) => {
+                        for input in &args.inputs {
+                            require_explicit_type(input)?;
+                        }
+                        if let ReturnType::Type(_, ret) = &args.output {
+                            require_explicit_type(ret)?;
+                        }
+                    }
+                }
+            }
+        }
+        Type::Ptr(t) => require_explicit_type(&t.elem)?,
+        Type::Reference(t) => require_explicit_type(&t.elem)?,
+        Type::Slice(t) => require_explicit_type(&t.elem)?,
+        Type::Tuple(t) => {
+            for elem in &t.elems {
+                require_explicit_type(elem)?;
+            }
+        }
+        Type::TraitObject(t) => {
+            for bound in &t.bounds {
+                if let syn::TypeParamBound::Trait(bound) = bound {
+                    for segment in &bound.path.segments {
+                        if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
+                            for arg in &args.args {
+                                if let syn::GenericArgument::Type(inner) = arg {
+                                    require_explicit_type(inner)?;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn ungroup(mut ty: &Type) -> &Type {
+    loop {
+        ty = match ty {
+            Type::Paren(value) => &value.elem,
+            Type::Group(value) => &value.elem,
+            _ => return ty,
+        };
+    }
+}
+
+fn conditional_attrs(attrs: &[syn::Attribute]) -> Result<Vec<TokenStream>> {
+    attrs
+        .iter()
+        .filter_map(|attr| conditional_meta(&attr.meta).transpose())
+        .map(|meta| meta.map(|meta| quote!(#[#meta])))
+        .collect()
+}
+
+fn conditional_meta(meta: &syn::Meta) -> Result<Option<TokenStream>> {
+    if meta.path().is_ident("cfg") {
+        return Ok(Some(quote!(#meta)));
+    }
+    let syn::Meta::List(list) = meta else {
+        return Ok(None);
+    };
+    if !list.path.is_ident("cfg_attr") {
+        return Ok(None);
+    }
+    let items = support::parse_options(list.tokens.clone())?;
+    let mut items = items.iter();
+    let Some(condition) = items.next() else {
+        return Ok(None);
+    };
+    let nested: Vec<_> = items
+        .filter_map(|item| conditional_meta(item).transpose())
+        .collect::<Result<_>>()?;
+    Ok((!nested.is_empty()).then(|| quote!(cfg_attr(#condition, #(#nested),*))))
+}
+
+fn strip_markers(function: &mut ItemFn) {
+    for argument in &mut function.sig.inputs {
+        if let FnArg::Typed(argument) = argument {
+            argument.attrs.retain(|attr| !is_input_marker(attr.path()));
+        }
+    }
+}

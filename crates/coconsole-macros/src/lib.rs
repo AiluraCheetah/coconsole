@@ -7,6 +7,7 @@ mod command;
 mod derive_args;
 mod descriptor;
 mod inputs;
+mod service;
 mod signature;
 mod support;
 
@@ -43,6 +44,22 @@ pub fn args(item: TokenStream) -> TokenStream {
 pub fn console(args: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
     console::expand(args.into(), function)
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
+/// Declare a transient service constructor and its generated descriptor.
+#[proc_macro_attribute]
+pub fn service(args: TokenStream, item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as Item);
+    let expanded = match item {
+        Item::Fn(function) => service::expand(args.into(), function),
+        other => Err(support::unsupported(
+            &other,
+            "#[service] requires a constructor function",
+        )),
+    };
+    expanded
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
