@@ -1,9 +1,8 @@
-# Illustrative API examples
+# Coconsole API examples
 
-Except where identified as implemented, these examples document target
-ergonomics, not a released or compiled API. Attribute names and registration
-contracts reflect approved choices where specified; exact signatures and
-auxiliary methods require POCs.
+The first three sections describe the supported minimal synchronous facade.
+The remaining sections are future designs, not executable examples or promises
+about final syntax.
 
 ## Root command
 
@@ -70,39 +69,46 @@ second registration syntax. Registration/annotation naming syntax is
 deferred; the [command hierarchy test](../crates/coconsole/tests/command_hierarchy.rs)
 covers names and resolution separately.
 
-## Arguments and services
+## Grouped arguments and flags (supported)
 
-Declare grouped fields with `#[derive(Args)]` and opt in at the handler with
-`#[args]`. There is no parallel handwritten group binder API.
+This is the build handler from the
+[nested executable fixture](../crates/coconsole/tests/fixtures/executable/src/bin/nested/main.rs).
+Use `#[derive(Args)]` and `#[args]` together; short flags are opt-in and require
+a single ASCII letter or digit, written as a character literal.
 
 ~~~rust
+use coconsole::{Args, command};
+
 #[derive(Args)]
-struct BuildArgs {
+struct BuildInputs {
     #[arg]
-    path: PathBuf,
-    #[flag(short)]
+    target: String,
+    #[flag(short = 'r')]
     release: bool,
 }
 
-#[service]
-fn builder(config: BuildConfig) -> BuildService {
-    BuildService::new(config)
-}
-
 #[command]
-fn build_project(
-    #[args] args: BuildArgs,
-    #[flag(short = 'j', default = 4)] jobs: usize,
-    builder: BuildService,
-    console: Console,
-) -> Result<()> {
-    builder.build(args.path, args.release, jobs)?;
-    console.success("Build completed");
-    Ok(())
+fn build(#[args] input: BuildInputs) -> String {
+    let mode = if input.release { "release" } else { "debug" };
+    format!("{}:{mode}\n", input.target)
 }
 ~~~
 
-Examples: myapp build ./project --release -j 8; myapp b ./project -r. Short flags are single characters. No implicit short aliases unless requested. Proposed grammar includes explicit aliases, defaults, repeatable Vec<T>, counters, enum values, negation, conflicts/requires, help and range/custom validation; exact option semantics need parser contract tests.
+Run either spelling from the workspace root; both print `linux:release`
+and exit 0:
+
+~~~sh
+manifest=crates/coconsole/tests/fixtures/executable/Cargo.toml
+cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project ci build linux --release
+cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project ci build linux -r
+~~~
+
+## Defaults, aliases, and services (future)
+
+Do not use the proposed `#[flag(default = 4)]` form or assume that `b` aliases
+`build`: neither is accepted by this public facade. Bare `#[flag(short)]`
+is not supported; use an explicit character as shown above. Service
+declarations and injection below illustrate the target design only.
 
 ~~~rust
 #[singleton]
@@ -118,7 +124,7 @@ async fn migrate(database: Arc<Database>) -> Result<()> {
 
 Services are explicitly composed by generated descriptors (illustrative: services.register(database::SERVICE)). No manual factories. A sync command cannot request the async database constructor, directly or transitively.
 
-## Trait-based service consumption
+## Trait-based service consumption (future)
 
 ~~~rust
 trait Storage: Send + Sync {
@@ -133,7 +139,7 @@ fn save(#[arg] content: String, storage: Arc<dyn Storage>) -> Result<()> {
 
 The exact declarative binding syntax remains a POC item. Do not silently clone a singleton into an owned service.
 
-## Structured returns
+## Structured returns (future)
 
 ~~~rust
 #[derive(CommandOutput)]
@@ -150,7 +156,7 @@ fn status(project: ProjectService) -> Result<Status> {
 
 myapp status --json should emit direct data on stdout, e.g. {"running":true,"version":"0.1.0"}. No success envelope. A structured error is emitted on stderr with a nonzero exit status; framing for auxiliary diagnostics is pending.
 
-## Configuration and automation
+## Configuration and automation (future)
 
 ~~~rust
 #[command]
@@ -164,7 +170,7 @@ This edits the user source, not the merged effective config. Suggested reusable 
 
 Proposed introspection examples: myapp schema; myapp schema project build. Actual command name reserved and finalized by POC. Metadata must describe public CLI inputs but exclude injected dependencies and secret values. Noninteractive, no-color, quiet, verbose, yes and dry-run are candidate opt-in flags; never advertise unsupported behavior. Dry-run and idempotence require explicit application guarantees, not inference.
 
-## Persistent application
+## Persistent application (future)
 
 ~~~rust
 #[command]
