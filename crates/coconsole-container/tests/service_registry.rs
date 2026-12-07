@@ -1,0 +1,124 @@
+//! Freeze semantics for the service registry (issue #132 / 04.05).
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use coconsole_container::{
+    ConstructorMode, DependencyRequest, ServiceDescriptor, ServiceIdentity, ServiceLifetime,
+    ServiceRegistrationError, Services,
+};
+
+struct Cache;
+struct Db;
+
+static CTOR_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+fn build_cache() -> Cache {
+    CTOR_CALLS.fetch_add(1, Ordering::SeqCst);
+    Cache
+}
+
+fn build_db() -> Db {
+    CTOR_CALLS.fetch_add(1, Ordering::SeqCst);
+    Db
+}
+
+#[test]
+fn freeze_seals_lookups_and_preserves_the_same_descriptors_without_running_constructors() {
+    CTOR_CALLS.store(0, Ordering::SeqCst);
+
+    const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
+    const DB_ID: ServiceIdentity<Db> = ServiceIdentity::new("db");
+    const DB_DEPS: &[DependencyRequest] = &[DependencyRequest::required(CACHE_ID.as_ref())];
+
+    let cache = ServiceDescriptor::generated(
+        CACHE_ID,
+        ServiceLifetime::Transient,
+        ConstructorMode::Sync,
+        &[],
+        build_cache as fn() -> Cache,
+    );
+    let db = ServiceDescriptor::generated(
+        DB_ID,
+        ServiceLifetime::Singleton,
+        ConstructorMode::Sync,
+        DB_DEPS,
+        build_db as fn() -> Db,
+    );
+
+    let mut services = Services::new();
+    services.register(cache).unwrap();
+    services.register(db).unwrap();
+
+    let registry = services.freeze();
+
+    assert_eq!(registry.len(), 2);
+    assert!(registry.contains("cache"));
+    assert!(registry.contains("db"));
+    assert!(!registry.contains("missing"));
+
+    assert_eq!(
+        registry.descriptor::<Cache, fn() -> Cache>(CACHE_ID),
+        Some(&cache)
+    );
+    assert_eq!(registry.descriptor::<Db, fn() -> Db>(DB_ID), Some(&db));
+    assert_eq!(
+        registry
+            .descriptor::<Db, fn() -> Db>(DB_ID)
+            .unwrap()
+            .dependencies(),
+        DB_DEPS
+    );
+    assert_eq!(
+        registry
+            .descriptor::<Db, fn() -> Db>(DB_ID)
+            .unwrap()
+            .lifetime(),
+        ServiceLifetime::Singleton
+    );
+
+    // Freeze and sealed lookups must not construct services.
+    assert_eq!(CTOR_CALLS.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn builder_errors_remain_distinct_from_a_usable_frozen_registry() {
+    fn build() -> Cache {
+        Cache
+    }
+
+    let not_generated = ServiceDescriptor::new(
+        ServiceIdentity::<Cache>::new("manual"),
+        ServiceLifetime::Transient,
+        ConstructorMode::Sync,
+        &[],
+        build as fn() -> Cache,
+    );
+    let generated = ServiceDescriptor::generated(
+        ServiceIdentity::<Cache>::new("cache"),
+        ServiceLifetime::Transient,
+        ConstructorMode::Sync,
+        &[],
+        build as fn() -> Cache,
+    );
+
+    let mut services = Services::new();
+    let err = services.register(not_generated).unwrap_err();
+    assert_eq!(
+        err,
+        ServiceRegistrationError::NotGenerated { name: "manual" }
+    );
+    assert!(services.is_empty());
+
+    services.register(generated).unwrap();
+    let dup = services.register(generated).unwrap_err();
+    assert_eq!(dup, ServiceRegistrationError::Duplicate { name: "cache" });
+
+    // A registration error does not poison the builder; freezing produces a
+    // usable registry with the accepted declarations.
+    let registry = services.freeze();
+    assert_eq!(registry.len(), 1);
+    assert_eq!(
+        registry.descriptor::<Cache, fn() -> Cache>(ServiceIdentity::<Cache>::new("cache")),
+        Some(&generated)
+    );
+}

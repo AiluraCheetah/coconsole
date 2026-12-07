@@ -89,3 +89,30 @@ fn duplicate_generated_declarations_are_rejected() {
     assert_eq!(services.len(), 1);
     assert_eq!(CONSTRUCTIONS.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn freeze_preserves_generated_descriptors_without_constructing_services() {
+    CONSTRUCTIONS.store(0, Ordering::SeqCst);
+    let mut services = Services::new();
+    services
+        .register(declarations::transient_cache::SERVICE)
+        .unwrap();
+    services
+        .register(declarations::singleton_store::SERVICE)
+        .unwrap();
+
+    let registry = services.freeze();
+
+    assert_eq!(registry.len(), 2);
+    assert!(registry.contains("transient_cache"));
+    assert!(registry.contains("singleton_store"));
+    assert_eq!(
+        registry.descriptor(declarations::transient_cache::SERVICE.identity()),
+        Some(&declarations::transient_cache::SERVICE)
+    );
+    assert_eq!(
+        registry.descriptor(declarations::singleton_store::SERVICE.identity()),
+        Some(&declarations::singleton_store::SERVICE)
+    );
+    assert_eq!(CONSTRUCTIONS.load(Ordering::SeqCst), 0);
+}

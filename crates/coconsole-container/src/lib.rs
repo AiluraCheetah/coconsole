@@ -1,7 +1,9 @@
 //! Parser-neutral service descriptor contracts and declarative composition.
 //!
-//! The registry records generated declarations only. It does not resolve or
-//! execute services.
+//! [`Services`] records generated declarations only. [`Services::freeze`]
+//! consumes the composition into a [`FrozenServices`] registry whose sealed
+//! lookups expose the same descriptors. No constructor runs during registration
+//! or freeze, and the mutable composition has no resolution path.
 
 /// Lifetime of a declared service.
 ///
@@ -37,7 +39,6 @@ pub enum DependencyKind {
 ///
 /// The type parameter carries the service type at the declaration site. The
 /// name is a stable, parser-neutral identifier for inspection and diagnostics.
-#[derive(Debug, Eq, PartialEq, Hash)]
 pub struct ServiceIdentity<T: ?Sized> {
     name: &'static str,
     _service: core::marker::PhantomData<fn() -> T>,
@@ -48,6 +49,29 @@ impl<T: ?Sized> Copy for ServiceIdentity<T> {}
 impl<T: ?Sized> Clone for ServiceIdentity<T> {
     fn clone(&self) -> Self {
         *self
+    }
+}
+
+impl<T: ?Sized> PartialEq for ServiceIdentity<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl<T: ?Sized> Eq for ServiceIdentity<T> {}
+
+impl<T: ?Sized> core::hash::Hash for ServiceIdentity<T> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.name.hash(state);
+    }
+}
+
+impl<T: ?Sized> core::fmt::Debug for ServiceIdentity<T> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ServiceIdentity")
+            .field("name", &self.name)
+            .finish()
     }
 }
 
@@ -145,7 +169,6 @@ impl<I> Invocation<I> {
 ///
 /// The descriptor is inspectable without executing constructor code. The
 /// invocation contract is opaque and type-checked at the declaration site.
-#[derive(Debug)]
 pub struct ServiceDescriptor<T: ?Sized, I> {
     identity: ServiceIdentity<T>,
     lifetime: ServiceLifetime,
@@ -153,6 +176,20 @@ pub struct ServiceDescriptor<T: ?Sized, I> {
     dependencies: &'static [DependencyRequest],
     invocation: Invocation<I>,
     generated: bool,
+}
+
+impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for ServiceDescriptor<T, I> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("ServiceDescriptor")
+            .field("identity", &self.identity)
+            .field("lifetime", &self.lifetime)
+            .field("constructor_mode", &self.constructor_mode)
+            .field("dependencies", &self.dependencies)
+            .field("invocation", &self.invocation)
+            .field("generated", &self.generated)
+            .finish()
+    }
 }
 
 impl<T: ?Sized, I: Copy> Copy for ServiceDescriptor<T, I> {}
@@ -169,6 +206,19 @@ impl<T: ?Sized, I: Clone> Clone for ServiceDescriptor<T, I> {
         }
     }
 }
+
+impl<T: ?Sized, I: PartialEq> PartialEq for ServiceDescriptor<T, I> {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity == other.identity
+            && self.lifetime == other.lifetime
+            && self.constructor_mode == other.constructor_mode
+            && self.dependencies == other.dependencies
+            && self.invocation == other.invocation
+            && self.generated == other.generated
+    }
+}
+
+impl<T: ?Sized, I: Eq> Eq for ServiceDescriptor<T, I> {}
 
 impl<T: ?Sized, I> ServiceDescriptor<T, I> {
     /// Creates a service descriptor with its opaque invocation contract.
@@ -263,20 +313,59 @@ impl core::fmt::Display for ServiceRegistrationError {
 
 impl std::error::Error for ServiceRegistrationError {}
 
-/// Declarative set of generated service registrations.
-#[derive(Clone, Debug, Default)]
+trait DescriptorEntry: core::any::Any {
+    fn as_any(&self) -> &dyn core::any::Any;
+}
+
+impl<T: ?Sized + 'static, I: 'static> DescriptorEntry for ServiceDescriptor<T, I> {
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+struct Entry {
+    name: &'static str,
+    descriptor: Box<dyn DescriptorEntry>,
+}
+
+impl core::fmt::Debug for Entry {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Entry")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Mutable composition of generated service declarations.
+///
+/// Register generated descriptors, then [`freeze`](Self::freeze) into a
+/// [`FrozenServices`] registry before execution. Registration validates the
+/// generated path and rejects duplicate keys; it never constructs a service.
+#[derive(Default)]
 pub struct Services {
-    names: Vec<&'static str>,
+    entries: Vec<Entry>,
+}
+
+impl core::fmt::Debug for Services {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Services")
+            .field("names", &self.names())
+            .finish()
+    }
 }
 
 impl Services {
     /// Creates an empty service composition.
     pub const fn new() -> Self {
-        Self { names: Vec::new() }
+        Self {
+            entries: Vec::new(),
+        }
     }
 
     /// Registers one declaration without constructing its service.
-    pub fn register<T: ?Sized, I>(
+    pub fn register<T: ?Sized + 'static, I: 'static>(
         &mut self,
         service: ServiceDescriptor<T, I>,
     ) -> Result<(), ServiceRegistrationError> {
@@ -284,25 +373,120 @@ impl Services {
         if !service.generated {
             return Err(ServiceRegistrationError::NotGenerated { name });
         }
-        if self.names.contains(&name) {
+        if self.entries.iter().any(|entry| entry.name == name) {
             return Err(ServiceRegistrationError::Duplicate { name });
         }
-        self.names.push(name);
+        self.entries.push(Entry {
+            name,
+            descriptor: Box::new(service),
+        });
         Ok(())
     }
 
     /// Number of registered service declarations.
     pub fn len(&self) -> usize {
-        self.names.len()
+        self.entries.len()
     }
 
     /// Whether no service declarations have been registered.
     pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
+        self.entries.is_empty()
     }
 
     /// Whether a declaration with the given generated key is registered.
     pub fn contains(&self, name: &str) -> bool {
-        self.names.contains(&name)
+        self.entries.iter().any(|entry| entry.name == name)
+    }
+
+    /// Consumes this composition and seals it as an immutable registry.
+    ///
+    /// The frozen registry preserves the registered descriptors and exposes
+    /// sealed lookups without mutating the composition state or constructing
+    /// any service.
+    #[must_use]
+    pub fn freeze(self) -> FrozenServices {
+        FrozenServices {
+            entries: self.entries,
+        }
+    }
+
+    fn names(&self) -> Vec<&'static str> {
+        self.entries.iter().map(|entry| entry.name).collect()
+    }
+}
+
+/// Immutable service registry produced by [`Services::freeze`].
+///
+/// Sealed lookups return the same registered descriptors. This type has no
+/// mutating registration path; execution starts only from a frozen registry.
+///
+/// ```compile_fail,E0599
+/// use coconsole_container::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services};
+///
+/// struct App;
+/// fn build() -> App { App }
+///
+/// let mut services = Services::new();
+/// services.register(ServiceDescriptor::generated(
+///     ServiceIdentity::<App>::new("app"),
+///     ServiceLifetime::Transient,
+///     ConstructorMode::Sync,
+///     &[],
+///     build as fn() -> App,
+/// )).unwrap();
+/// let mut registry = services.freeze();
+/// registry.register(ServiceDescriptor::generated(
+///     ServiceIdentity::<App>::new("other"),
+///     ServiceLifetime::Transient,
+///     ConstructorMode::Sync,
+///     &[],
+///     build as fn() -> App,
+/// )).unwrap();
+/// ```
+pub struct FrozenServices {
+    entries: Vec<Entry>,
+}
+
+impl core::fmt::Debug for FrozenServices {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("FrozenServices")
+            .field("names", &self.names())
+            .finish()
+    }
+}
+
+impl FrozenServices {
+    /// Number of registered service declarations.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether no service declarations are registered.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Whether a declaration with the given generated key is registered.
+    pub fn contains(&self, name: &str) -> bool {
+        self.entries.iter().any(|entry| entry.name == name)
+    }
+
+    /// Returns the registered descriptor for `identity`, if present.
+    ///
+    /// The returned descriptor is the same descriptor that was registered;
+    /// lookup does not construct the service.
+    pub fn descriptor<T: ?Sized + 'static, I: 'static>(
+        &self,
+        identity: ServiceIdentity<T>,
+    ) -> Option<&ServiceDescriptor<T, I>> {
+        self.entries
+            .iter()
+            .find(|entry| entry.name == identity.name())
+            .and_then(|entry| entry.descriptor.as_any().downcast_ref())
+    }
+
+    fn names(&self) -> Vec<&'static str> {
+        self.entries.iter().map(|entry| entry.name).collect()
     }
 }
