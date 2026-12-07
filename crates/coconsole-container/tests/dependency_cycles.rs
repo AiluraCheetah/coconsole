@@ -192,7 +192,7 @@ fn alias_cycle_is_reported() {
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
 
-    fn erase() -> Box<dyn std::any::Any> {
+    fn erase() -> Box<dyn std::any::Any + Send + Sync> {
         Box::new(())
     }
     const BINDING: coconsole_container::GeneratedBinding =

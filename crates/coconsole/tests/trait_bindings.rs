@@ -1,6 +1,6 @@
 //! Public declaration and resolution of singleton trait bindings.
 
-use std::{error::Error, io, rc::Rc, sync::Arc};
+use std::{error::Error, io, sync::Arc};
 
 use coconsole::{ResolveError, ServiceRegistrationError, Services, singleton};
 
@@ -8,7 +8,7 @@ trait Read {
     fn value(&self) -> u8;
 }
 
-struct Local(Rc<u8>);
+struct Local(Arc<u8>);
 
 impl Read for Local {
     fn value(&self) -> u8 {
@@ -18,7 +18,7 @@ impl Read for Local {
 
 #[singleton(bind(reader = dyn Read))]
 fn local() -> Local {
-    Local(Rc::new(7))
+    Local(Arc::new(7))
 }
 
 #[singleton(bind(reader = dyn Read))]

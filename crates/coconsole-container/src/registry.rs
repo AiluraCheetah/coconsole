@@ -8,11 +8,22 @@ use crate::{
     ServiceRegistrationError,
 };
 
-pub(crate) type ErasedInstance = Mutex<Option<Box<dyn core::any::Any>>>;
+pub(crate) struct SingletonState {
+    pub(crate) value: Option<Box<dyn core::any::Any + Send + Sync>>,
+    pub(crate) building: bool,
+    pub(crate) owner: Option<std::thread::ThreadId>,
+}
+
+pub(crate) struct SingletonSlot {
+    pub(crate) state: Mutex<SingletonState>,
+    pub(crate) condvar: std::sync::Condvar,
+}
+
+pub(crate) type ErasedInstance = SingletonSlot;
 pub(crate) type CheckedService<'a, T, I> = (&'a ServiceDescriptor<T, I>, &'a ErasedInstance);
 
 /// Canonical metadata shared by every frozen descriptor.
-pub trait ServiceDescriptorMetadata: 'static {
+pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
     /// Erase to `Any` for typed resolution.
     fn as_any(&self) -> &dyn core::any::Any;
     /// Type identity of the declared service or trait view.
@@ -54,7 +65,7 @@ pub(crate) enum EntryPayload {
     },
     Binding {
         binding: &'static binding::GeneratedBinding,
-        resolve: Box<dyn core::any::Any>,
+        resolve: Box<dyn core::any::Any + Send + Sync>,
     },
 }
 
@@ -111,7 +122,7 @@ impl Services {
     }
 
     /// Registers one declaration without constructing its service.
-    pub fn register<T: ?Sized + 'static, I: 'static>(
+    pub fn register<T: ?Sized + 'static, I: 'static + Send + Sync>(
         &mut self,
         service: ServiceDescriptor<T, I>,
     ) -> Result<(), ServiceRegistrationError> {
@@ -131,7 +142,14 @@ impl Services {
             name,
             payload: EntryPayload::Service {
                 metadata: Box::new(service),
-                singleton: Mutex::new(None),
+                singleton: SingletonSlot {
+                    state: Mutex::new(SingletonState {
+                        value: None,
+                        building: false,
+                        owner: None,
+                    }),
+                    condvar: std::sync::Condvar::new(),
+                },
             },
         });
         self.entries
@@ -440,7 +458,7 @@ impl FrozenServices {
     /// descriptor does not match the requested service/invocation, the
     /// descriptor is not a synchronous singleton, or the constructor returns
     /// an error.
-    pub fn resolve_singleton<T: 'static, I: SyncTransientConstructor<T> + 'static>(
+    pub fn resolve_singleton<T: 'static + Send + Sync, I: SyncTransientConstructor<T> + 'static>(
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
@@ -448,21 +466,71 @@ impl FrozenServices {
             .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, cache) =
             self.checked_sync::<T, I>(identity, ServiceLifetime::Singleton)?;
-        let mut guard = cache.lock().unwrap_or_else(|poison| poison.into_inner());
-        if let Some(existing) = guard.as_ref() {
-            let arc = existing
-                .downcast_ref::<Arc<T>>()
-                .expect("singleton cache type matches descriptor");
-            return Ok(Arc::clone(arc));
+        loop {
+            let mut guard = cache
+                .state
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some(existing) = guard.value.as_ref() {
+                let arc = existing
+                    .downcast_ref::<Arc<T>>()
+                    .expect("singleton cache type matches descriptor");
+                return Ok(Arc::clone(arc));
+            }
+            if guard.building {
+                // Avoid self-deadlock on a reentrant same-thread cycle.
+                if guard.owner == Some(std::thread::current().id()) {
+                    return Err(ResolveError::Graph {
+                        error: graph::DependencyGraphError::Cycle {
+                            path: vec![identity.name()],
+                        },
+                    });
+                }
+                guard = cache
+                    .condvar
+                    .wait(guard)
+                    .unwrap_or_else(|poison| poison.into_inner());
+                continue;
+            }
+
+            // Become the constructing owner without holding the state lock during
+            // the user constructor.
+            guard.building = true;
+            guard.owner = Some(std::thread::current().id());
+            drop(guard);
+
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                descriptor.invocation().as_inner().call(self)
+            }));
+
+            let mut guard = cache
+                .state
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            guard.building = false;
+            guard.owner = None;
+
+            match result {
+                Ok(Ok(value)) => {
+                    let arc = Arc::new(value);
+                    guard.value =
+                        Some(Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>);
+                    cache.condvar.notify_all();
+                    return Ok(arc);
+                }
+                Ok(Err(error)) => {
+                    // Failure is not cached.
+                    guard.value = None;
+                    cache.condvar.notify_all();
+                    return Err(ResolveError::Constructor(error));
+                }
+                Err(panic) => {
+                    guard.value = None;
+                    cache.condvar.notify_all();
+                    std::panic::resume_unwind(panic);
+                }
+            }
         }
-        let value = descriptor
-            .invocation()
-            .as_inner()
-            .call(self)
-            .map_err(ResolveError::Constructor)?;
-        let arc = Arc::new(value);
-        *guard = Some(Box::new(Arc::clone(&arc)));
-        Ok(arc)
     }
 
     pub(crate) fn names(&self) -> Vec<&'static str> {

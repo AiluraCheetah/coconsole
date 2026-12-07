@@ -378,7 +378,9 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
     }
 }
 
-impl<T: ?Sized + 'static, I: 'static> ServiceDescriptorMetadata for ServiceDescriptor<T, I> {
+impl<T: ?Sized + 'static, I: 'static + Send + Sync> ServiceDescriptorMetadata
+    for ServiceDescriptor<T, I>
+{
     fn as_any(&self) -> &dyn core::any::Any {
         self
     }

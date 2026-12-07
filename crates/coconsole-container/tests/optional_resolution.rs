@@ -1,20 +1,20 @@
 //! Both optional ownership modes distinguish absent keys from registered errors.
 
-use std::{convert::Infallible, error::Error, rc::Rc, sync::Arc};
+use std::{convert::Infallible, error::Error, sync::Arc};
 
 use coconsole_container::{
     ConstructorMode, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
 };
 
 #[derive(Debug)]
-struct Local(Rc<()>);
+struct Local(Arc<()>);
 
 type Build = fn() -> Local;
 type Missing = ResolveError<Infallible>;
 type BrokenBuild = fn() -> Result<Local, Missing>;
 
 fn build() -> Local {
-    Local(Rc::new(()))
+    Local(Arc::new(()))
 }
 
 fn broken() -> Result<Local, Missing> {
@@ -78,7 +78,7 @@ fn present_values_follow_existing_ownership_and_cache_rules() {
         .resolve_optional_transient::<_, Build>(OWNED)
         .unwrap()
         .unwrap();
-    assert!(!Rc::ptr_eq(&first.0, &second.0));
+    assert!(!Arc::ptr_eq(&first.0, &second.0));
 
     let optional = registry
         .resolve_optional_singleton::<_, Build>(SHARED)

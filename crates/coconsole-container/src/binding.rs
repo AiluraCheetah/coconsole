@@ -35,7 +35,7 @@ pub struct GeneratedBinding {
     pub(crate) name: &'static str,
     pub(crate) target: &'static str,
     pub(crate) type_id: TypeId,
-    erase: fn() -> Box<dyn Any>,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
 }
 
 impl GeneratedBinding {
@@ -56,7 +56,7 @@ pub const fn generated_binding(
     name: &'static str,
     target: &'static str,
     type_id: TypeId,
-    erase: fn() -> Box<dyn Any>,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
 ) -> GeneratedBinding {
     GeneratedBinding {
         name,
@@ -102,8 +102,10 @@ impl crate::ServiceDescriptorMetadata for GeneratedBinding {
 
 /// Store the macro's typed resolver, not an instance of the service.
 #[doc(hidden)]
-pub fn erase_binding<T: ?Sized + 'static>(resolve: ResolveBinding<T>) -> Box<dyn Any> {
-    Box::new(resolve)
+pub fn erase_binding<T: ?Sized + 'static>(
+    resolve: ResolveBinding<T>,
+) -> Box<dyn Any + Send + Sync> {
+    Box::new(resolve) as Box<dyn core::any::Any + Send + Sync>
 }
 
 /// Resolve the original cached singleton and erase only the constructor error.
@@ -113,7 +115,7 @@ pub fn resolve_binding_target<T, I>(
     identity: ServiceIdentity<T>,
 ) -> Result<Arc<T>, TraitResolveError>
 where
-    T: 'static,
+    T: 'static + Send + Sync,
     I: SyncTransientConstructor<T> + 'static,
     I::Error: Into<Box<dyn Error>>,
 {

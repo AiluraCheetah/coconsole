@@ -97,7 +97,7 @@ fn mixed_graph_preserves_identity_ownership_edges_and_absence() {
 fn trait_binding_is_linked_and_constructors_do_not_run() {
     const LOCAL: ServiceIdentity<i32> = ServiceIdentity::new("local");
 
-    fn erase() -> Box<dyn std::any::Any> {
+    fn erase() -> Box<dyn std::any::Any + Send + Sync> {
         Box::new(())
     }
     const BINDING: coconsole_container::GeneratedBinding =

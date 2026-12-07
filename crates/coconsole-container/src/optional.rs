@@ -22,7 +22,10 @@ impl FrozenServices {
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
     /// A registered service uses the same cache and error path as required resolution.
-    pub fn resolve_optional_singleton<T: 'static, I: SyncTransientConstructor<T> + 'static>(
+    pub fn resolve_optional_singleton<
+        T: 'static + Send + Sync,
+        I: SyncTransientConstructor<T> + 'static,
+    >(
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Option<Arc<T>>, ResolveError<I::Error>> {
