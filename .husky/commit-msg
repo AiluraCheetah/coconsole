@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+
+cargo run --locked --quiet --manifest-path crates/tools/Cargo.toml --bin commitlint-hook -- "$1"

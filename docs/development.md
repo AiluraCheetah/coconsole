@@ -28,6 +28,20 @@ requirements and the measured feature/platform matrix in
 MSRV. A toolchain update should rerun local and hosted checks; it does not
 automatically change the MSRV.
 
+## Git hooks
+
+`crates/tools` is an independent development package, excluded from the
+application workspace. On a fresh clone, install the hooks via `husky-rs` and
+run their tests with:
+
+```sh
+cargo test --locked --manifest-path crates/tools/Cargo.toml
+```
+
+The pre-commit hook checks only staged Rust file contents, without rewriting
+or staging files. The commit-msg hook uses `commitlint-rs` and
+`.commitlintrc.yml`. Both hooks use the tools manifest directly.
+
 ## Workspace verification
 
 Run these commands from the workspace root. They use the checkout’s selected toolchain and work from Bash or PowerShell;

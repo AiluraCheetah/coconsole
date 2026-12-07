@@ -1,0 +1,16 @@
+[package]
+name = "tools"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+
+[dependencies]
+commitlint-rs = "0.2.4"
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+husky-rs = "0.4.1"
+
+[[bin]]
+name = "commitlint-hook"
+path = "src/main.rs"
