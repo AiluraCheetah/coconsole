@@ -1,6 +1,6 @@
 //! A supported application with explicitly registered nested groups.
 
-use std::process::ExitCode;
+use std::{fs, process::ExitCode};
 
 use coconsole::{Application, Args, Commands, RegistrationError, command};
 
@@ -20,9 +20,19 @@ fn build(#[args] input: BuildInputs) -> String {
     format!("{}:{mode}\n", input.target)
 }
 
+type Status = ExitCode;
+
 #[command]
-fn status() -> ExitCode {
+fn status() -> Status {
     ExitCode::from(7)
+}
+
+// An unsupported return must be rejected before any handler side effects.
+#[command]
+fn unsupported(#[arg] marker: String) -> u64 {
+    println!("handler ran");
+    fs::write(marker, "handler ran").expect("write handler sentinel");
+    7
 }
 
 fn main() -> Result<ExitCode, RegistrationError> {

@@ -1,7 +1,7 @@
 //! Native text outcomes and the portable process exit boundary.
 
 use std::{
-    any::Any,
+    any::{Any, TypeId},
     io::{self, Write},
     process::ExitCode,
 };
@@ -17,23 +17,49 @@ use crate::execution::SyncOutcome;
 /// source spellings. A type alias behaves exactly like its underlying type.
 #[doc(hidden)]
 pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
-    native_return::<()>(value)
-        .or_else(native_return::<String>)
-        .or_else(native_return::<ExitCode>)
-        .or_else(native_return::<CommandResult<()>>)
-        .or_else(native_return::<CommandResult<String>>)
-        .or_else(native_return::<CommandResult<ExitCode>>)
-        .unwrap_or_else(|_| {
-            CommandOutcome::Failure(CommandError::general(
-                "unsupported handler return; use (), String, ExitCode or CommandResult of one of those types",
-            ))
-        })
+    match native_return_renderer(value.as_ref().type_id()) {
+        Some(render) => render(value),
+        None => CommandOutcome::Failure(unsupported_return()),
+    }
 }
 
-fn native_return<T: NativeText + 'static>(
-    value: Box<dyn Any>,
-) -> Result<CommandOutcome<String>, Box<dyn Any>> {
-    value.downcast::<T>().map(|value| value.outcome())
+/// Reject unsupported types before evaluating the generated handler closure.
+#[doc(hidden)]
+pub fn invoke_native<T: 'static>(
+    handler: impl FnOnce() -> Result<T, CommandError>,
+) -> Result<Box<dyn Any>, CommandError> {
+    if native_return_renderer(TypeId::of::<T>()).is_none() {
+        return Err(unsupported_return());
+    }
+    handler().map(|value| Box::new(value) as Box<dyn Any>)
+}
+
+type NativeReturnRenderer = fn(Box<dyn Any>) -> CommandOutcome<String>;
+
+fn native_return_renderer(id: TypeId) -> Option<NativeReturnRenderer> {
+    [
+        renderer_for::<()>(),
+        renderer_for::<String>(),
+        renderer_for::<ExitCode>(),
+        renderer_for::<CommandResult<()>>(),
+        renderer_for::<CommandResult<String>>(),
+        renderer_for::<CommandResult<ExitCode>>(),
+    ]
+    .into_iter()
+    .find_map(|(candidate, render)| (candidate == id).then_some(render))
+}
+
+fn renderer_for<T: NativeText + 'static>() -> (TypeId, NativeReturnRenderer) {
+    (TypeId::of::<T>(), |value| match value.downcast::<T>() {
+        Ok(value) => value.outcome(),
+        Err(_) => CommandOutcome::Failure(unsupported_return()),
+    })
+}
+
+fn unsupported_return() -> CommandError {
+    CommandError::general(
+        "unsupported handler return; use (), String, ExitCode or CommandResult of one of those types",
+    )
 }
 
 trait NativeText {

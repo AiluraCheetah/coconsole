@@ -70,9 +70,11 @@ to stdout, keeps a unit result and an explicit exit status silent, and ends
 diagnostics on stderr with a newline. The minimum compatible fallible form
 uses `CommandError` (or its `CommandResult<T>` alias). Classified errors map
 to 1, 2, or a custom portable status; out-of-range custom statuses are
-rejected rather than silently truncated. Panics and write failures are not
-ordinary command results. Custom output and machine framing are separate
-work. Verify with
+rejected rather than silently truncated. The minimal synchronous executor
+rejects unsupported native return types before invoking the selected handler;
+help and version remain display-only. Panics and write failures are not
+ordinary command results. Custom output and machine framing are separate work.
+Verify with
 `cargo test -p coconsole --test text_output --locked`.
 
 ### SPEC-23

@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole::{
-    __internal::{SyncOutcome, execute_nested, execute_root},
+    __internal::{CommandResult, SyncOutcome, execute_nested, execute_root},
     Application, Args, Commands, command,
 };
 
@@ -11,10 +11,12 @@ use coconsole::{
 fn root_displays_or_binds_before_invoking() {
     static CALLS: AtomicUsize = AtomicUsize::new(0);
 
+    type CountResult = CommandResult<String>;
+
     #[command]
-    fn count(#[flag(short = 'v')] verbose: bool, #[arg] number: u32) -> u32 {
+    fn count(#[flag(short = 'v')] verbose: bool, #[arg] number: u32) -> CountResult {
         CALLS.fetch_add(1, Ordering::Relaxed);
-        number + u32::from(verbose)
+        Ok((number + u32::from(verbose)).to_string())
     }
 
     let app = Application::new("tool").root(count::COMMAND).unwrap();
@@ -31,7 +33,7 @@ fn root_displays_or_binds_before_invoking() {
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
-    assert_eq!(*value.downcast::<u32>().unwrap(), 42);
+    assert_eq!(value.downcast::<CountResult>().unwrap().unwrap(), "42");
     assert_eq!(CALLS.load(Ordering::Relaxed), 1);
 }
 

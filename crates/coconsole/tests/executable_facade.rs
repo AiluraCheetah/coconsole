@@ -108,4 +108,18 @@ fn public_root_and_nested_apps_preserve_streams_display_paths_and_exit_codes() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("--unknown"));
     let output = bins.run(nested, &["project", "ci", "status"], 7);
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
+
+    // Help bypasses return eligibility; invocation rejects before I/O.
+    let output = bins.run(nested, &["help", "project", "ci", "unsupported"], 0);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("<marker>"));
+    assert!(output.stderr.is_empty());
+    let marker = bins.0.join("handler-ran");
+    let output = bins.run(
+        nested,
+        &["project", "ci", "unsupported", marker.to_str().unwrap()],
+        1,
+    );
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported handler return"));
+    assert!(!marker.exists());
 }

@@ -425,8 +425,10 @@ pub(crate) fn sync_adapter(
             ::std::boxed::Box<dyn ::std::any::Any>,
             #facade::__internal::CommandError,
         > {
-            #(#bind)*
-            ::core::result::Result::Ok(::std::boxed::Box::new(#handler(#(#arguments),*)))
+            #facade::__internal::invoke_native(|| {
+                #(#bind)*
+                ::core::result::Result::Ok(#handler(#(#arguments),*))
+            })
         }
     }
 }

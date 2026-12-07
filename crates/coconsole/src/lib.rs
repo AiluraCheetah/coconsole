@@ -40,7 +40,7 @@ pub mod __internal {
         input_conflicts_with_previous, validate_command_spellings,
     };
 
-    pub use crate::text_output::{normalize_native_return, render_text};
+    pub use crate::text_output::{invoke_native, normalize_native_return, render_text};
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 
     type GroupBinder<T> = for<'a> fn(
