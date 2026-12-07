@@ -417,13 +417,15 @@ pub enum ServiceRegistrationError {
     NotGenerated { name: &'static str },
     /// A declaration with the same key is already registered.
     Duplicate { name: &'static str },
+    /// An explicit replacement targeted a key that is not registered.
+    Missing { name: &'static str },
 }
 
 impl ServiceRegistrationError {
     /// Name of the rejected service declaration.
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::NotGenerated { name } | Self::Duplicate { name } => name,
+            Self::NotGenerated { name } | Self::Duplicate { name } | Self::Missing { name } => name,
         }
     }
 }
@@ -433,11 +435,15 @@ impl core::fmt::Display for ServiceRegistrationError {
         match self {
             Self::NotGenerated { name } => write!(formatter, "service '{name}' is not generated"),
             Self::Duplicate { name } => write!(formatter, "service '{name}' is already registered"),
+            Self::Missing { name } => write!(formatter, "service '{name}' is not registered"),
         }
     }
 }
 
 impl std::error::Error for ServiceRegistrationError {}
+
+/// Alias for the registration/replacement error type.
+pub type ServiceReplacementError = ServiceRegistrationError;
 
 mod registry;
 pub use registry::*;

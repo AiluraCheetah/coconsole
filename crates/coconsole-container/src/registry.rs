@@ -172,6 +172,107 @@ impl Services {
         self.entries.iter().any(|entry| entry.name == name)
     }
 
+    /// Explicitly replaces an already registered generated descriptor before freeze.
+    ///
+    /// The replacement key (and its generated trait bindings) must already be
+    /// registered; replacing a missing key is an error. Ordinary duplicate
+    /// registration remains rejected by [`Self::register`].
+    pub fn replace<T: ?Sized + 'static, I: 'static + Send + Sync>(
+        &mut self,
+        service: ServiceDescriptor<T, I>,
+    ) -> Result<(), ServiceRegistrationError> {
+        self.replace_entry(service)
+    }
+
+    /// Alias for [`Self::replace`].
+    pub fn replace_service<T: ?Sized + 'static, I: 'static + Send + Sync>(
+        &mut self,
+        service: ServiceDescriptor<T, I>,
+    ) -> Result<(), ServiceRegistrationError> {
+        self.replace(service)
+    }
+
+    /// Alias for [`Self::replace`].
+    pub fn replace_registration<T: ?Sized + 'static, I: 'static + Send + Sync>(
+        &mut self,
+        service: ServiceDescriptor<T, I>,
+    ) -> Result<(), ServiceRegistrationError> {
+        self.replace(service)
+    }
+
+    fn replace_entry<T: ?Sized + 'static, I: 'static + Send + Sync>(
+        &mut self,
+        service: ServiceDescriptor<T, I>,
+    ) -> Result<(), ServiceRegistrationError> {
+        let name = service.identity().name();
+        if !service.generated {
+            return Err(ServiceRegistrationError::NotGenerated { name });
+        }
+        if !self.contains(name) {
+            return Err(ServiceRegistrationError::Missing { name });
+        }
+
+        // Collect the names owned by the currently registered entry, including
+        // its generated trait bindings, so replacement removes the whole old
+        // declaration rather than leaving stale views behind.
+        let old_names: Vec<&'static str> = {
+            let mut names = Vec::new();
+            if let Some(entry) = self.entries.iter().find(|entry| entry.name == name) {
+                names.push(entry.name);
+                if let EntryPayload::Service { metadata, .. } = &entry.payload {
+                    for binding in metadata.bindings() {
+                        names.push(binding.name);
+                    }
+                }
+            }
+            names
+        };
+
+        // Validate the new descriptor's keys against the remaining entries.
+        let new_names = core::iter::once(name).chain(service.bindings().iter().map(|b| b.name));
+        let mut seen: Vec<&'static str> = Vec::new();
+        for new_name in new_names.clone() {
+            if old_names.contains(&new_name) {
+                continue;
+            }
+            if self
+                .entries
+                .iter()
+                .any(|entry| entry.name == new_name && !old_names.contains(&entry.name))
+            {
+                return Err(ServiceRegistrationError::Duplicate { name: new_name });
+            }
+            if seen.contains(&new_name) {
+                return Err(ServiceRegistrationError::Duplicate { name: new_name });
+            }
+            seen.push(new_name);
+        }
+
+        // Remove the old declaration (main entry and its trait bindings).
+        self.entries
+            .retain(|entry| !old_names.contains(&entry.name));
+
+        let bindings = service.bindings();
+        // Push the replacement.
+        self.entries.push(Entry {
+            name,
+            payload: EntryPayload::Service {
+                metadata: Box::new(service),
+                singleton: SingletonSlot {
+                    state: Mutex::new(SingletonState {
+                        value: None,
+                        building: false,
+                        owner: None,
+                    }),
+                    condvar: std::sync::Condvar::new(),
+                },
+            },
+        });
+        self.entries
+            .extend(bindings.iter().map(binding::GeneratedBinding::entry));
+        Ok(())
+    }
+
     /// Consumes this composition and seals it as an immutable registry.
     ///
     /// The frozen registry preserves the registered descriptors and exposes
