@@ -191,11 +191,57 @@ pub(crate) fn expand(
             }
         };
         (ty, value, helper)
-    } else {
+    } else if deps.is_empty() {
         let arg_tys = &dep_types;
         let ty = quote!(fn(#(#arg_tys),*) -> #output);
         let value = quote!(#name as fn(#(#arg_tys),*) -> #output);
         (ty, value, TokenStream::new())
+    } else {
+        // Dependent constructor: wrap so dependencies are resolved lazily
+        // through the frozen registry before the original constructor runs.
+        let wrapper = format_ident!(
+            "__coconsole_service_invoke_{}",
+            name.to_string().trim_start_matches("r#"),
+            span = name.span()
+        );
+        let dep_resolves: Vec<TokenStream> = deps.iter().zip(dep_arg_names.iter()).map(|(dep, arg_name)| {
+            let dep_name = &dep.name;
+            let service_ty = &dep.service_ty;
+            match (dep.kind, dep.ownership) {
+                (DepKind::Required, DepOwnership::Owned) => quote! {
+                    let #arg_name = services.resolve_transient::<#service_ty, fn() -> #service_ty>(
+                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
+                    ).expect("required dependency");
+                },
+                (DepKind::Required, DepOwnership::Shared) => quote! {
+                    let #arg_name = services.resolve_singleton::<#service_ty, fn() -> #service_ty>(
+                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
+                    ).expect("required dependency");
+                },
+                (DepKind::Optional, DepOwnership::Owned) => quote! {
+                    let #arg_name = services.resolve_optional_transient::<#service_ty, fn() -> #service_ty>(
+                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
+                    ).expect("optional dependency");
+                },
+                (DepKind::Optional, DepOwnership::Shared) => quote! {
+                    let #arg_name = services.resolve_optional_singleton::<#service_ty, fn() -> #service_ty>(
+                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
+                    ).expect("optional dependency");
+                },
+            }
+        }).collect();
+
+        let ty = quote!(fn(&#facade::FrozenServices) -> #output);
+        let value = quote!(#wrapper as fn(&#facade::FrozenServices) -> #output);
+        let helper = quote! {
+            #[doc(hidden)]
+            #[allow(non_snake_case)]
+            fn #wrapper(services: &#facade::FrozenServices) -> #output {
+                #(#dep_resolves)*
+                #name(#(#dep_arg_names),*)
+            }
+        };
+        (ty, value, helper)
     };
 
     let bind = if bindings.is_empty() {
@@ -319,6 +365,7 @@ struct Dep {
     full_ty: Type,
 }
 
+#[derive(Clone, Copy)]
 enum DepKind {
     Required,
     Optional,

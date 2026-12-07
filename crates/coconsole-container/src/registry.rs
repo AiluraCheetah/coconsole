@@ -253,14 +253,14 @@ pub trait SyncTransientConstructor<T> {
     /// The constructor failure type.
     type Error;
 
-    /// Invokes the constructor.
-    fn call(&self) -> Result<T, Self::Error>;
+    /// Invokes the constructor, resolving declared dependencies through `services`.
+    fn call(&self, services: &FrozenServices) -> Result<T, Self::Error>;
 }
 
 impl<T> SyncTransientConstructor<T> for fn() -> T {
     type Error = core::convert::Infallible;
 
-    fn call(&self) -> Result<T, Self::Error> {
+    fn call(&self, _services: &FrozenServices) -> Result<T, Self::Error> {
         Ok((*self)())
     }
 }
@@ -268,8 +268,24 @@ impl<T> SyncTransientConstructor<T> for fn() -> T {
 impl<T, E> SyncTransientConstructor<T> for fn() -> Result<T, E> {
     type Error = E;
 
-    fn call(&self) -> Result<T, Self::Error> {
+    fn call(&self, _services: &FrozenServices) -> Result<T, Self::Error> {
         (*self)()
+    }
+}
+
+impl<T> SyncTransientConstructor<T> for fn(&FrozenServices) -> T {
+    type Error = core::convert::Infallible;
+
+    fn call(&self, services: &FrozenServices) -> Result<T, Self::Error> {
+        Ok((*self)(services))
+    }
+}
+
+impl<T, E> SyncTransientConstructor<T> for fn(&FrozenServices) -> Result<T, E> {
+    type Error = E;
+
+    fn call(&self, services: &FrozenServices) -> Result<T, Self::Error> {
+        (*self)(services)
     }
 }
 
@@ -406,7 +422,7 @@ impl FrozenServices {
         descriptor
             .invocation()
             .as_inner()
-            .call()
+            .call(self)
             .map_err(ResolveError::Constructor)
     }
 
@@ -442,7 +458,7 @@ impl FrozenServices {
         let value = descriptor
             .invocation()
             .as_inner()
-            .call()
+            .call(self)
             .map_err(ResolveError::Constructor)?;
         let arc = Arc::new(value);
         *guard = Some(Box::new(Arc::clone(&arc)));
