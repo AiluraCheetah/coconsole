@@ -1,0 +1,62 @@
+# NOTE: This workflow is temporary. The analysis is expected to move to a
+# standalone GitHub Action in a future iteration.
+
+name: Rust code analysis
+
+"on":
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+  push:
+    branches: [main]
+    paths:
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-code-analysis-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    name: Rust code analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run rust-code-analysis
+        uses: ailuracollective/actions/rust-code-analysis@cc49c262aa2059fefcf25872eaee1cd7e2c53cce
+        with:
+          paths: crates
+          excludes: "**/target/** **/tests/** **/tests/fixtures/**"
+          cognitive-threshold: "150"
+          cyclomatic-threshold: "200"
+          sloc-threshold: "900"
+          maintainability-threshold: "-40"
+          output-dir: target/rust-code-analysis
+          enable-status-comment: "true"
+          comment-author: AiluraKitty
+          comment-token: ${{ secrets.AILURA_KITTY_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-code-analysis-metrics
+          path: target/rust-code-analysis
+          retention-days: 14

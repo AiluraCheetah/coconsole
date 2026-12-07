@@ -14,6 +14,18 @@ python -m unittest discover -s scripts -p "test_*.py"
 python scripts/check_architecture.py
 ```
 
+Optional code metrics (requires `cargo install rust-code-analysis-cli`):
+
+```sh
+rm -rf target/rust-code-analysis
+mkdir -p target/rust-code-analysis
+rust-code-analysis-cli -m -O json --pr \
+  -p crates \
+  -X '**/target/**' \
+  -X '**/tests/fixtures/**' \
+  -o target/rust-code-analysis
+```
+
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are
 offline and compare the compiler diagnostics and primary spans exactly.
