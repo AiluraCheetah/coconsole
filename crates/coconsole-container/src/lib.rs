@@ -4,6 +4,7 @@
 //! consumes the composition into a [`FrozenServices`] registry whose sealed
 //! lookups expose the same descriptors. No constructor runs during registration
 //! or freeze, and the mutable composition has no resolution path.
+mod optional;
 
 /// Lifetime of a declared service.
 ///
