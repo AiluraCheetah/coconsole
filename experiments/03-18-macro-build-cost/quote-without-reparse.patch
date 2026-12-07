@@ -1,0 +1,31 @@
+diff --git a/crates/coconsole-macros/src/command.rs b/crates/coconsole-macros/src/command.rs
+index 71395db..bd35667 100644
+--- a/crates/coconsole-macros/src/command.rs
++++ b/crates/coconsole-macros/src/command.rs
+@@ -58 +58 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
+-    let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
++    let metadata_type = quote!(#facade::__internal::CommandMetadata<'static>);
+@@ -74 +74 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
+-    let metadata = syn::parse_quote!({
++    let metadata = quote!({
+diff --git a/crates/coconsole-macros/src/descriptor.rs b/crates/coconsole-macros/src/descriptor.rs
+index ff1d433..af2c0fb 100644
+--- a/crates/coconsole-macros/src/descriptor.rs
++++ b/crates/coconsole-macros/src/descriptor.rs
+@@ -5 +5 @@ use quote::{quote, quote_spanned};
+-use syn::{Expr, Ident, Path, Type, Visibility};
++use syn::{Ident, Path, Visibility};
+@@ -24,2 +24,2 @@ pub(crate) fn emit(
+-    metadata_type: &Type,
+-    metadata: &Expr,
++    metadata_type: &TokenStream,
++    metadata: &TokenStream,
+diff --git a/crates/coconsole-macros/tests/fixtures/probe/src/lib.rs b/crates/coconsole-macros/tests/fixtures/probe/src/lib.rs
+index 4bcb67e..e1c920e 100644
+--- a/crates/coconsole-macros/tests/fixtures/probe/src/lib.rs
++++ b/crates/coconsole-macros/tests/fixtures/probe/src/lib.rs
+@@ -97,2 +97,2 @@ pub fn descriptor_probe(args: TokenStream, item: TokenStream) -> TokenStream {
+-        let metadata_type = syn::parse_quote!(::coconsole_core::metadata::CommandMetadata<'static>);
+-        let metadata = syn::parse_quote!({
++        let metadata_type = quote::quote!(::coconsole_core::metadata::CommandMetadata<'static>);
++        let metadata = quote::quote!({

@@ -1,0 +1,695 @@
+{
+  "revision": "f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4",
+  "dirty": true,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "os": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "available_cpus": 9,
+  "cargo_jobs": 4,
+  "planned_samples": 3,
+  "runtime_samples_per_binary": 7,
+  "profiles": {
+    "clean": "release, no incremental, warmed download cache, fresh target",
+    "warm": "dev, incremental, build after one source edit",
+    "host": "release, no incremental, warmed download cache, fresh macro-only target"
+  },
+  "host_graph": [
+    "coconsole-macros v0.0.0 (proc-macro) (<checkout>/crates/coconsole-macros)",
+    "\u251c\u2500\u2500 proc-macro-crate feature \"default\"",
+    "\u2502   \u2514\u2500\u2500 proc-macro-crate v3.5.0",
+    "\u2502       \u2514\u2500\u2500 toml_edit feature \"parse\"",
+    "\u2502           \u2514\u2500\u2500 toml_edit v0.25.21+spec-1.1.0",
+    "\u2502               \u251c\u2500\u2500 indexmap feature \"default\"",
+    "\u2502               \u2502   \u251c\u2500\u2500 indexmap v2.14.2",
+    "\u2502               \u2502   \u2502   \u251c\u2500\u2500 equivalent v1.0.3",
+    "\u2502               \u2502   \u2502   \u2514\u2500\u2500 hashbrown v0.17.2",
+    "\u2502               \u2502   \u2514\u2500\u2500 indexmap feature \"std\"",
+    "\u2502               \u2502       \u2514\u2500\u2500 indexmap v2.14.2 (*)",
+    "\u2502               \u251c\u2500\u2500 indexmap feature \"std\" (*)",
+    "\u2502               \u251c\u2500\u2500 toml_datetime feature \"default\"",
+    "\u2502               \u2502   \u251c\u2500\u2500 toml_datetime v1.1.3+spec-1.1.0",
+    "\u2502               \u2502   \u2514\u2500\u2500 toml_datetime feature \"std\"",
+    "\u2502               \u2502       \u251c\u2500\u2500 toml_datetime v1.1.3+spec-1.1.0",
+    "\u2502               \u2502       \u2514\u2500\u2500 toml_datetime feature \"alloc\"",
+    "\u2502               \u2502           \u2514\u2500\u2500 toml_datetime v1.1.3+spec-1.1.0",
+    "\u2502               \u251c\u2500\u2500 toml_parser feature \"default\"",
+    "\u2502               \u2502   \u251c\u2500\u2500 toml_parser v1.1.7+spec-1.1.0",
+    "\u2502               \u2502   \u2502   \u2514\u2500\u2500 winnow v1.0.5",
+    "\u2502               \u2502   \u2514\u2500\u2500 toml_parser feature \"std\"",
+    "\u2502               \u2502       \u251c\u2500\u2500 toml_parser v1.1.7+spec-1.1.0 (*)",
+    "\u2502               \u2502       \u2514\u2500\u2500 toml_parser feature \"alloc\"",
+    "\u2502               \u2502           \u2514\u2500\u2500 toml_parser v1.1.7+spec-1.1.0 (*)",
+    "\u2502               \u2514\u2500\u2500 winnow feature \"default\"",
+    "\u2502                   \u251c\u2500\u2500 winnow v1.0.5",
+    "\u2502                   \u251c\u2500\u2500 winnow feature \"ascii\"",
+    "\u2502                   \u2502   \u251c\u2500\u2500 winnow v1.0.5",
+    "\u2502                   \u2502   \u2514\u2500\u2500 winnow feature \"parser\"",
+    "\u2502                   \u2502       \u2514\u2500\u2500 winnow v1.0.5",
+    "\u2502                   \u251c\u2500\u2500 winnow feature \"binary\"",
+    "\u2502                   \u2502   \u251c\u2500\u2500 winnow v1.0.5",
+    "\u2502                   \u2502   \u2514\u2500\u2500 winnow feature \"parser\" (*)",
+    "\u2502                   \u2514\u2500\u2500 winnow feature \"std\"",
+    "\u2502                       \u251c\u2500\u2500 winnow v1.0.5",
+    "\u2502                       \u2514\u2500\u2500 winnow feature \"alloc\"",
+    "\u2502                           \u2514\u2500\u2500 winnow v1.0.5",
+    "\u251c\u2500\u2500 proc-macro2 feature \"default\"",
+    "\u2502   \u251c\u2500\u2500 proc-macro2 v1.0.107",
+    "\u2502   \u2502   \u2514\u2500\u2500 unicode-ident feature \"default\"",
+    "\u2502   \u2502       \u2514\u2500\u2500 unicode-ident v1.0.27",
+    "\u2502   \u2514\u2500\u2500 proc-macro2 feature \"proc-macro\"",
+    "\u2502       \u2514\u2500\u2500 proc-macro2 v1.0.107 (*)",
+    "\u251c\u2500\u2500 quote feature \"default\"",
+    "\u2502   \u251c\u2500\u2500 quote v1.0.47",
+    "\u2502   \u2502   \u2514\u2500\u2500 proc-macro2 v1.0.107 (*)",
+    "\u2502   \u2514\u2500\u2500 quote feature \"proc-macro\"",
+    "\u2502       \u251c\u2500\u2500 quote v1.0.47 (*)",
+    "\u2502       \u2514\u2500\u2500 proc-macro2 feature \"proc-macro\" (*)",
+    "\u251c\u2500\u2500 syn feature \"default\"",
+    "\u2502   \u251c\u2500\u2500 syn v2.0.119",
+    "\u2502   \u2502   \u251c\u2500\u2500 proc-macro2 v1.0.107 (*)",
+    "\u2502   \u2502   \u251c\u2500\u2500 quote v1.0.47 (*)",
+    "\u2502   \u2502   \u2514\u2500\u2500 unicode-ident feature \"default\" (*)",
+    "\u2502   \u251c\u2500\u2500 syn feature \"clone-impls\"",
+    "\u2502   \u2502   \u2514\u2500\u2500 syn v2.0.119 (*)",
+    "\u2502   \u251c\u2500\u2500 syn feature \"derive\"",
+    "\u2502   \u2502   \u2514\u2500\u2500 syn v2.0.119 (*)",
+    "\u2502   \u251c\u2500\u2500 syn feature \"parsing\"",
+    "\u2502   \u2502   \u2514\u2500\u2500 syn v2.0.119 (*)",
+    "\u2502   \u251c\u2500\u2500 syn feature \"printing\"",
+    "\u2502   \u2502   \u2514\u2500\u2500 syn v2.0.119 (*)",
+    "\u2502   \u2514\u2500\u2500 syn feature \"proc-macro\"",
+    "\u2502       \u251c\u2500\u2500 syn v2.0.119 (*)",
+    "\u2502       \u251c\u2500\u2500 proc-macro2 feature \"proc-macro\" (*)",
+    "\u2502       \u2514\u2500\u2500 quote feature \"proc-macro\" (*)",
+    "\u2514\u2500\u2500 syn feature \"full\"",
+    "    \u2514\u2500\u2500 syn v2.0.119 (*)"
+  ],
+  "host_clean_ms": [
+    5086.093128999892,
+    4755.01715099972,
+    4026.6879690002497
+  ],
+  "candidate_host_clean_ms": [
+    5266.129759999785,
+    4806.437032999838,
+    4388.954483999896
+  ],
+  "samples": [
+    {
+      "sample": 1,
+      "commands": 1,
+      "mode": "manual",
+      "clean_ms": 5711.878865000017,
+      "warm_body_ms": 123.75673000042298,
+      "warm_metadata_ms": 147.75344600002427,
+      "stripped_bytes": 873968,
+      "runtime_ms": [
+        1.0312819999853673,
+        0.9162520000245422,
+        1.0332760002711439,
+        1.2859890002800967,
+        0.8785570003055909,
+        1.2383579996821936,
+        1.0292490001120314
+      ]
+    },
+    {
+      "sample": 1,
+      "commands": 1,
+      "mode": "attribute",
+      "clean_ms": 5247.59643499965,
+      "warm_body_ms": 124.41019600009895,
+      "warm_metadata_ms": 126.17369899999176,
+      "stripped_bytes": 874152,
+      "runtime_ms": [
+        1.4135970000097586,
+        1.713119999749324,
+        1.1455510002633673,
+        1.0342770001443569,
+        1.238389000263851,
+        0.9767520000423247,
+        0.9329680001428642
+      ]
+    },
+    {
+      "sample": 1,
+      "commands": 100,
+      "mode": "manual",
+      "clean_ms": 6259.036767999987,
+      "warm_body_ms": 217.965151000044,
+      "warm_metadata_ms": 207.93470900025568,
+      "stripped_bytes": 972960,
+      "runtime_ms": [
+        1.701061999938247,
+        1.6679529999237275,
+        1.7171760000564973,
+        1.8249949998789816,
+        2.712806000090495,
+        1.2727199996334093,
+        1.7632439999033522
+      ]
+    },
+    {
+      "sample": 1,
+      "commands": 100,
+      "mode": "attribute",
+      "clean_ms": 6312.734405000356,
+      "warm_body_ms": 429.2775200001415,
+      "warm_metadata_ms": 369.66454699995666,
+      "stripped_bytes": 996272,
+      "runtime_ms": [
+        1.430262999747356,
+        1.4211190000423812,
+        1.8688799996198213,
+        1.480016000186879,
+        1.8824899998435285,
+        1.7311269998572243,
+        1.6277039999295084
+      ]
+    },
+    {
+      "sample": 1,
+      "commands": 500,
+      "mode": "manual",
+      "clean_ms": 8295.979543000158,
+      "warm_body_ms": 643.811598999946,
+      "warm_metadata_ms": 457.5209250001535,
+      "stripped_bytes": 1354192,
+      "runtime_ms": [
+        14.69939400021758,
+        3.9666379998379853,
+        5.098770000131481,
+        5.9885440000471135,
+        6.048698000086006,
+        3.7208849998933147,
+        6.85373200030881
+      ]
+    },
+    {
+      "sample": 1,
+      "commands": 500,
+      "mode": "attribute",
+      "clean_ms": 10202.52490699977,
+      "warm_body_ms": 1432.1444980000706,
+      "warm_metadata_ms": 1610.749726999984,
+      "stripped_bytes": 1476784,
+      "runtime_ms": [
+        4.327370999817504,
+        3.3881539998219523,
+        3.7146149998079636,
+        4.38716899998326,
+        3.9847350003583415,
+        4.102098000203114,
+        3.615330000229733
+      ]
+    },
+    {
+      "sample": 1,
+      "commands": 500,
+      "mode": "candidate",
+      "clean_ms": 10139.11779099999,
+      "warm_body_ms": 1499.6082490001754,
+      "warm_metadata_ms": 1701.2766889997692,
+      "stripped_bytes": 1476800,
+      "runtime_ms": [
+        4.099233000033564,
+        3.715957000167691,
+        5.177474999982223,
+        5.509875999905489,
+        3.228887999739527,
+        3.5473379998620658,
+        3.033618999779719
+      ]
+    },
+    {
+      "sample": 2,
+      "commands": 1,
+      "mode": "attribute",
+      "clean_ms": 5012.115218999952,
+      "warm_body_ms": 134.45464400001583,
+      "warm_metadata_ms": 118.01859700017303,
+      "stripped_bytes": 874152,
+      "runtime_ms": [
+        1.048968999839417,
+        1.2318389999563806,
+        1.3745700002800731,
+        0.9801180003705667,
+        1.1277759999757109,
+        0.9568129999024677,
+        1.213151000229118
+      ]
+    },
+    {
+      "sample": 2,
+      "commands": 1,
+      "mode": "manual",
+      "clean_ms": 4997.426837000148,
+      "warm_body_ms": 119.73861899969052,
+      "warm_metadata_ms": 111.85987399994701,
+      "stripped_bytes": 873968,
+      "runtime_ms": [
+        1.1676439999064314,
+        0.9390959999109327,
+        1.096579000204656,
+        0.8856670001478051,
+        0.9841729997788207,
+        0.9666270002526289,
+        0.903538999864395
+      ]
+    },
+    {
+      "sample": 2,
+      "commands": 100,
+      "mode": "attribute",
+      "clean_ms": 5946.232239999972,
+      "warm_body_ms": 374.763755999993,
+      "warm_metadata_ms": 387.42240300007325,
+      "stripped_bytes": 996272,
+      "runtime_ms": [
+        1.7590560000826372,
+        1.9749640000554791,
+        2.2483970001303533,
+        1.7470080001658062,
+        1.5806719998181507,
+        1.2236759998813795,
+        1.286258000163798
+      ]
+    },
+    {
+      "sample": 2,
+      "commands": 100,
+      "mode": "manual",
+      "clean_ms": 5275.575938000202,
+      "warm_body_ms": 221.6609030001564,
+      "warm_metadata_ms": 197.67138599991085,
+      "stripped_bytes": 972960,
+      "runtime_ms": [
+        1.5537240001322061,
+        2.1116719999554334,
+        1.5502430001106404,
+        1.48010000020804,
+        1.8456840002727404,
+        1.609730999916792,
+        1.3480749998961983
+      ]
+    },
+    {
+      "sample": 2,
+      "commands": 500,
+      "mode": "candidate",
+      "clean_ms": 10020.634286000131,
+      "warm_body_ms": 1785.4304880002019,
+      "warm_metadata_ms": 1685.05941300009,
+      "stripped_bytes": 1476800,
+      "runtime_ms": [
+        4.047915999763063,
+        3.5368960002415406,
+        3.8308889998006634,
+        3.926061000129266,
+        3.596555000058288,
+        4.119321999951353,
+        3.4248950000801415
+      ]
+    },
+    {
+      "sample": 2,
+      "commands": 500,
+      "mode": "attribute",
+      "clean_ms": 10666.220822000014,
+      "warm_body_ms": 1911.4305709999826,
+      "warm_metadata_ms": 1725.9134579999227,
+      "stripped_bytes": 1476784,
+      "runtime_ms": [
+        4.683534999912808,
+        3.2022870000218973,
+        3.401091000341694,
+        4.64640900008817,
+        3.4977239997715515,
+        3.349143999912485,
+        3.1678459999966435
+      ]
+    },
+    {
+      "sample": 2,
+      "commands": 500,
+      "mode": "manual",
+      "clean_ms": 8188.459641000009,
+      "warm_body_ms": 420.3112840000358,
+      "warm_metadata_ms": 451.33302400017783,
+      "stripped_bytes": 1354192,
+      "runtime_ms": [
+        3.6671709999609448,
+        3.638815000158502,
+        3.6286550002841977,
+        3.4751830003187933,
+        3.565696999885404,
+        3.7692459995923855,
+        3.4071630002472375
+      ]
+    },
+    {
+      "sample": 3,
+      "commands": 1,
+      "mode": "manual",
+      "clean_ms": 4708.0822419998185,
+      "warm_body_ms": 115.70325100001355,
+      "warm_metadata_ms": 113.95309599993197,
+      "stripped_bytes": 873968,
+      "runtime_ms": [
+        1.1424559997976758,
+        0.9141499999714142,
+        1.4332260002447583,
+        1.347789999726956,
+        0.9156420001090737,
+        0.9513949999018223,
+        0.971784999819647
+      ]
+    },
+    {
+      "sample": 3,
+      "commands": 1,
+      "mode": "attribute",
+      "clean_ms": 4862.833776999651,
+      "warm_body_ms": 143.89684300022054,
+      "warm_metadata_ms": 145.49465900017822,
+      "stripped_bytes": 874152,
+      "runtime_ms": [
+        1.0433520001242869,
+        1.2548349995995522,
+        1.0311639998690225,
+        0.9450759998799185,
+        1.0743570001068292,
+        2.6686840001275414,
+        6.717295999806083
+      ]
+    },
+    {
+      "sample": 3,
+      "commands": 100,
+      "mode": "manual",
+      "clean_ms": 5529.508747999898,
+      "warm_body_ms": 198.0353260000811,
+      "warm_metadata_ms": 189.33584299975337,
+      "stripped_bytes": 972960,
+      "runtime_ms": [
+        1.3867580000805901,
+        1.573226999880717,
+        1.3615650000247115,
+        1.3785450000796118,
+        1.4526999998452084,
+        1.6412540003329923,
+        1.31164100002934
+      ]
+    },
+    {
+      "sample": 3,
+      "commands": 100,
+      "mode": "attribute",
+      "clean_ms": 5954.457758999979,
+      "warm_body_ms": 630.7929580002565,
+      "warm_metadata_ms": 422.3175679999258,
+      "stripped_bytes": 996272,
+      "runtime_ms": [
+        2.444810000270081,
+        1.458954999634443,
+        1.7408999997314822,
+        1.33085499965091,
+        1.3701329999094014,
+        1.427837999926851,
+        1.5619760001754912
+      ]
+    },
+    {
+      "sample": 3,
+      "commands": 500,
+      "mode": "manual",
+      "clean_ms": 7863.815310000064,
+      "warm_body_ms": 485.52063200031625,
+      "warm_metadata_ms": 604.8975730000166,
+      "stripped_bytes": 1354192,
+      "runtime_ms": [
+        4.055058000176359,
+        3.8177670003278763,
+        3.0313859997477266,
+        3.373780999936571,
+        4.953635000219947,
+        6.667814999673283,
+        4.259379000359331
+      ]
+    },
+    {
+      "sample": 3,
+      "commands": 500,
+      "mode": "attribute",
+      "clean_ms": 10595.623513999726,
+      "warm_body_ms": 1782.3348189999706,
+      "warm_metadata_ms": 1478.2791909997286,
+      "stripped_bytes": 1476784,
+      "runtime_ms": [
+        3.776826999910554,
+        3.1118239999159414,
+        6.35254899998472,
+        3.2827969998834305,
+        3.246784000111802,
+        4.066053000315151,
+        3.546175999872503
+      ]
+    },
+    {
+      "sample": 3,
+      "commands": 500,
+      "mode": "candidate",
+      "clean_ms": 9644.743111000025,
+      "warm_body_ms": 1312.495774999661,
+      "warm_metadata_ms": 1584.9518509999143,
+      "stripped_bytes": 1476800,
+      "runtime_ms": [
+        3.7160569995648984,
+        4.990328000076261,
+        3.6686059997919074,
+        3.5397060000832425,
+        3.7199130001681624,
+        3.540376999808359,
+        4.388129000290064
+      ]
+    }
+  ],
+  "candidate_revision": "f70c79ee6a694fbc7bc1112a30be8fc5b2788592223f8497b357f3939989b9b4",
+  "candidate_dirty": true,
+  "host_summary": {
+    "median": 4755.017,
+    "min": 4026.688,
+    "max": 5086.093
+  },
+  "candidate_host_summary": {
+    "median": 4806.437,
+    "min": 4388.954,
+    "max": 5266.13
+  },
+  "summary": [
+    {
+      "commands": 1,
+      "mode": "manual",
+      "clean_ms": {
+        "median": 4997.427,
+        "min": 4708.082,
+        "max": 5711.879
+      },
+      "warm_body_ms": {
+        "median": 119.739,
+        "min": 115.703,
+        "max": 123.757
+      },
+      "warm_metadata_ms": {
+        "median": 113.953,
+        "min": 111.86,
+        "max": 147.753
+      },
+      "stripped_bytes": {
+        "median": 873968,
+        "min": 873968,
+        "max": 873968
+      },
+      "runtime_ms": {
+        "median": 0.984,
+        "min": 0.879,
+        "max": 1.433
+      }
+    },
+    {
+      "commands": 1,
+      "mode": "attribute",
+      "clean_ms": {
+        "median": 5012.115,
+        "min": 4862.834,
+        "max": 5247.596
+      },
+      "warm_body_ms": {
+        "median": 134.455,
+        "min": 124.41,
+        "max": 143.897
+      },
+      "warm_metadata_ms": {
+        "median": 126.174,
+        "min": 118.019,
+        "max": 145.495
+      },
+      "stripped_bytes": {
+        "median": 874152,
+        "min": 874152,
+        "max": 874152
+      },
+      "runtime_ms": {
+        "median": 1.128,
+        "min": 0.933,
+        "max": 6.717
+      }
+    },
+    {
+      "commands": 100,
+      "mode": "manual",
+      "clean_ms": {
+        "median": 5529.509,
+        "min": 5275.576,
+        "max": 6259.037
+      },
+      "warm_body_ms": {
+        "median": 217.965,
+        "min": 198.035,
+        "max": 221.661
+      },
+      "warm_metadata_ms": {
+        "median": 197.671,
+        "min": 189.336,
+        "max": 207.935
+      },
+      "stripped_bytes": {
+        "median": 972960,
+        "min": 972960,
+        "max": 972960
+      },
+      "runtime_ms": {
+        "median": 1.573,
+        "min": 1.273,
+        "max": 2.713
+      }
+    },
+    {
+      "commands": 100,
+      "mode": "attribute",
+      "clean_ms": {
+        "median": 5954.458,
+        "min": 5946.232,
+        "max": 6312.734
+      },
+      "warm_body_ms": {
+        "median": 429.278,
+        "min": 374.764,
+        "max": 630.793
+      },
+      "warm_metadata_ms": {
+        "median": 387.422,
+        "min": 369.665,
+        "max": 422.318
+      },
+      "stripped_bytes": {
+        "median": 996272,
+        "min": 996272,
+        "max": 996272
+      },
+      "runtime_ms": {
+        "median": 1.581,
+        "min": 1.224,
+        "max": 2.445
+      }
+    },
+    {
+      "commands": 500,
+      "mode": "manual",
+      "clean_ms": {
+        "median": 8188.46,
+        "min": 7863.815,
+        "max": 8295.98
+      },
+      "warm_body_ms": {
+        "median": 485.521,
+        "min": 420.311,
+        "max": 643.812
+      },
+      "warm_metadata_ms": {
+        "median": 457.521,
+        "min": 451.333,
+        "max": 604.898
+      },
+      "stripped_bytes": {
+        "median": 1354192,
+        "min": 1354192,
+        "max": 1354192
+      },
+      "runtime_ms": {
+        "median": 3.818,
+        "min": 3.031,
+        "max": 14.699
+      }
+    },
+    {
+      "commands": 500,
+      "mode": "attribute",
+      "clean_ms": {
+        "median": 10595.624,
+        "min": 10202.525,
+        "max": 10666.221
+      },
+      "warm_body_ms": {
+        "median": 1782.335,
+        "min": 1432.144,
+        "max": 1911.431
+      },
+      "warm_metadata_ms": {
+        "median": 1610.75,
+        "min": 1478.279,
+        "max": 1725.913
+      },
+      "stripped_bytes": {
+        "median": 1476784,
+        "min": 1476784,
+        "max": 1476784
+      },
+      "runtime_ms": {
+        "median": 3.615,
+        "min": 3.112,
+        "max": 6.353
+      }
+    },
+    {
+      "commands": 500,
+      "mode": "candidate",
+      "clean_ms": {
+        "median": 10020.634,
+        "min": 9644.743,
+        "max": 10139.118
+      },
+      "warm_body_ms": {
+        "median": 1499.608,
+        "min": 1312.496,
+        "max": 1785.43
+      },
+      "warm_metadata_ms": {
+        "median": 1685.059,
+        "min": 1584.952,
+        "max": 1701.277
+      },
+      "stripped_bytes": {
+        "median": 1476800,
+        "min": 1476800,
+        "max": 1476800
+      },
+      "runtime_ms": {
+        "median": 3.716,
+        "min": 3.034,
+        "max": 5.51
+      }
+    }
+  ]
+}
