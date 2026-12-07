@@ -100,6 +100,23 @@ def main():
         )
         run_case(work / "command", work / "target", "renamed_facade", "command.rs")
         run_case(work / "service", work / "target", "renamed_facade", "service.rs")
+        run_case(work / "singleton", work / "target", "renamed_facade", "singleton.rs")
+        run_case(
+            work / "invalid-singleton", work / "target", "renamed_facade",
+            "invalid-singleton.rs",
+            errors={
+                ("service constructors cannot declare generic parameters", 6, b"<T>"),
+                ("borrowed service dependencies are unsupported; use an owned dependency type", 10, b"&Dep"),
+                ("use a named service dependency without destructuring", 15, b"(a, b)"),
+                ("service constructors do not accept command input markers; declare only service dependencies", 19, b"#[arg]"),
+                ("service constructors cannot be unsafe", 23, b"unsafe"),
+                ("service constructors need an explicit type; opaque, inferred and macro types are unsupported", 27, b"impl Sized"),
+                ("#[singleton] does not accept options", 31, b"options"),
+                ("#[singleton] requires a constructor function", 35, b"struct NotAFunction;"),
+                ("service constructors may have only one #[service] or #[singleton] activation", 39, b"#[service]"),
+                ("service constructors may have only one #[service] or #[singleton] activation", 44, b"#[singleton]"),
+            },
+        )
         run_case(work / "service-visibility", work / "target", "renamed_facade", "service-visibility.rs")
         run_case(work / "service-names", work / "target", "renamed_facade", "service-names.rs")
         run_case(

@@ -1,6 +1,6 @@
 //! Public declarative facade for Coconsole.
 
-pub use coconsole_macros::{Args, command, service};
+pub use coconsole_macros::{Args, command, service, singleton};
 pub use commands::{CommandSet, Commands, RegistrationError};
 
 pub use application::{Application, CommandApplication, RootApplication};

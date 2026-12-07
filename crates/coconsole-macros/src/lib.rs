@@ -1,6 +1,7 @@
 //! Procedural macros used by the Coconsole declarative facade.
 
 use proc_macro::TokenStream;
+use quote::quote;
 use syn::{Item, parse_macro_input};
 
 mod command;
@@ -53,10 +54,28 @@ pub fn console(args: TokenStream, item: TokenStream) -> TokenStream {
 pub fn service(args: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as Item);
     let expanded = match item {
-        Item::Fn(function) => service::expand(args.into(), function),
+        Item::Fn(function) => service::expand(args.into(), function, quote!(Transient), "service"),
         other => Err(support::unsupported(
             &other,
             "#[service] requires a constructor function",
+        )),
+    };
+    expanded
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
+/// Declare a singleton service constructor and its generated descriptor.
+#[proc_macro_attribute]
+pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as Item);
+    let expanded = match item {
+        Item::Fn(function) => {
+            service::expand(args.into(), function, quote!(Singleton), "singleton")
+        }
+        other => Err(support::unsupported(
+            &other,
+            "#[singleton] requires a constructor function",
         )),
     };
     expanded

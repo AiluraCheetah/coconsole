@@ -6,11 +6,28 @@ use syn::{FnArg, ItemFn, Pat, Result, ReturnType, Type};
 
 use crate::support;
 
-pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStream> {
+pub(crate) fn expand(
+    args: TokenStream,
+    mut function: ItemFn,
+    lifetime: TokenStream,
+    attribute: &str,
+) -> Result<TokenStream> {
     if !args.is_empty() {
         return Err(support::unsupported(
             &function.sig.ident,
-            "#[service] does not accept options",
+            &format!("#[{attribute}] does not accept options"),
+        ));
+    }
+
+    if let Some(activation) = function.attrs.iter().find(|attr| {
+        attr.path()
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "service" || segment.ident == "singleton")
+    }) {
+        return Err(support::unsupported(
+            activation,
+            "service constructors may have only one #[service] or #[singleton] activation",
         ));
     }
 
@@ -180,7 +197,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let descriptor = quote! {
         #facade::__internal::ServiceDescriptor::<#output, #invocation_ty>::new(
             #facade::__internal::ServiceIdentity::<#output>::new(#service_name),
-            #facade::__internal::ServiceLifetime::Transient,
+            #facade::__internal::ServiceLifetime::#lifetime,
             #mode,
             &[#(#dep_entries),*],
             #invocation_value,
