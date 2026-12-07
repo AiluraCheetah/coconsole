@@ -98,3 +98,209 @@ impl FrozenServices {
         DependencyGraph { nodes }
     }
 }
+
+/// Error returned when a declared dependency graph is invalid.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DependencyGraphError {
+    /// A required dependency target is not registered.
+    MissingRequired {
+        /// Service declaring the dependency.
+        service: &'static str,
+        /// Missing dependency identity.
+        dependency: &'static str,
+    },
+    /// A registered dependency target has an incompatible type identity.
+    TypeMismatch {
+        /// Service declaring the dependency.
+        service: &'static str,
+        /// Dependency identity.
+        dependency: &'static str,
+        /// Type identity expected by the request.
+        expected: TypeId,
+        /// Type identity provided by the registered target.
+        found: TypeId,
+    },
+    /// A registered dependency target has an incompatible ownership/lifetime.
+    OwnershipMismatch {
+        /// Service declaring the dependency.
+        service: &'static str,
+        /// Dependency identity.
+        dependency: &'static str,
+        /// Ownership requested by the dependency.
+        requested: crate::DependencyOwnership,
+        /// Lifetime of the registered target.
+        found: crate::ServiceLifetime,
+    },
+    /// A synchronous service transitively depends on an asynchronous service.
+    SyncAsyncIncompatibility {
+        /// Deterministic path from the synchronous root to the async target.
+        path: Vec<&'static str>,
+    },
+}
+
+impl core::fmt::Display for DependencyGraphError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::MissingRequired {
+                service,
+                dependency,
+            } => {
+                write!(
+                    formatter,
+                    "service '{service}' requires missing dependency '{dependency}'"
+                )
+            }
+            Self::TypeMismatch {
+                service,
+                dependency,
+                expected,
+                found,
+            } => write!(
+                formatter,
+                "service '{service}' dependency '{dependency}' type mismatch: expected {expected:?}, found {found:?}"
+            ),
+            Self::OwnershipMismatch {
+                service,
+                dependency,
+                requested,
+                found,
+            } => write!(
+                formatter,
+                "service '{service}' dependency '{dependency}' ownership mismatch: requested {requested:?}, target lifetime {found:?}"
+            ),
+            Self::SyncAsyncIncompatibility { path } => {
+                write!(
+                    formatter,
+                    "synchronous dependency chain is incompatible with async: {}",
+                    path.join(" -> ")
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for DependencyGraphError {}
+
+impl DependencyGraph {
+    /// Validate the declared graph without constructing services.
+    pub fn validate(&self) -> Result<(), DependencyGraphError> {
+        // Map name -> node.
+        use std::collections::BTreeMap;
+        let mut nodes: BTreeMap<&'static str, &DependencyNode> = BTreeMap::new();
+        for node in &self.nodes {
+            nodes.insert(node.name, node);
+        }
+
+        // Required targets, type and ownership compatibility.
+        for node in &self.nodes {
+            for dep in node.dependencies {
+                let target_name = dep.identity().name();
+                let Some(target) = nodes.get(target_name).copied() else {
+                    if dep.kind() == crate::DependencyKind::Required {
+                        return Err(DependencyGraphError::MissingRequired {
+                            service: node.name,
+                            dependency: target_name,
+                        });
+                    }
+                    continue;
+                };
+
+                let legacy_unknown = dep.ownership() == crate::DependencyOwnership::Unknown
+                    && dep.type_id() == TypeId::of::<crate::UnknownDependency>();
+                if !legacy_unknown && dep.type_id() != target.type_id {
+                    return Err(DependencyGraphError::TypeMismatch {
+                        service: node.name,
+                        dependency: target_name,
+                        expected: dep.type_id(),
+                        found: target.type_id,
+                    });
+                }
+
+                match dep.ownership() {
+                    crate::DependencyOwnership::Shared => {
+                        if target.lifetime != crate::ServiceLifetime::Singleton {
+                            return Err(DependencyGraphError::OwnershipMismatch {
+                                service: node.name,
+                                dependency: target_name,
+                                requested: dep.ownership(),
+                                found: target.lifetime,
+                            });
+                        }
+                    }
+                    crate::DependencyOwnership::Owned => {
+                        if target.lifetime != crate::ServiceLifetime::Transient {
+                            return Err(DependencyGraphError::OwnershipMismatch {
+                                service: node.name,
+                                dependency: target_name,
+                                requested: dep.ownership(),
+                                found: target.lifetime,
+                            });
+                        }
+                    }
+                    crate::DependencyOwnership::Unknown => {}
+                }
+            }
+        }
+
+        // Transitive sync-to-async incompatibility.
+        for root in &self.nodes {
+            if root.constructor_mode != crate::ConstructorMode::Sync {
+                continue;
+            }
+            if let Some(path) = sync_async_path(root, &nodes) {
+                return Err(DependencyGraphError::SyncAsyncIncompatibility { path });
+            }
+        }
+
+        Ok(())
+    }
+}
+
+fn sync_async_path(
+    root: &DependencyNode,
+    nodes: &std::collections::BTreeMap<&'static str, &DependencyNode>,
+) -> Option<Vec<&'static str>> {
+    use std::collections::BTreeSet;
+    fn dfs(
+        current: &DependencyNode,
+        nodes: &std::collections::BTreeMap<&'static str, &DependencyNode>,
+        visited: &mut BTreeSet<&'static str>,
+        path: &mut Vec<&'static str>,
+    ) -> bool {
+        if !visited.insert(current.name) {
+            return false;
+        }
+        for dep in current.dependencies {
+            let Some(target) = nodes.get(dep.identity().name()).copied() else {
+                continue;
+            };
+            if target.constructor_mode == crate::ConstructorMode::Async {
+                path.push(target.name);
+                return true;
+            }
+            if target.constructor_mode == crate::ConstructorMode::Sync {
+                path.push(target.name);
+                if dfs(target, nodes, visited, path) {
+                    return true;
+                }
+                path.pop();
+            }
+        }
+        false
+    }
+
+    let mut visited = BTreeSet::new();
+    let mut path = vec![root.name];
+    if dfs(root, nodes, &mut visited, &mut path) {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+impl crate::FrozenServices {
+    /// Validate the declared dependency graph without constructing services.
+    pub fn validate(&self) -> Result<(), DependencyGraphError> {
+        self.dependency_graph().validate()
+    }
+}

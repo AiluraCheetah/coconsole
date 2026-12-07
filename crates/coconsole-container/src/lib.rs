@@ -13,7 +13,7 @@ use std::any::TypeId;
 pub use binding::{ConstructorFailure, TraitResolveError};
 #[doc(hidden)]
 pub use binding::{GeneratedBinding, erase_binding, generated_binding, resolve_binding_target};
-pub use graph::{DependencyGraph, DependencyNode};
+pub use graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 
 /// Lifetime of a declared service.
 ///
@@ -618,6 +618,8 @@ pub enum ResolveError<E> {
         name: &'static str,
         found: ConstructorMode,
     },
+    /// The declared dependency graph is invalid.
+    Graph { error: graph::DependencyGraphError },
     /// The constructor ran and returned an error; no fallback instance exists.
     Constructor(E),
 }
@@ -631,6 +633,7 @@ impl<E> ResolveError<E> {
                 ResolveError::LifetimeMismatch { name, found }
             }
             Self::ModeMismatch { name, found } => ResolveError::ModeMismatch { name, found },
+            Self::Graph { error } => ResolveError::Graph { error },
             Self::Constructor(error) => ResolveError::Constructor(map(error)),
         }
     }
@@ -654,6 +657,9 @@ impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
                 formatter,
                 "service '{name}' has constructor mode {found:?}, not sync"
             ),
+            Self::Graph { error } => {
+                write!(formatter, "invalid declared dependency graph: {error}")
+            }
             Self::Constructor(error) => write!(formatter, "service constructor failed: {error}"),
         }
     }
@@ -824,6 +830,8 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<I::Error>> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, _) = self.checked_sync::<T, I>(identity, ServiceLifetime::Transient)?;
         descriptor
             .invocation()
@@ -850,6 +858,8 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, cache) =
             self.checked_sync::<T, I>(identity, ServiceLifetime::Singleton)?;
         let mut guard = cache.lock().unwrap_or_else(|poison| poison.into_inner());

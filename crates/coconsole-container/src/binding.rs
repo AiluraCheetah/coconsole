@@ -137,6 +137,8 @@ impl FrozenServices {
         &self,
         name: &'static str,
     ) -> Result<Arc<T>, TraitResolveError> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })?;
         let EntryPayload::Binding { resolve, .. } = self.lookup(name)? else {
             return Err(ResolveError::TypeMismatch { name });
         };
