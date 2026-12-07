@@ -89,14 +89,18 @@ mod tests {
         const INPUT: PublicInput<'static> =
             PublicInput::new(NAME, InputKind::Positional, Validation::None);
         const INPUTS: &[PublicInput<'static>] = &[INPUT, INPUT];
-        let descriptor = generated_command((), |_| {
-            let name = CommandName::new("calculate");
-            CommandMetadata::new(
-                CommandIdentity::new(name, name, &[]),
-                SchemaVersion::new(1),
-                INPUTS,
-            )
-        });
+        let descriptor = generated_command(
+            (),
+            |_| {
+                let name = CommandName::new("calculate");
+                CommandMetadata::new(
+                    CommandIdentity::new(name, name, &[]),
+                    SchemaVersion::new(1),
+                    INPUTS,
+                )
+            },
+            None,
+        );
         assert!(matches!(
             Application::new("sum").root(descriptor),
             Err(RegistrationError::DuplicateInput {

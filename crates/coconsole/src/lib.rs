@@ -7,6 +7,7 @@ pub use application::{Application, RootApplication};
 
 mod application;
 mod commands;
+mod execution;
 mod flag_rules;
 mod parser;
 
@@ -23,6 +24,7 @@ pub mod __internal {
     pub use crate::commands::{
         CommandDescriptor, ProjectedOptions, generated_command, project_global_options,
     };
+    pub use crate::execution::{SyncAdapter, SyncOutcome, execute_nested, execute_root};
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };

@@ -168,14 +168,18 @@ fn inherited_alias_checks_include_grouped_local_options() {
         Validation::None,
     );
     let commands = Commands::compose(|commands| {
-        commands.register(generated_command((), |_| {
-            let name = CommandName::new("inspect");
-            CommandMetadata::new(
-                CommandIdentity::new(name, name, &[]),
-                SchemaVersion::new(1),
-                &[GROUP],
-            )
-        }));
+        commands.register(generated_command(
+            (),
+            |_| {
+                let name = CommandName::new("inspect");
+                CommandMetadata::new(
+                    CommandIdentity::new(name, name, &[]),
+                    SchemaVersion::new(1),
+                    &[GROUP],
+                )
+            },
+            None,
+        ));
     })
     .unwrap();
     assert!(matches!(

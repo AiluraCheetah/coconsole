@@ -2,6 +2,8 @@
 
 use core::fmt;
 
+use crate::execution::SyncAdapter;
+
 use coconsole_core::metadata::{
     CommandIdentity, CommandMetadata, CommandName, InputKind, PublicInput,
     first_inherited_input_collision, first_input_collision, validate_command_identities,
@@ -15,15 +17,20 @@ use coconsole_core::metadata::{
 /// use coconsole::__internal::{CommandDescriptor, CommandMetadata};
 ///
 /// fn read(_: &()) -> CommandMetadata<'static> { unreachable!() }
-/// let _ = CommandDescriptor { declaration: (), read_metadata: read };
+/// let _ = CommandDescriptor { declaration: (), read_metadata: read, adapter: None };
 /// ```
 #[doc(hidden)]
 pub struct CommandDescriptor<D> {
     declaration: D,
     read_metadata: fn(&D) -> CommandMetadata<'static>,
+    adapter: Option<SyncAdapter>,
 }
 
 impl<D> CommandDescriptor<D> {
+    pub(crate) fn sync_adapter(&self) -> Option<SyncAdapter> {
+        self.adapter
+    }
+
     pub(crate) fn metadata(&self) -> CommandMetadata<'static> {
         (self.read_metadata)(&self.declaration)
     }
@@ -54,10 +61,12 @@ impl<D> core::ops::Deref for CommandDescriptor<D> {
 pub const fn generated_command<D>(
     declaration: D,
     read_metadata: fn(&D) -> CommandMetadata<'static>,
+    adapter: Option<SyncAdapter>,
 ) -> CommandDescriptor<D> {
     CommandDescriptor {
         declaration,
         read_metadata,
+        adapter,
     }
 }
 
@@ -121,23 +130,32 @@ impl Commands {
     /// ```
     pub fn register<D>(&mut self, descriptor: CommandDescriptor<D>) {
         let metadata = descriptor.metadata();
-        self.scope.entries.push(Entry::Command(metadata));
+        self.scope.entries.push(Entry::Command(RegisteredCommand {
+            metadata,
+            adapter: descriptor.sync_adapter(),
+        }));
     }
 }
 
 #[derive(Debug)]
 pub(crate) enum Entry {
-    Command(CommandMetadata<'static>),
+    Command(RegisteredCommand),
     Group {
         identity: CommandIdentity<'static>,
         children: CommandSet,
     },
 }
 
+#[derive(Debug)]
+pub(crate) struct RegisteredCommand {
+    pub(crate) metadata: CommandMetadata<'static>,
+    pub(crate) adapter: Option<SyncAdapter>,
+}
+
 impl Entry {
     pub(crate) fn identity(&self) -> &CommandIdentity<'static> {
         match self {
-            Self::Command(metadata) => metadata.identity(),
+            Self::Command(command) => command.metadata.identity(),
             Self::Group { identity, .. } => identity,
         }
     }
@@ -179,25 +197,25 @@ impl CommandSet {
     pub fn resolve_path(&self, path: &[&str]) -> Option<Vec<&str>> {
         let mut canonical = Vec::with_capacity(path.len());
         let metadata = self.leaf(path, |group| canonical.push(group))?;
-        canonical.push(metadata.identity().effective_name().as_str());
+        canonical.push(metadata.metadata.identity().effective_name().as_str());
         Some(canonical)
     }
 
-    fn leaf(
+    pub(crate) fn leaf(
         &self,
-        path: &[&str],
+        path: &[impl AsRef<str>],
         mut group: impl FnMut(&'static str),
-    ) -> Option<&CommandMetadata<'static>> {
+    ) -> Option<&RegisteredCommand> {
         let (leaf, parents) = path.split_last()?;
         let mut scope = self;
         for parent in parents {
-            let Entry::Group { identity, children } = scope.find(parent)? else {
+            let Entry::Group { identity, children } = scope.find(parent.as_ref())? else {
                 return None;
             };
             group(identity.effective_name().as_str());
             scope = children;
         }
-        match scope.find(leaf)? {
+        match scope.find(leaf.as_ref())? {
             Entry::Command(metadata) => Some(metadata),
             Entry::Group { .. } => None,
         }
@@ -220,7 +238,7 @@ impl CommandSet {
         for entry in &self.entries {
             let name = entry.identity().effective_name().as_str();
             match entry {
-                Entry::Command(metadata) => validate_inputs(metadata)?,
+                Entry::Command(command) => validate_inputs(&command.metadata)?,
                 Entry::Group { children, .. } => {
                     if name.is_empty()
                         || name.starts_with('-')
@@ -243,7 +261,8 @@ impl CommandSet {
     fn validate_inherited(&self, globals: &[PublicInput<'_>]) -> Result<(), RegistrationError> {
         for entry in &self.entries {
             match entry {
-                Entry::Command(metadata) => {
+                Entry::Command(command) => {
+                    let metadata = &command.metadata;
                     if let Some(collision) =
                         first_inherited_input_collision(metadata.inputs(), globals)
                     {
@@ -280,7 +299,7 @@ impl<'a> ProjectedOptions<'a> {
 
     /// Effective leaf inputs: inherited options followed by local declarations.
     pub fn for_path(&self, path: &[&str]) -> Option<impl Iterator<Item = &'a PublicInput<'a>>> {
-        let local = self.commands.leaf(path, |_| {})?.inputs();
+        let local = self.commands.leaf(path, |_| {})?.metadata.inputs();
         Some(self.globals.iter().chain(local))
     }
 }
@@ -412,18 +431,22 @@ mod tests {
 
     fn register_aliased(commands: &mut Commands) {
         // Technical metadata fixture: public alias declaration syntax is separate.
-        commands.register(generated_command((), |_| {
-            const ALIASES: &[CommandName<'static>] = &[CommandName::new("b")];
-            CommandMetadata::new(
-                CommandIdentity::new(
-                    CommandName::new("build"),
-                    CommandName::new("build"),
-                    ALIASES,
-                ),
-                SchemaVersion::new(1),
-                &[],
-            )
-        }));
+        commands.register(generated_command(
+            (),
+            |_| {
+                const ALIASES: &[CommandName<'static>] = &[CommandName::new("b")];
+                CommandMetadata::new(
+                    CommandIdentity::new(
+                        CommandName::new("build"),
+                        CommandName::new("build"),
+                        ALIASES,
+                    ),
+                    SchemaVersion::new(1),
+                    &[],
+                )
+            },
+            None,
+        ));
     }
 
     #[test]
@@ -490,8 +513,16 @@ mod tests {
             SchemaVersion::new(1),
             INPUTS,
         );
-        let error = Commands::compose(|commands| commands.scope.entries.push(Entry::Command(BAD)))
-            .unwrap_err();
+        let error = Commands::compose(|commands| {
+            commands
+                .scope
+                .entries
+                .push(Entry::Command(RegisteredCommand {
+                    metadata: BAD,
+                    adapter: None,
+                }))
+        })
+        .unwrap_err();
         assert_eq!(
             error,
             RegistrationError::DuplicateInput {

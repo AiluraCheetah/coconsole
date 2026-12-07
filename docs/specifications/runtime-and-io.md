@@ -16,6 +16,15 @@ handler may use both sync and async dependencies. Integration with an already
 running runtime is deferred. Help, version and machine introspection MUST NOT
 initialize business services or start an unnecessary runtime.
 
+The minimal synchronous slice selects the generated adapter from a validated
+standalone descriptor or the explicitly registered command tree. Parsing and
+typed input validation run before the selected handler. A help or version
+request returns display text without selecting a handler. There is no adapter
+for async handlers or declarations with injected parameters in this slice.
+Native rendering, process status, and the executable facade are separate
+integration work. Verify with
+`cargo test -p coconsole --test sync_execution --locked`.
+
 ### SPEC-14
 
 **Cancellation and panics.** Cancellation is cooperative; it does not guarantee

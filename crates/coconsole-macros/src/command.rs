@@ -58,6 +58,12 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
     let metadata_inputs = inputs::metadata(&public_inputs, &facade);
     let checks = inputs::check_group_scope(&public_inputs, &facade);
+    let adapter = inputs::sync_adapter(&public_inputs, &analysis, &facade, name);
+    let install_adapter = if adapter.is_empty() {
+        quote!(::core::option::Option::None)
+    } else {
+        quote!(::core::option::Option::Some(Declaration::__invoke_sync))
+    };
     let binder = if inputs::has_group(&public_inputs) {
         inputs::group_binder(&public_inputs, &facade)
     } else {
@@ -106,6 +112,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
                 #facade::__internal::generated_command(
                     Declaration { _private: () },
                     |declaration| *declaration.__typed().declaration().meta(),
+                    #install_adapter,
                 );
 
             #[doc(hidden)]
@@ -119,6 +126,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             #[doc(hidden)]
             #typed
             #binder
+            #adapter
         }
     })
 }

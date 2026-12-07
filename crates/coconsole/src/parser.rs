@@ -178,7 +178,8 @@ impl Scope {
                 let name = identity.effective_name().as_str();
                 let aliases = identity.aliases();
                 match entry {
-                    Entry::Command(metadata) => {
+                    Entry::Command(command) => {
+                        let metadata = &command.metadata;
                         Self::new(name, aliases, globals, metadata.inputs(), None)
                     }
                     Entry::Group { children, .. } => Self::group(name, aliases, children, globals),

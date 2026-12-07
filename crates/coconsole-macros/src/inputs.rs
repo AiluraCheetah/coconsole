@@ -359,3 +359,74 @@ pub(crate) fn strip_markers(function: &mut ItemFn) {
         }
     }
 }
+
+/// Generate only the approved minimal execution path; other signatures remain
+/// valid declarations and retain their typed companion.
+pub(crate) fn sync_adapter(
+    inputs: &[Input<'_>],
+    analysis: &signature::Analysis<'_>,
+    facade: &Path,
+    handler: &Ident,
+) -> TokenStream {
+    if analysis.mode != signature::Mode::Sync
+        || analysis
+            .parameters
+            .iter()
+            .any(|parameter| parameter.source == signature::Source::Injected)
+    {
+        return TokenStream::new();
+    }
+
+    let input = fresh_local(if inputs.is_empty() {
+        "_invocation"
+    } else {
+        "invocation"
+    });
+    let arguments = inputs
+        .iter()
+        .enumerate()
+        .map(|(index, _)| fresh_local(&format!("arg_{index}")))
+        .collect::<Vec<_>>();
+    let mut bind = Vec::new();
+    if has_group(inputs) {
+        bind.push(quote! {
+            let (#(#arguments,)*) = #handler::COMMAND.__parse_inputs(
+                #input.positionals(), |name| #input.option(name),
+            )?;
+        });
+    } else {
+        let positionals = inputs
+            .iter()
+            .zip(&arguments)
+            .filter_map(|(input, arg)| matches!(input.kind, Kind::Positional).then_some(arg))
+            .collect::<Vec<_>>();
+        let flags = inputs
+            .iter()
+            .zip(&arguments)
+            .filter_map(|(input, arg)| matches!(input.kind, Kind::Flag { .. }).then_some(arg))
+            .collect::<Vec<_>>();
+        if !positionals.is_empty() {
+            bind.push(quote! {
+                let (#(#positionals,)*) = #handler::COMMAND.__parse_positionals(#input.positionals())?;
+            });
+        }
+        if !flags.is_empty() {
+            bind.push(quote! {
+                let (#(#flags,)*) = #handler::COMMAND.__parse_flags(|name| #input.option(name))?;
+            });
+        }
+    }
+
+    quote! {
+        #[doc(hidden)]
+        fn __invoke_sync(
+            #input: &#facade::__internal::Invocation,
+        ) -> ::core::result::Result<
+            ::std::boxed::Box<dyn ::std::any::Any>,
+            #facade::__internal::CommandError,
+        > {
+            #(#bind)*
+            ::core::result::Result::Ok(::std::boxed::Box::new(#handler(#(#arguments),*)))
+        }
+    }
+}
