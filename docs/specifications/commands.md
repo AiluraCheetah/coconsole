@@ -122,9 +122,24 @@ Reproduce the adapter with `cargo test -p coconsole --test clap_adapter --locked
 It preflights metadata before building Clap, renders help from that metadata,
 and normalizes valid argv for the generated binders without invoking handlers.
 Declared defaults stay distinct from explicit input; typed conversion and typed
-default validation remain binding concerns. Built-in help/version entry points,
-public global declaration syntax, dispatch, and root/subcommand coexistence
-are outside the adapter slice.
+default validation remain binding concerns. Public global declaration syntax,
+dispatch, and root/subcommand coexistence are outside the adapter slice.
+
+Reserve `--help` and `-h` in every command scope and `help` as a subcommand
+in a hierarchy. The `help` subcommand accepts a path, such as
+`app help project build`; it does not add a subcommand to a standalone root.
+Reserve `--version` and `-V` only at the application root and advertise them
+when application version metadata is supplied. The name `version` is not
+reserved as a subcommand. Reject custom spellings and aliases that collide in
+their effective scope before building Clap. Positional names are not option
+spellings.
+
+Help and version return display outcomes before typed binding, handler
+invocation or service initialization. Reproduce with
+`cargo test -p coconsole --test builtin_options --locked`, and repeat with
+`--no-default-features`. Neither build advertises built-in JSON: the feature
+marker alone does not implement structured output. No additional built-ins
+are installed by this slice.
 
 For the initial named-option slice, `#[flag(short = 'j')]` supplies one
 explicit short spelling; omitting it MUST NOT infer one. A primitive

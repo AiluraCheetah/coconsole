@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, ffi::OsString};
 
-use clap::{Arg, ArgAction, ArgMatches, Command, parser::ValueSource};
+use clap::{Arg, ArgAction, ArgMatches, Command, error::ErrorKind, parser::ValueSource};
 use coconsole_core::{
     error::CommandError,
     metadata::{CommandName, FlagMode, InputKind, PublicInput},
@@ -50,9 +50,24 @@ impl Parser {
     }
 
     fn build(scope: Scope) -> Result<Self, CommandError> {
-        scope.validate()?;
+        scope.validate(true)?;
         let command = scope.clap();
         Ok(Self { scope, command })
+    }
+
+    /// Supply application version metadata and enable the root version flag.
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        if self.command.get_version().is_none() {
+            self.command = self.command.arg(
+                Arg::new("--version")
+                    .long("version")
+                    .short('V')
+                    .action(ArgAction::Version)
+                    .help("Print version"),
+            );
+        }
+        self.command = self.command.version(version.into());
+        self
     }
 
     /// Render the canonical scope's help without parsing or running a handler.
@@ -66,22 +81,39 @@ impl Parser {
         Some(current.render_long_help().to_string())
     }
 
-    /// Parse argv including argv[0]; no handler, binder or service is invoked.
-    pub fn parse<I, T>(&self, args: I) -> Result<Invocation, CommandError>
+    /// Parse argv including argv[0]; display requests return before binding.
+    pub fn parse<I, T>(&self, args: I) -> Result<ParseOutcome, CommandError>
     where
         I: IntoIterator<Item = T>,
         T: Into<OsString> + Clone,
     {
-        let m = self
-            .command
-            .clone()
-            .try_get_matches_from(args)
-            .map_err(|error| CommandError::invalid_usage(error.to_string()))?;
-
+        let matches = match self.command.clone().try_get_matches_from(args) {
+            Ok(matches) => matches,
+            Err(output) => {
+                let text = output.to_string();
+                return match output.kind() {
+                    ErrorKind::DisplayHelp => Ok(ParseOutcome::Help(text)),
+                    ErrorKind::DisplayVersion => Ok(ParseOutcome::Version(text)),
+                    _ => Err(CommandError::invalid_usage(text)),
+                };
+            }
+        };
         let mut invocation = Invocation::default();
-        self.scope.collect(&m, &mut invocation)?;
-        Ok(invocation)
+        self.scope.collect(&matches, &mut invocation)?;
+        Ok(ParseOutcome::Invoke(invocation))
     }
+}
+
+/// A display fast path or normalized input eligible for binding.
+#[doc(hidden)]
+#[derive(Debug)]
+pub enum ParseOutcome {
+    /// Rendered help. Do not execute the command.
+    Help(String),
+    /// The application version. Do not execute the command.
+    Version(String),
+    /// Explicit CLI input ready for binding.
+    Invoke(Invocation),
 }
 
 /// Normalized CLI tokens for the generated binders, excluding defaults.
@@ -156,24 +188,39 @@ impl Scope {
         Self::new(name, aliases, globals, &[], Some(children))
     }
 
-    fn validate(&self) -> Result<(), CommandError> {
+    fn validate(&self, root: bool) -> Result<(), CommandError> {
         check_token(&self.name)?;
         for alias in self.aliases {
             check_token(alias.as_str())?;
         }
         for input in &self.inputs {
             check_token(input.name().as_str())?;
-            if let InputKind::Flag { aliases, .. } = input.kind() {
-                check_long(input.name().as_str())?;
-                for alias in aliases {
-                    check_long(alias.as_str())?;
+            if let InputKind::Flag { short, aliases, .. } = input.kind() {
+                let longs = core::iter::once(input.name()).chain(aliases.iter().copied());
+                for spelling in longs {
+                    let spelling = spelling.as_str();
+                    check_long(spelling)?;
+                    if spelling == "help" || (root && spelling == "version") {
+                        return Err(self.reserved("option", format_args!("--{spelling}")));
+                    }
+                }
+                if let Some(short) = short {
+                    let spelling = short.get();
+                    if spelling == 'h' || (root && spelling == 'V') {
+                        return Err(self.reserved("option", format_args!("-{spelling}")));
+                    }
                 }
             }
         }
 
         if let Some(children) = &self.children {
             for child in children {
-                child.validate()?;
+                if child.name == "help"
+                    || child.aliases.iter().any(|alias| alias.as_str() == "help")
+                {
+                    return Err(self.reserved("subcommand", "help"));
+                }
+                child.validate(false)?;
             }
         } else {
             validate_flag_definitions(&self.inputs)?;
@@ -181,10 +228,25 @@ impl Scope {
         Ok(())
     }
 
+    fn reserved(&self, kind: &str, spelling: impl core::fmt::Display) -> CommandError {
+        CommandError::general(format!(
+            "reserved {kind} '{spelling}' in scope '{}'",
+            self.name
+        ))
+    }
+
     fn clap(&self) -> Command {
         let mut command = Command::new(self.name.clone())
             .disable_help_flag(true)
-            .disable_help_subcommand(true)
+            .disable_version_flag(true)
+            .disable_help_subcommand(self.children.is_none())
+            .arg(
+                Arg::new("--help")
+                    .long("help")
+                    .short('h')
+                    .action(ArgAction::Help)
+                    .help("Print help"),
+            )
             .visible_aliases(self.aliases.iter().map(|name| name.as_str()))
             .args(
                 self.inputs

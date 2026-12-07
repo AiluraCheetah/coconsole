@@ -2,11 +2,18 @@
 
 use coconsole::{
     __internal::{
-        CommandName, FlagInput, FlagMode, FlagRules, InputKind, Parser, PublicInput, ShortFlag,
-        Validation,
+        CommandName, FlagInput, FlagMode, FlagRules, InputKind, Invocation, ParseOutcome, Parser,
+        PublicInput, ShortFlag, Validation,
     },
     Application, Args, Commands, command,
 };
+
+fn invocation(outcome: ParseOutcome) -> Invocation {
+    let ParseOutcome::Invoke(input) = outcome else {
+        panic!("expected invocation, got {outcome:?}");
+    };
+    input
+}
 
 #[command]
 fn calculate(#[arg] value: u16, #[flag(short = 'j')] jobs: u16) -> u32 {
@@ -75,7 +82,7 @@ fn standalone_help_and_results_use_declared_inputs() {
     assert!(help.contains("<value>"));
     assert!(!help.contains("calculate"));
 
-    let inputs = parser.parse(["scale", "-j", "3", "14"]).unwrap();
+    let inputs = invocation(parser.parse(["scale", "-j", "3", "14"]).unwrap());
     assert!(inputs.path().is_empty());
     let (value,) = calculate::COMMAND
         .__parse_positionals(inputs.positionals())
@@ -103,18 +110,20 @@ fn nested_help_and_grouped_binding_agree_with_effective_metadata() {
         assert!(leaf_help.contains(text), "{leaf_help}");
     }
 
-    let argv = parser
-        .parse([
-            "app",
-            "project",
-            "ci",
-            "build",
-            "test",
-            "-r",
-            "--profile",
-            "qa",
-        ])
-        .unwrap();
+    let argv = invocation(
+        parser
+            .parse([
+                "app",
+                "project",
+                "ci",
+                "build",
+                "test",
+                "-r",
+                "--profile",
+                "qa",
+            ])
+            .unwrap(),
+    );
     assert_eq!(argv.path(), ["project", "ci", "build"]);
     assert!(matches!(
         argv.option("profile"),
@@ -168,7 +177,7 @@ fn global_placement_and_aliases_preserve_exactly_one_explicit_occurrence() {
             "--publish",
         ],
     ] {
-        let input = parser.parse(args).unwrap();
+        let input = invocation(parser.parse(args).unwrap());
         assert!(matches!(
             input.option("profile"),
             Some(FlagInput::Value("qa"))
@@ -176,9 +185,11 @@ fn global_placement_and_aliases_preserve_exactly_one_explicit_occurrence() {
         assert!(matches!(input.option("publish"), Some(FlagInput::Present)));
     }
     // A default is not an explicit occurrence and cannot fulfill a requirement.
-    let input = parser
-        .parse(["app", "project", "ci", "build", "test"])
-        .unwrap();
+    let input = invocation(
+        parser
+            .parse(["app", "project", "ci", "build", "test"])
+            .unwrap(),
+    );
     assert!(input.option("profile").is_none());
     let error = parser
         .parse(["app", "--publish", "project", "ci", "build", "test"])
