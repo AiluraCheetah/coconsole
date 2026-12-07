@@ -37,12 +37,12 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         .named
         .iter()
         .map(|field| {
-            let (source, marker) = signature::input_marker(&field.attrs)?;
+            let (source, marker) = signature::input_marker(&field.attrs, "Args field")?;
             let field_name = field.ident.as_ref().expect("named field");
-            if source == signature::Source::Grouped {
+            if let (signature::Source::Grouped, Some(marker)) = (&source, marker) {
                 return Err(support::unsupported(
-                    field_name,
-                    "nested Args groups are not supported",
+                    marker,
+                    "nested Args groups are not supported; use #[arg] or #[flag] on a leaf field",
                 ));
             }
             if source == signature::Source::Injected {

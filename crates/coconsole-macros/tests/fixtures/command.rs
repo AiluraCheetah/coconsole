@@ -26,6 +26,13 @@ mod handlers {
         watts.0 - 1
     }
 
+    // Restricted visibility follows the handler through its companion module.
+    #[publish]
+    #[cfg(any(unix, windows))]
+    pub(super) fn inspect(watts: super::Watts) -> super::Reply {
+        watts.0
+    }
+
     // Both private surfaces remain available from inside the defining module.
     #[publish]
     fn private() {}
@@ -62,5 +69,10 @@ fn main() {
         complete(handlers::power_off(Watts(2))),
         complete((asynchronous.invoker().handler())(Watts(2))),
     );
+    #[cfg(any(unix, windows))]
+    {
+        let restricted = handlers::inspect::COMMAND.__typed();
+        assert_eq!(handlers::inspect(Watts(3)), (restricted.invoker().handler())(Watts(3)));
+    }
     handlers::use_private();
 }

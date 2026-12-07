@@ -2,12 +2,18 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Attribute, ItemFn, LitStr, Meta, Result};
+use syn::{Attribute, Error, ItemFn, LitStr, Meta, Path, Result};
 
 use crate::{descriptor, inputs, signature, support};
 
 pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStream> {
-    if let Some(option) = support::parse_options(args)?.first() {
+    let options = support::parse_options(args).map_err(|error| {
+        Error::new(
+            error.span(),
+            "malformed command options; use bare #[command]",
+        )
+    })?;
+    if let Some(option) = options.first() {
         return Err(support::unsupported(
             option,
             "command attribute options are not supported yet",
@@ -39,6 +45,16 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let effective = LitStr::new(&parts.collect::<Vec<_>>().join("-"), name.span());
     let declared = LitStr::new(declared, name.span());
     let facade = support::facade_path(name.span())?;
+    if let Some(attribute) = function
+        .attrs
+        .iter()
+        .find(|attr| activates_command(attr.path(), &facade))
+    {
+        return Err(support::unsupported(
+            attribute,
+            "duplicate #[command] activation; keep only one command attribute",
+        ));
+    }
     let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
     let metadata_inputs = inputs::metadata(&public_inputs, &facade);
     let checks = inputs::check_group_scope(&public_inputs, &facade);
@@ -105,6 +121,22 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             #binder
         }
     })
+}
+
+fn activates_command(path: &Path, facade: &Path) -> bool {
+    if path.is_ident("command") {
+        return true;
+    }
+    let mut segments = path.segments.iter();
+    let Some((namespace, command)) = segments.next().zip(segments.next()) else {
+        return false;
+    };
+    segments.next().is_none()
+        && facade
+            .segments
+            .last()
+            .is_some_and(|alias| alias.ident == namespace.ident)
+        && command.ident == "command"
 }
 
 fn conditional_attrs(attrs: &[Attribute]) -> Result<Vec<TokenStream>> {

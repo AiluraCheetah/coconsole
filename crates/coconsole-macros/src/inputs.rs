@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::{
-    Attribute, Expr, Ident, ItemFn, Lit, LitChar, LitStr, Meta, Path, Result, Type,
+    Attribute, Error, Expr, Ident, ItemFn, Lit, LitChar, LitStr, Meta, Path, Result, Type,
     spanned::Spanned,
 };
 
@@ -109,7 +109,13 @@ fn short_flag(marker: &Attribute) -> Result<Option<LitChar>> {
         Meta::Path(_) => Ok(None),
         Meta::List(list) => {
             let mut short = None;
-            for option in support::parse_options(list.tokens.clone())? {
+            let options = support::parse_options(list.tokens.clone()).map_err(|error| {
+                Error::new(
+                    error.span(),
+                    "malformed flag options; use #[flag(short = 'x')]",
+                )
+            })?;
+            for option in options {
                 let Meta::NameValue(pair) = &option else {
                     return Err(support::unsupported(
                         &option,

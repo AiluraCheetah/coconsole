@@ -116,6 +116,16 @@ def main():
                 ("use bare #[args] for an explicit argument group", 9, b"#[args(prefix)]"),
             },
         )
+        run_case(
+            work / "invalid-activation", work / "target", "renamed_facade", "invalid-activation.rs",
+            errors={
+                ("duplicate #[command] activation; keep only one command attribute", 5, b"#[command]"),
+                ("duplicate #[command] activation; keep only one command attribute", 10, b"#[renamed_facade::command]"),
+                ("malformed command options; use bare #[command]", 14, b'"build"'),
+                ("malformed flag options; use #[flag(short = 'x')]", 19, b"'j'"),
+                ("use only one input marker per Args field", 25, b"#[flag]"),
+            },
+        )
         run_case(work / "positionals", work / "target", "renamed_facade", "positionals.rs")
         run_case(
             work / "positional-conflicts", work / "target", "renamed_facade",
@@ -145,7 +155,7 @@ def main():
                 ("evaluation panicked: input declaration 'options' conflicts with an earlier CLI name or short option", 16, b"options"),
                 ("Args requires a struct with named fields", 20, b"Tuple"),
                 ("Args fields require #[arg] or #[flag]", 25, b"value"),
-                ("nested Args groups are not supported", 32, b"inner"),
+                ("nested Args groups are not supported; use #[arg] or #[flag] on a leaf field", 31, b"#[args]"),
             },
         )
         run_case(

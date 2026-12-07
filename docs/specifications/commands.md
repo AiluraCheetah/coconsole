@@ -94,6 +94,16 @@ parameters are outside the initial guaranteed surface. Do not infer blanket
 `Send`, `Sync` or `'static` requirements from storage candidates. Metadata
 SHOULD be static where possible, with dynamic composition where necessary.
 
+Declaration diagnostics identify the incorrect source token and the relevant
+role (command parameter or `Args` field). Apply `#[command]` only once and use
+only one input marker at each declaration site. Malformed flag syntax and
+unsupported nested group markers should point to the source, not a generated
+adapter. Run `cargo fetch --locked` and
+`python3 crates/coconsole-macros/tests/run-fixtures.py` for exact message/span
+checks and supported cfg, re-export, Cargo rename, visibility, and relative
+type paths. These fixtures do not guarantee stable text for every compiler
+type error, or resolve arbitrary re-exported attribute aliases during expansion.
+
 ### SPEC-07
 
 **Parser and options.** Use Clap. Optional short flags MUST be single-character.

@@ -103,7 +103,7 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
         ));
     }
 
-    let (source, marker) = input_marker(&input.attrs)?;
+    let (source, marker) = input_marker(&input.attrs, "command parameter")?;
 
     require_explicit_type(&input.ty)?;
     if source == Source::Injected && matches!(ungroup(&input.ty), Type::Reference(_)) {
@@ -121,7 +121,10 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
     })
 }
 
-pub(crate) fn input_marker(attrs: &[Attribute]) -> Result<(Source, Option<&Attribute>)> {
+pub(crate) fn input_marker<'a>(
+    attrs: &'a [Attribute],
+    target: &str,
+) -> Result<(Source, Option<&'a Attribute>)> {
     let mut source = Source::Injected;
     let mut marker = None;
     for attr in attrs {
@@ -138,7 +141,7 @@ pub(crate) fn input_marker(attrs: &[Attribute]) -> Result<(Source, Option<&Attri
         if marker.is_some() {
             return Err(unsupported(
                 attr,
-                "use only one input marker per command parameter",
+                &format!("use only one input marker per {target}"),
             ));
         }
         source = next;
