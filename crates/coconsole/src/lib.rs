@@ -10,6 +10,7 @@ mod commands;
 mod execution;
 mod flag_rules;
 mod parser;
+mod text_output;
 
 #[doc(hidden)]
 pub mod __internal {
@@ -38,6 +39,9 @@ pub mod __internal {
         FlagRules, InputKind, PublicInput, SchemaVersion, ShortFlag, Validation,
         input_conflicts_with_previous, validate_command_spellings,
     };
+
+    pub use crate::text_output::{normalize_native_return, render_text};
+    pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 
     type GroupBinder<T> = for<'a> fn(
         &mut dyn Iterator<Item = &'a str>,

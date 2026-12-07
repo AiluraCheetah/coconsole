@@ -64,6 +64,17 @@ for invalid usage; custom codes are permitted. Returning `()` or `ExitCode`
 does not by itself specify a JSON payload, and the error object shape remains
 open. See [POC-05](open-evidence.md#poc-05).
 
+The minimum text boundary normalizes native results (including aliases) to
+the core outcome contract. It writes successful or display text unchanged
+to stdout, keeps a unit result and an explicit exit status silent, and ends
+diagnostics on stderr with a newline. The minimum compatible fallible form
+uses `CommandError` (or its `CommandResult<T>` alias). Classified errors map
+to 1, 2, or a custom portable status; out-of-range custom statuses are
+rejected rather than silently truncated. Panics and write failures are not
+ordinary command results. Custom output and machine framing are separate
+work. Verify with
+`cargo test -p coconsole --test text_output --locked`.
+
 ### SPEC-23
 
 **Persistent consumers.** Workers and daemons own their loops. The framework
