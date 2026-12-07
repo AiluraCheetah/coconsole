@@ -41,7 +41,7 @@ pub(crate) struct Analysis<'a> {
 }
 
 pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
-    if let Some(unsafety) = &signature.unsafety {
+    if let syn::Safety::Unsafe(unsafety) = &signature.safety {
         return Err(unsupported(unsafety, "command handlers cannot be unsafe"));
     }
     if !signature.generics.params.is_empty() {
