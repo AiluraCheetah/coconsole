@@ -5,11 +5,15 @@
 //! lookups expose the same descriptors. No constructor runs during registration
 //! or freeze, and the mutable composition has no resolution path.
 mod binding;
+mod graph;
 mod optional;
+
+use std::any::TypeId;
 
 pub use binding::{ConstructorFailure, TraitResolveError};
 #[doc(hidden)]
 pub use binding::{GeneratedBinding, erase_binding, generated_binding, resolve_binding_target};
+pub use graph::{DependencyGraph, DependencyNode};
 
 /// Lifetime of a declared service.
 ///
@@ -108,33 +112,96 @@ pub struct ServiceIdentityRef {
 }
 
 impl ServiceIdentityRef {
+    /// Creates a type-erased service identity.
+    pub const fn new(name: &'static str) -> Self {
+        Self { name }
+    }
+
     /// The stable service name.
     pub const fn name(&self) -> &'static str {
         self.name
     }
 }
 
+/// Ownership mode requested for a declared dependency.
+///
+/// `Owned` consumes the dependency as `T`; `Shared` consumes it as `Arc<T>`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum DependencyOwnership {
+    /// The dependency is consumed as an owned value.
+    Owned,
+    /// The dependency is consumed as a shared `Arc<T>`.
+    Shared,
+    /// Ownership is not recorded by the legacy request.
+    Unknown,
+}
+/// Type identity used when a legacy dependency request does not record one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct UnknownDependency;
+
 /// One ordered dependency request declared by a service constructor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct DependencyRequest {
     identity: ServiceIdentityRef,
     kind: DependencyKind,
+    type_id: TypeId,
+    ownership: DependencyOwnership,
 }
 
 impl DependencyRequest {
     /// Declares a required dependency.
+    ///
+    /// This compatibility constructor records only the service identity. Generated
+    /// metadata should use [`Self::required_typed`] so type identity and
+    /// ownership remain explicit.
     pub const fn required(identity: ServiceIdentityRef) -> Self {
         Self {
             identity,
             kind: DependencyKind::Required,
+            type_id: TypeId::of::<UnknownDependency>(),
+            ownership: DependencyOwnership::Unknown,
         }
     }
 
     /// Declares an optional dependency.
+    ///
+    /// This compatibility constructor records only the service identity. Generated
+    /// metadata should use [`Self::optional_typed`] so type identity and
+    /// ownership remain explicit.
     pub const fn optional(identity: ServiceIdentityRef) -> Self {
         Self {
             identity,
             kind: DependencyKind::Optional,
+            type_id: TypeId::of::<UnknownDependency>(),
+            ownership: DependencyOwnership::Unknown,
+        }
+    }
+
+    /// Narrow typed construction path for generated dependency metadata.
+    pub const fn required_typed(
+        identity: ServiceIdentityRef,
+        type_id: TypeId,
+        ownership: DependencyOwnership,
+    ) -> Self {
+        Self {
+            identity,
+            kind: DependencyKind::Required,
+            type_id,
+            ownership,
+        }
+    }
+
+    /// Narrow typed construction path for generated dependency metadata.
+    pub const fn optional_typed(
+        identity: ServiceIdentityRef,
+        type_id: TypeId,
+        ownership: DependencyOwnership,
+    ) -> Self {
+        Self {
+            identity,
+            kind: DependencyKind::Optional,
+            type_id,
+            ownership,
         }
     }
 
@@ -146,6 +213,16 @@ impl DependencyRequest {
     /// Whether the dependency is required or optional.
     pub const fn kind(&self) -> DependencyKind {
         self.kind
+    }
+
+    /// Expected type identity of the requested dependency.
+    pub const fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+
+    /// Requested ownership mode of the dependency.
+    pub const fn ownership(&self) -> DependencyOwnership {
+        self.ownership
     }
 }
 
@@ -300,6 +377,36 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
     }
 }
 
+impl<T: ?Sized + 'static, I: 'static> ServiceDescriptorMetadata for ServiceDescriptor<T, I> {
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+
+    fn type_id(&self) -> TypeId {
+        TypeId::of::<T>()
+    }
+
+    fn lifetime(&self) -> ServiceLifetime {
+        self.lifetime
+    }
+
+    fn constructor_mode(&self) -> ConstructorMode {
+        self.constructor_mode
+    }
+
+    fn dependencies(&self) -> &'static [DependencyRequest] {
+        self.dependencies
+    }
+
+    fn generated(&self) -> bool {
+        self.generated
+    }
+
+    fn bindings(&self) -> &'static [binding::GeneratedBinding] {
+        self.bindings
+    }
+}
+
 /// Error returned when a service descriptor cannot be registered.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceRegistrationError {
@@ -334,6 +441,37 @@ use std::sync::{Arc, Mutex};
 type ErasedInstance = Mutex<Option<Box<dyn core::any::Any>>>;
 type CheckedService<'a, T, I> = (&'a ServiceDescriptor<T, I>, &'a ErasedInstance);
 
+/// Canonical metadata shared by every frozen descriptor.
+pub trait ServiceDescriptorMetadata: 'static {
+    /// Erase to `Any` for typed resolution.
+    fn as_any(&self) -> &dyn core::any::Any;
+    /// Type identity of the declared service or trait view.
+    fn type_id(&self) -> TypeId;
+    /// Declared lifetime.
+    fn lifetime(&self) -> ServiceLifetime;
+    /// Declared constructor mode.
+    fn constructor_mode(&self) -> ConstructorMode;
+    /// Ordered dependency requests as declared.
+    fn dependencies(&self) -> &'static [DependencyRequest];
+    /// Whether the entry was produced by a service declaration macro.
+    fn generated(&self) -> bool;
+    /// Generated bindings published by this entry.
+    fn bindings(&self) -> &'static [binding::GeneratedBinding];
+    /// Concrete service targeted by a generated binding.
+    fn binding_target(&self) -> Option<&'static str> {
+        None
+    }
+}
+
+/// Kind of a frozen registry entry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum EntryKind {
+    /// A concrete service declaration.
+    Service,
+    /// A generated trait or alias view onto a concrete service.
+    Binding,
+}
+
 struct Entry {
     name: &'static str,
     payload: EntryPayload,
@@ -341,20 +479,27 @@ struct Entry {
 
 enum EntryPayload {
     Service {
-        descriptor: Box<dyn core::any::Any>,
+        metadata: Box<dyn ServiceDescriptorMetadata>,
         singleton: ErasedInstance,
     },
-    Binding(Box<dyn core::any::Any>),
+    Binding {
+        binding: &'static binding::GeneratedBinding,
+        resolve: Box<dyn core::any::Any>,
+    },
 }
 
 impl EntryPayload {
-    fn service(&self) -> Option<(&dyn core::any::Any, &ErasedInstance)> {
+    fn metadata(&self) -> &dyn ServiceDescriptorMetadata {
         match self {
-            Self::Service {
-                descriptor,
-                singleton,
-            } => Some((descriptor.as_ref(), singleton)),
-            Self::Binding(_) => None,
+            Self::Service { metadata, .. } => metadata.as_ref(),
+            Self::Binding { binding, .. } => *binding,
+        }
+    }
+
+    fn service(&self) -> Option<&ErasedInstance> {
+        match self {
+            Self::Service { singleton, .. } => Some(singleton),
+            Self::Binding { .. } => None,
         }
     }
 }
@@ -404,7 +549,7 @@ impl Services {
         if !service.generated {
             return Err(ServiceRegistrationError::NotGenerated { name });
         }
-        let bindings = service.bindings;
+        let bindings = service.bindings();
         let names = core::iter::once(name).chain(bindings.iter().map(|binding| binding.name));
         if let Some(name) = names.clone().enumerate().find_map(|(index, name)| {
             (self.contains(name) || names.clone().take(index).any(|earlier| earlier == name))
@@ -415,12 +560,12 @@ impl Services {
         self.entries.push(Entry {
             name,
             payload: EntryPayload::Service {
-                descriptor: Box::new(service),
+                metadata: Box::new(service),
                 singleton: Mutex::new(None),
             },
         });
         self.entries
-            .extend(bindings.iter().copied().map(GeneratedBinding::entry));
+            .extend(bindings.iter().map(binding::GeneratedBinding::entry));
         Ok(())
     }
 
@@ -618,11 +763,11 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Option<&ServiceDescriptor<T, I>> {
-        let (descriptor, _) = self
+        let payload = self
             .lookup::<core::convert::Infallible>(identity.name())
-            .ok()?
-            .service()?;
-        descriptor.downcast_ref()
+            .ok()?;
+        let metadata = payload.metadata();
+        metadata.as_any().downcast_ref()
     }
 
     fn lookup<E>(&self, name: &'static str) -> Result<&EntryPayload, ResolveError<E>> {
@@ -639,12 +784,14 @@ impl FrozenServices {
         lifetime: ServiceLifetime,
     ) -> Result<CheckedService<'_, T, I>, ResolveError<I::Error>> {
         let name = identity.name();
-        let (descriptor, cache) = self
-            .lookup(name)?
-            .service()
-            .ok_or(ResolveError::TypeMismatch { name })?;
-        let descriptor = descriptor
+        let payload = self.lookup(name)?;
+        let metadata = payload.metadata();
+        let descriptor = metadata
+            .as_any()
             .downcast_ref::<ServiceDescriptor<T, I>>()
+            .ok_or(ResolveError::TypeMismatch { name })?;
+        let cache = payload
+            .service()
             .ok_or(ResolveError::TypeMismatch { name })?;
         if descriptor.lifetime() != lifetime {
             return Err(ResolveError::LifetimeMismatch {

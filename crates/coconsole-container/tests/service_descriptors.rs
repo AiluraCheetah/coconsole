@@ -3,6 +3,7 @@
 //! This fixture proves the descriptor contract compiles and can be inspected
 //! without executing constructor code.
 
+use std::any::TypeId;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -66,8 +67,16 @@ fn async_shared_descriptor_distinguishes_dependency_requirements() {
     const DB_ID: ServiceIdentity<Database> = ServiceIdentity::new("database");
     const CACHE_ID: ServiceIdentity<Arc<Cache>> = ServiceIdentity::new("cache");
     const DEPS: &[DependencyRequest] = &[
-        DependencyRequest::required(DB_ID.as_ref()),
-        DependencyRequest::optional(ServiceIdentity::<String>::new("feature-flag").as_ref()),
+        DependencyRequest::required_typed(
+            DB_ID.as_ref(),
+            TypeId::of::<Database>(),
+            coconsole_container::DependencyOwnership::Owned,
+        ),
+        DependencyRequest::optional_typed(
+            ServiceIdentity::<String>::new("feature-flag").as_ref(),
+            TypeId::of::<String>(),
+            coconsole_container::DependencyOwnership::Owned,
+        ),
     ];
 
     // The invocation is an opaque async constructor contract; it is not polled.

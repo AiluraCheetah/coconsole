@@ -29,6 +29,17 @@ type or its constructor. Add `Send + Sync` to the declared trait object only
 when the consumer requires it. Trait bindings neither accept user callbacks
 nor keep a second instance cache.
 
+### Supported shared (`Arc`) spellings
+
+A dependency is classified as shared only when its type is `std::sync::Arc<T>`
+or `alloc::sync::Arc<T>` (fully qualified), `sync::Arc<T>` (with
+`use std::sync;`), or a bare `Arc<T>` (with `use std::sync::Arc;`). `Option<...>`
+wraps any of these for optional shared dependencies. Shorter spellings are
+verified at compile time against `::std::sync::Arc<T>`, so a shadowed or local
+`Arc` is diagnosed instead of silently recorded as shared. `core::sync::Arc`
+is not a supported spelling. No additional declaration syntax or alias
+resolver is provided; other spellings are unsupported.
+
 ### SPEC-10
 
 **Validation and optionality.** Validate declarations at compile time where

@@ -6,6 +6,7 @@ use crate::{
     Entry, EntryPayload, FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity,
     SyncTransientConstructor,
 };
+use std::any::TypeId;
 
 /// Constructor failure with its original error retained behind a trait object.
 #[derive(Debug)]
@@ -32,14 +33,19 @@ type ResolveBinding<T> = fn(&FrozenServices) -> Result<Arc<T>, TraitResolveError
 #[doc(hidden)]
 pub struct GeneratedBinding {
     pub(crate) name: &'static str,
+    pub(crate) target: &'static str,
+    pub(crate) type_id: TypeId,
     erase: fn() -> Box<dyn Any>,
 }
 
 impl GeneratedBinding {
-    pub(crate) fn entry(self) -> Entry {
+    pub(crate) fn entry(binding: &'static Self) -> Entry {
         Entry {
-            name: self.name,
-            payload: EntryPayload::Binding((self.erase)()),
+            name: binding.name,
+            payload: EntryPayload::Binding {
+                binding,
+                resolve: (binding.erase)(),
+            },
         }
     }
 }
@@ -48,9 +54,50 @@ impl GeneratedBinding {
 #[doc(hidden)]
 pub const fn generated_binding(
     name: &'static str,
+    target: &'static str,
+    type_id: TypeId,
     erase: fn() -> Box<dyn Any>,
 ) -> GeneratedBinding {
-    GeneratedBinding { name, erase }
+    GeneratedBinding {
+        name,
+        target,
+        type_id,
+        erase,
+    }
+}
+
+impl crate::ServiceDescriptorMetadata for GeneratedBinding {
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+
+    fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+
+    fn lifetime(&self) -> crate::ServiceLifetime {
+        crate::ServiceLifetime::Singleton
+    }
+
+    fn constructor_mode(&self) -> crate::ConstructorMode {
+        crate::ConstructorMode::Sync
+    }
+
+    fn dependencies(&self) -> &'static [crate::DependencyRequest] {
+        &[]
+    }
+
+    fn generated(&self) -> bool {
+        true
+    }
+
+    fn bindings(&self) -> &'static [GeneratedBinding] {
+        &[]
+    }
+
+    fn binding_target(&self) -> Option<&'static str> {
+        Some(self.target)
+    }
 }
 
 /// Store the macro's typed resolver, not an instance of the service.
@@ -90,10 +137,10 @@ impl FrozenServices {
         &self,
         name: &'static str,
     ) -> Result<Arc<T>, TraitResolveError> {
-        let EntryPayload::Binding(binding) = self.lookup(name)? else {
+        let EntryPayload::Binding { resolve, .. } = self.lookup(name)? else {
             return Err(ResolveError::TypeMismatch { name });
         };
-        let resolve = binding
+        let resolve = resolve
             .downcast_ref::<ResolveBinding<T>>()
             .ok_or(ResolveError::TypeMismatch { name })?;
         resolve(self)

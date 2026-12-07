@@ -78,8 +78,8 @@ pub mod __internal {
 
     pub use crate::text_output::{invoke_native, normalize_native_return, render_text};
     pub use coconsole_container::{
-        ConstructorMode, DependencyKind, DependencyRequest, ServiceDescriptor, ServiceIdentity,
-        ServiceIdentityRef, ServiceLifetime, erase_binding, generated_binding,
+        ConstructorMode, DependencyKind, DependencyOwnership, DependencyRequest, ServiceDescriptor,
+        ServiceIdentity, ServiceIdentityRef, ServiceLifetime, erase_binding, generated_binding,
         resolve_binding_target,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};

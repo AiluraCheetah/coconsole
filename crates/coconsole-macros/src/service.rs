@@ -114,11 +114,13 @@ pub(crate) fn expand(
 
         let raw = binding.ident.to_string();
         let declared = raw.strip_prefix("r#").unwrap_or(&raw);
-        let (kind, service_ty) = dependency_kind(&input.ty);
+        let (kind, service_ty, ownership) = dependency_kind(&input.ty)?;
         deps.push(Dep {
             name: syn::LitStr::new(declared, binding.ident.span()),
             service_ty,
             kind,
+            ownership,
+            full_ty: (*input.ty).clone(),
         });
         dep_types.push((*input.ty).clone());
         dep_arg_names.push(binding.ident.clone());
@@ -143,15 +145,45 @@ pub(crate) fn expand(
         let dep_name = &dep.name;
         let service_ty = &dep.service_ty;
         let ctor = match dep.kind {
-            DepKind::Required => quote!(required),
-            DepKind::Optional => quote!(optional),
+            DepKind::Required => quote!(required_typed),
+            DepKind::Optional => quote!(optional_typed),
+        };
+        let ownership = match dep.ownership {
+            DepOwnership::Owned => quote!(#facade::__internal::DependencyOwnership::Owned),
+            DepOwnership::Shared => quote!(#facade::__internal::DependencyOwnership::Shared),
         };
         quote! {
             #facade::__internal::DependencyRequest::#ctor(
                 #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name).as_ref(),
+                ::core::any::TypeId::of::<#service_ty>(),
+                #ownership,
             )
         }
     });
+
+    // Compiler-checked assertions for shared dependencies: every spelling that
+    // we classify as Shared must actually be `::std::sync::Arc<Inner>` (or an
+    // `Option` of it).  A shadowed or local `Arc` therefore fails to compile
+    // instead of being silently recorded as Shared.
+    let dep_assertions: Vec<TokenStream> = deps
+        .iter()
+        .filter(|dep| dep.ownership == DepOwnership::Shared)
+        .map(|dep| {
+            let full_ty = &dep.full_ty;
+            let inner = &dep.service_ty;
+            let target = match dep.kind {
+                DepKind::Optional => {
+                    quote!(::core::option::Option<::std::sync::Arc<#inner>>)
+                }
+                DepKind::Required => quote!(::std::sync::Arc<#inner>),
+            };
+            quote! {
+                const _: () = {
+                    let _ = |value: #full_ty| -> #target { value };
+                };
+            }
+        })
+        .collect();
 
     let mode = if sig.asyncness.is_some() {
         quote!(#facade::__internal::ConstructorMode::Async)
@@ -202,7 +234,7 @@ pub(crate) fn expand(
             let name = syn::LitStr::new(raw.trim_start_matches("r#"), binding.name.span());
             let object = &binding.object;
             quote! {
-                #facade::__internal::generated_binding(#name, || {
+                #facade::__internal::generated_binding(#name, #service_name, ::std::any::TypeId::of::<#object>(), || {
                     #facade::__internal::erase_binding::<#object>(|services| {
                         let original = #facade::__internal::resolve_binding_target::<#service_identity_ty, #invocation_ty>(
                             services,
@@ -230,6 +262,8 @@ pub(crate) fn expand(
         #original
 
         #helper
+
+        #(#dep_assertions)*
 
         #(#gates)*
         #[doc(hidden)]
@@ -309,6 +343,8 @@ struct Dep {
     name: syn::LitStr,
     service_ty: Type,
     kind: DepKind,
+    ownership: DepOwnership,
+    full_ty: Type,
 }
 
 enum DepKind {
@@ -316,12 +352,79 @@ enum DepKind {
     Optional,
 }
 
-fn dependency_kind(ty: &Type) -> (DepKind, Type) {
-    if let Some(inner) = option_inner(ty) {
-        (DepKind::Optional, inner.clone())
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DepOwnership {
+    Owned,
+    Shared,
+}
+
+fn dependency_kind(ty: &Type) -> Result<(DepKind, Type, DepOwnership)> {
+    let (kind, inner) = if let Some(option_inner) = option_inner(ty) {
+        (DepKind::Optional, option_inner.clone())
     } else {
         (DepKind::Required, ty.clone())
+    };
+    match arc_inner(&inner) {
+        ArcClassification::Shared(arc_inner) => Ok((kind, arc_inner.clone(), DepOwnership::Shared)),
+        ArcClassification::NotArc => Ok((kind, inner, DepOwnership::Owned)),
+        ArcClassification::Unsupported(span) => Err(support::unsupported(
+            span,
+            "shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported",
+        )),
     }
+}
+
+enum ArcClassification<'a> {
+    Shared(&'a Type),
+    NotArc,
+    Unsupported(&'a syn::Ident),
+}
+
+fn arc_inner(ty: &Type) -> ArcClassification<'_> {
+    let Type::Path(path) = ungroup(ty) else {
+        return ArcClassification::NotArc;
+    };
+    if path.qself.is_some() {
+        return ArcClassification::NotArc;
+    }
+    let segment = match path.path.segments.last() {
+        Some(segment) => segment,
+        None => return ArcClassification::NotArc,
+    };
+    if segment.ident != "Arc" {
+        return ArcClassification::NotArc;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return ArcClassification::NotArc;
+    };
+    if args.args.len() != 1 {
+        return ArcClassification::NotArc;
+    }
+    let inner = match args.args.first() {
+        Some(syn::GenericArgument::Type(inner)) => inner,
+        _ => return ArcClassification::NotArc,
+    };
+    let segments = &path.path.segments;
+    let fully_qualified = segments.len() == 3
+        && (segments[0].ident == "std" || segments[0].ident == "alloc")
+        && segments[1].ident == "sync"
+        && segments[2].ident == "Arc";
+    // Genuine standard paths are trusted.
+    if fully_qualified {
+        return ArcClassification::Shared(inner);
+    }
+    // `sync::Arc` resolves to std::sync::Arc when `use std::sync;` is in
+    // scope; `Arc` resolves when `use std::sync::Arc;` is in scope.  Both are
+    // classified as shared and verified at compile time by the generated
+    // assertion below, so a shadowed or local Arc is diagnosed instead of
+    // silently marked Shared.
+    let shorthand =
+        (segments.len() == 2 && segments[0].ident == "sync" && segments[1].ident == "Arc")
+            || (segments.len() == 1 && segments[0].ident == "Arc");
+    if shorthand {
+        return ArcClassification::Shared(inner);
+    }
+    ArcClassification::Unsupported(&segment.ident)
 }
 
 fn option_inner(ty: &Type) -> Option<&Type> {
