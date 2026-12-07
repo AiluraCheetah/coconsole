@@ -14,8 +14,17 @@ python -m unittest discover -s scripts -p "test_*.py"
 python scripts/check_architecture.py
 ```
 
-The Rust CI quality job runs the format, lint, and architecture commands
-above; build/test jobs run workspace checks across platforms. See the [CI contract](ci.md) for triggers, expected jobs and required-check behavior.
+To reproduce the downstream macro diagnostic step, first fetch the pinned
+workspace dependencies and then run the harness. The fixture builds are
+offline and compare the compiler diagnostics and primary spans exactly.
+
+```sh
+cargo fetch --locked
+python3 crates/coconsole-macros/tests/run-fixtures.py
+```
+
+The Rust CI quality job runs formatting, linting, the architecture checks,
+and the macro fixture harness; build/test jobs run across platforms. See the [CI contract](ci.md) for triggers, expected jobs and required-check behavior.
 
 ## Architecture and exceptions
 

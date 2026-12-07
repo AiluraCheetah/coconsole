@@ -37,6 +37,10 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p "test_*.py"
           python3 scripts/check_architecture.py
+      - name: Downstream macro diagnostic fixtures
+        run: |
+          cargo fetch --locked
+          python3 crates/coconsole-macros/tests/run-fixtures.py
 
   build:
     name: Rust build and test (${{ matrix.platform }})

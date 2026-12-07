@@ -8,7 +8,7 @@ Rust CI even when the separate Contribution policy skips it.
 
 | Check | Coverage |
 | --- | --- |
-| Rust quality | Formatting, strict Clippy, the architecture guard and its test fixtures on Linux |
+| Rust quality | Formatting, strict Clippy, architecture fixtures, and exact downstream macro diagnostics on Linux |
 | Rust build and test (linux/windows/macos) | Pinned stable toolchain, locked workspace check and test with defaults, separate minimal facade check and test |
 | Rust CI gate | Stable result that passes only if quality and the entire OS matrix pass |
 
