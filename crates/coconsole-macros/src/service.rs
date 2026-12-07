@@ -18,7 +18,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let vis = function.vis.clone();
     let sig = &function.sig;
 
-    if let Some(unsafety) = &sig.unsafety {
+    if let syn::Safety::Unsafe(unsafety) = &sig.safety {
         return Err(support::unsupported(
             unsafety,
             "service constructors cannot be unsafe",
@@ -279,7 +279,7 @@ fn require_explicit_type(ty: &Type) -> Result<()> {
             ));
         }
         Type::Array(t) => require_explicit_type(&t.elem)?,
-        Type::BareFn(t) => {
+        Type::FnPtr(t) => {
             for input in &t.inputs {
                 require_explicit_type(&input.ty)?;
             }
@@ -304,7 +304,7 @@ fn require_explicit_type(ty: &Type) -> Result<()> {
                     }
                     syn::PathArguments::Parenthesized(args) => {
                         for input in &args.inputs {
-                            require_explicit_type(input)?;
+                            require_explicit_type(&input.ty)?;
                         }
                         if let ReturnType::Type(_, ret) = &args.output {
                             require_explicit_type(ret)?;
