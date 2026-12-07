@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::execution::SyncAdapter;
+use crate::execution::{GlobalFlags, SyncAdapter};
 
 use coconsole_core::metadata::{
     CommandIdentity, CommandMetadata, CommandName, InputKind, PublicInput,
@@ -87,11 +87,29 @@ pub struct Commands {
     scope: CommandSet,
 }
 
+#[derive(Debug, Default)]
+enum DeclaredGlobals {
+    #[default]
+    Absent,
+    One(GlobalFlags),
+    Duplicate,
+}
+
+/// Install the global group emitted by the root console annotation.
+#[doc(hidden)]
+pub fn declare_console_globals(commands: &mut Commands, flags: GlobalFlags) {
+    commands.scope.globals = match commands.scope.globals {
+        DeclaredGlobals::Absent => DeclaredGlobals::One(flags),
+        _ => DeclaredGlobals::Duplicate,
+    };
+}
+
 impl Commands {
     fn empty() -> Self {
         Self {
             scope: CommandSet {
                 entries: Vec::new(),
+                globals: DeclaredGlobals::Absent,
             },
         }
     }
@@ -100,7 +118,10 @@ impl Commands {
     pub fn compose(register: impl FnOnce(&mut Self)) -> Result<CommandSet, RegistrationError> {
         let mut commands = Self::empty();
         register(&mut commands);
-        commands.scope.validate()?;
+        commands.scope.validate(true)?;
+        if let Some(flags) = commands.scope.global_flags() {
+            project_global_options(&commands.scope, flags.inputs)?;
+        }
         Ok(commands.scope)
     }
 
@@ -177,9 +198,17 @@ impl Entry {
 #[derive(Debug)]
 pub struct CommandSet {
     pub(crate) entries: Vec<Entry>,
+    globals: DeclaredGlobals,
 }
 
 impl CommandSet {
+    pub(crate) fn global_flags(&self) -> Option<&GlobalFlags> {
+        match &self.globals {
+            DeclaredGlobals::One(flags) => Some(flags),
+            _ => None,
+        }
+    }
+
     /// Canonical names of immediate commands and groups, in registration order.
     pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
         self.entries
@@ -239,7 +268,13 @@ impl CommandSet {
             .find(|entry| entry.identity().matches(spelling))
     }
 
-    fn validate(&self) -> Result<(), RegistrationError> {
+    fn validate(&self, root: bool) -> Result<(), RegistrationError> {
+        match self.globals {
+            DeclaredGlobals::Duplicate => return Err(RegistrationError::DuplicateGlobalGroup),
+            DeclaredGlobals::One(_) if !root => return Err(RegistrationError::NestedGlobalGroup),
+            _ => {}
+        }
+
         validate_command_identities(self.entries.iter().map(Entry::identity)).map_err(
             |collision| RegistrationError::DuplicateSpelling {
                 spelling: collision.spelling.as_str(),
@@ -269,7 +304,7 @@ impl CommandSet {
                         return Err(RegistrationError::InvalidGroupName { name });
                     }
                     children
-                        .validate()
+                        .validate(false)
                         .map_err(|source| RegistrationError::InGroup {
                             group: name,
                             source: Box::new(source),
@@ -382,6 +417,10 @@ pub enum RegistrationError {
         /// The error in that group's scope.
         source: Box<RegistrationError>,
     },
+    /// A second application-wide flag group was supplied.
+    DuplicateGlobalGroup,
+    /// A global declaration was placed in a child group.
+    NestedGlobalGroup,
     /// Only named options can be projected into all scopes.
     GlobalOptionNotNamed {
         /// The non-option declaration name.
@@ -422,6 +461,12 @@ impl fmt::Display for RegistrationError {
             }
             Self::InvalidGroupName { name } => write!(f, "invalid command group name {name:?}"),
             Self::InGroup { group, source } => write!(f, "group '{group}': {source}"),
+            Self::DuplicateGlobalGroup => {
+                f.write_str("an application can declare only one global flag group")
+            }
+            Self::NestedGlobalGroup => {
+                f.write_str("declare global flags on the root console registration")
+            }
             Self::GlobalOptionNotNamed { input } => {
                 write!(f, "global input '{input}' is not a named option")
             }

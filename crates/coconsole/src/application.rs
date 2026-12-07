@@ -7,7 +7,7 @@ use coconsole_core::ApplicationIdentity;
 use crate::{
     CommandSet,
     commands::{CommandDescriptor, RegistrationError, validate_inputs},
-    execution::{execute_nested, execute_root},
+    execution::{execute_application, execute_root},
     text_output::write_process_result,
 };
 
@@ -108,10 +108,10 @@ pub struct CommandApplication {
 impl CommandApplication {
     /// Select and run one synchronous leaf from process arguments.
     pub fn run(self) -> ExitCode {
-        write_process_result(execute_nested(
+        write_process_result(execute_application(
             self.application.identity.name(),
             &self.commands,
-            &[],
+            self.commands.global_flags(),
             self.application.version.as_deref(),
             std::env::args_os(),
         ))

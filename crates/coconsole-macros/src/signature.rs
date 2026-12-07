@@ -15,6 +15,7 @@ pub(crate) enum Source {
     Positional,
     Flag,
     Grouped,
+    Globals,
     Injected,
 }
 
@@ -59,11 +60,21 @@ pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
         return Err(unsupported(variadic, "command handlers cannot be variadic"));
     }
 
-    let parameters = signature
+    let parameters: Vec<_> = signature
         .inputs
         .iter()
         .map(parameter)
         .collect::<Result<_>>()?;
+    if let Some(repeated) = parameters
+        .iter()
+        .filter(|parameter| parameter.source == Source::Globals)
+        .nth(1)
+    {
+        return Err(unsupported(
+            repeated.marker.expect("globals marker"),
+            "declare only one #[globals] parameter",
+        ));
+    }
     let output = match &signature.output {
         ReturnType::Default => Return::ImplicitUnit,
         ReturnType::Type(_, ty) => {
@@ -106,6 +117,14 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
     let (source, marker) = input_marker(&input.attrs, "command parameter")?;
 
     require_explicit_type(&input.ty)?;
+    if let (Source::Globals, Some(marker)) = (&source, marker)
+        && !matches!(marker.meta, syn::Meta::Path(_))
+    {
+        return Err(unsupported(
+            marker,
+            "use bare #[globals] for the application flag group",
+        ));
+    }
     if source == Source::Injected && matches!(ungroup(&input.ty), Type::Reference(_)) {
         return Err(unsupported(
             &input.ty,
@@ -135,6 +154,8 @@ pub(crate) fn input_marker<'a>(
             Source::Flag
         } else if path.is_ident("args") {
             Source::Grouped
+        } else if path.is_ident("globals") {
+            Source::Globals
         } else {
             continue;
         };

@@ -108,7 +108,7 @@ Run `cargo test -p coconsole --test executable_facade --locked` to verify
 real process stdout, stderr and exit status in a downstream minimal build.
 The executable slice covers native synchronous commands without injected
 services and the existing boolean default. Tokio, DI, JSON, custom output,
-authored default syntax, and global option declaration syntax are deferred.
+and authored default syntax are deferred. See SPEC-07 for global declarations.
 
 ### SPEC-06
 
@@ -158,8 +158,19 @@ Reproduce the adapter with `cargo test -p coconsole --test clap_adapter --locked
 It preflights metadata before building Clap, renders help from that metadata,
 and normalizes valid argv for the generated binders without invoking handlers.
 Declared defaults stay distinct from explicit input; typed conversion and typed
-default validation remain binding concerns. Public global declaration syntax,
-dispatch, and root/subcommand coexistence are outside the adapter slice.
+default validation remain binding concerns. Root/subcommand coexistence stays
+outside this slice.
+
+For a hierarchical application, define a single flag-only `#[derive(Args)]`
+group and add `#[coconsole::console(globals = GlobalFlags)]` to the root
+registration function in `console.rs`. Use the existing
+`Commands::compose(console::register)` path. A command can opt in to the typed
+group with a single `#[globals] flags: GlobalFlags` parameter; its other inputs
+remain local. A flag can declare long aliases with
+`#[flag(short = 'v', aliases = ["loud"])]`. Aliases do not change the canonical
+identity used to detect repeated occurrences. See the
+[downstream global executable](../../crates/coconsole/tests/fixtures/executable/src/bin/fixture-global)
+for declaration, help, binding, and placement.
 
 Reserve `--help` and `-h` in every command scope and `help` as a subcommand
 in a hierarchy. The `help` subcommand accepts a path, such as

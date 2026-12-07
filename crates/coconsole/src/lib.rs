@@ -4,6 +4,7 @@ pub use coconsole_macros::{Args, command};
 pub use commands::{CommandSet, Commands, RegistrationError};
 
 pub use application::{Application, CommandApplication, RootApplication};
+pub use coconsole_macros::console;
 
 mod application;
 mod commands;
@@ -22,11 +23,15 @@ pub mod __internal {
     //! semver-stable manual-API guarantee.
 
     pub use crate::application::root_descriptor;
+    pub use crate::commands::declare_console_globals;
     pub use crate::commands::{
         CommandDescriptor, ProjectedOptions, generated_command, generated_registration,
         project_global_options,
     };
-    pub use crate::execution::{SyncAdapter, SyncOutcome, execute_nested, execute_root};
+    pub use crate::execution::{
+        GlobalFlags, SyncAdapter, SyncOutcome, execute_nested, execute_root, generated_globals,
+        take_globals,
+    };
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };

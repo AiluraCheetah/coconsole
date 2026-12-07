@@ -12,7 +12,35 @@ use crate::{
 
 /// Generated callback for a synchronous command without injected services.
 #[doc(hidden)]
-pub type SyncAdapter = fn(&Invocation) -> Result<Box<dyn Any>, CommandError>;
+pub type SyncAdapter = fn(&Invocation, Option<Box<dyn Any>>) -> Result<Box<dyn Any>, CommandError>;
+
+/// Opaque application flag declaration produced by a flag-only `Args` derive.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct GlobalFlags {
+    pub(crate) inputs: &'static [PublicInput<'static>],
+    bind: fn(&Invocation) -> Result<Box<dyn Any>, CommandError>,
+}
+
+/// Pair the generated flag metadata and its typed binder.
+#[doc(hidden)]
+pub const fn generated_globals(
+    inputs: &'static [PublicInput<'static>],
+    bind: fn(&Invocation) -> Result<Box<dyn Any>, CommandError>,
+) -> GlobalFlags {
+    GlobalFlags { inputs, bind }
+}
+
+/// Move the opted-in global group into the selected handler.
+#[doc(hidden)]
+pub fn take_globals<T: 'static>(value: Option<Box<dyn Any>>) -> Result<T, CommandError> {
+    let value = value.ok_or_else(|| {
+        CommandError::general("command requires a declared application flag group")
+    })?;
+    value.downcast::<T>().map(|typed| *typed).map_err(|_| {
+        CommandError::general("command declares a different #[globals] type than the application")
+    })
+}
 
 /// An execution result before applying the process output policy.
 #[doc(hidden)]
@@ -36,7 +64,7 @@ where
     T: Into<OsString> + Clone,
 {
     execute(parse(Parser::root(root)?, version, args)?, |input| {
-        invoke(root_descriptor(root).sync_adapter(), input)
+        invoke(root_descriptor(root).sync_adapter(), input, None)
     })
 }
 
@@ -53,13 +81,43 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    execute_command_tree(name, commands, globals, None, version, args)
+}
+
+pub(crate) fn execute_application<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: Option<&GlobalFlags>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let inputs = globals.map_or(&[][..], |group| group.inputs);
+    execute_command_tree(name, commands, inputs, globals, version, args)
+}
+
+fn execute_command_tree<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    inputs: &'static [PublicInput<'static>],
+    globals: Option<&GlobalFlags>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
     execute(
-        parse(Parser::nested(name, commands, globals)?, version, args)?,
+        parse(Parser::nested(name, commands, inputs)?, version, args)?,
         |input| {
             let command = commands
                 .leaf(input.path(), |_| {})
                 .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
-            invoke(command.adapter, input)
+            invoke(command.adapter, input, globals)
         },
     )
 }
@@ -85,9 +143,14 @@ fn execute(
     }
 }
 
-fn invoke(adapter: Option<SyncAdapter>, input: &Invocation) -> Result<SyncOutcome, CommandError> {
+fn invoke(
+    adapter: Option<SyncAdapter>,
+    input: &Invocation,
+    globals: Option<&GlobalFlags>,
+) -> Result<SyncOutcome, CommandError> {
     let adapter = adapter.ok_or_else(|| {
         CommandError::general("command requires an execution path beyond the minimal sync executor")
     })?;
-    adapter(input).map(SyncOutcome::Returned)
+    let bound = globals.map(|group| (group.bind)(input)).transpose()?;
+    adapter(input, bound).map(SyncOutcome::Returned)
 }

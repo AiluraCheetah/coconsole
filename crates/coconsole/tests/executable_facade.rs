@@ -134,4 +134,70 @@ fn public_root_and_nested_apps_preserve_streams_display_paths_and_exit_codes() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported handler return"));
     assert!(!marker.exists());
+
+    // One declared group binds the same typed values at each nesting level.
+    let global = "fixture-global";
+    for args in [
+        ["--loud", "--jobs", "3", "project", "inspect", "target"],
+        ["project", "-v", "--jobs", "3", "inspect", "target"],
+        ["project", "inspect", "target", "--verbose", "--jobs", "3"],
+    ] {
+        let output = bins.run(global, &args, 0);
+        assert_eq!(output.stdout, b"target:true:3:false\n");
+        assert!(output.stderr.is_empty());
+    }
+    let output = bins.run(
+        global,
+        &["project", "inspect", "target", "--jobs", "3", "--detail"],
+        0,
+    );
+    assert_eq!(output.stdout, b"target:false:3:true\n");
+
+    // Alias/canonical repeats across levels and at one level are invalid.
+    for args in [
+        &[
+            "--verbose",
+            "--jobs",
+            "3",
+            "project",
+            "inspect",
+            "target",
+            "--loud",
+        ][..],
+        &[
+            "project",
+            "inspect",
+            "target",
+            "--jobs",
+            "3",
+            "--verbose",
+            "-v",
+        ][..],
+    ] {
+        let output = bins.run(global, args, 2);
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--verbose"));
+    }
+
+    // Typed validation occurs even when the selected handler ignores the group.
+    let output = bins.run(global, &["project", "plain", "--jobs", "bad"], 2);
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("jobs"));
+    let output = bins.run(global, &["project", "plain", "--jobs", "3", "--detail"], 2);
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--detail"));
+
+    let output = bins.run(global, &["project", "mismatch", "--jobs", "3"], 1);
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("different #[globals] type"));
+
+    // Display paths do not require values; help advertises only effective options.
+    let output = bins.run(global, &["project", "--help"], 0);
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("--verbose") && !help.contains("--detail"));
+    let output = bins.run(global, &["help", "project", "inspect"], 0);
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("--verbose") && help.contains("--detail"));
+    let output = bins.run(global, &["--version"], 0);
+    assert_eq!(output.stdout, b"fixture-global 0.1.0\n");
 }

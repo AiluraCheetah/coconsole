@@ -22,6 +22,7 @@ enum Kind {
     Group,
     Flag {
         short: Option<LitChar>,
+        aliases: Vec<LitStr>,
         switch: bool,
     },
 }
@@ -52,18 +53,13 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
             }
             signature::Source::Flag => {
                 let spelling = declared.replace('_', "-");
-                if spelling.split('-').any(|segment| {
-                    segment.is_empty()
-                        || !segment
-                            .bytes()
-                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-                }) {
+                if !valid_long_flag(&spelling) {
                     return Err(support::unsupported(
                         parameter.name,
                         "use lowercase snake_case for the named option",
                     ));
                 }
-                let short = short_flag(marker)?;
+                let FlagSpellings { short, aliases } = flag_spellings(marker)?;
                 if let Some(short) = &short
                     && !shorts.insert(short.value())
                 {
@@ -76,6 +72,7 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                     spelling,
                     Kind::Flag {
                         short,
+                        aliases,
                         switch: is_bool(parameter.ty),
                     },
                     "duplicate effective option name",
@@ -90,7 +87,7 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                 }
                 (declared.to_owned(), Kind::Group, "")
             }
-            signature::Source::Injected => continue,
+            signature::Source::Injected | signature::Source::Globals => continue,
         };
         if !matches!(kind, Kind::Group) && !names.insert(spelling.clone()) {
             return Err(support::unsupported(parameter.name, duplicate));
@@ -104,61 +101,111 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
     Ok(inputs)
 }
 
-fn short_flag(marker: &Attribute) -> Result<Option<LitChar>> {
-    match &marker.meta {
-        Meta::Path(_) => Ok(None),
-        Meta::List(list) => {
-            let mut short = None;
-            let options = support::parse_options(list.tokens.clone()).map_err(|error| {
-                Error::new(
-                    error.span(),
-                    "malformed flag options; use #[flag(short = 'x')]",
-                )
-            })?;
-            for option in options {
-                let Meta::NameValue(pair) = &option else {
-                    return Err(support::unsupported(
-                        &option,
-                        "use an explicit short option: short = 'x'",
-                    ));
-                };
-                if !pair.path.is_ident("short") {
-                    return Err(support::unsupported(
-                        &pair.path,
-                        "only 'short' is supported on #[flag]",
-                    ));
-                }
-                if short.is_some() {
-                    return Err(support::unsupported(
-                        &pair.path,
-                        "short option declared more than once",
-                    ));
-                }
+fn valid_long_flag(name: &str) -> bool {
+    name.split('-').all(|part| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    })
+}
+
+#[derive(Default)]
+struct FlagSpellings {
+    short: Option<LitChar>,
+    aliases: Vec<LitStr>,
+}
+
+fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
+    let mut spellings = FlagSpellings::default();
+    let options = match &marker.meta {
+        Meta::Path(_) => return Ok(spellings),
+        Meta::List(list) => support::parse_options(list.tokens.clone()).map_err(|error| {
+            Error::new(
+                error.span(),
+                "malformed flag options; use #[flag(short = 'x')]",
+            )
+        })?,
+        Meta::NameValue(_) => {
+            return Err(support::unsupported(
+                marker,
+                "use #[flag] or #[flag(short = 'x')]",
+            ));
+        }
+    };
+    let mut aliases_seen = false;
+    for option in options {
+        let Meta::NameValue(pair) = &option else {
+            return Err(support::unsupported(
+                &option,
+                "use an explicit short option: short = 'x'",
+            ));
+        };
+        if pair.path.is_ident("short") {
+            if spellings.short.is_some() {
+                return Err(support::unsupported(
+                    &pair.path,
+                    "short option declared more than once",
+                ));
+            }
+            let Expr::Lit(syn::ExprLit {
+                lit: Lit::Char(value),
+                ..
+            }) = &pair.value
+            else {
+                return Err(support::unsupported(
+                    &pair.value,
+                    "short option must be one ASCII letter or digit in single quotes",
+                ));
+            };
+            if !value.value().is_ascii_alphanumeric() {
+                return Err(support::unsupported(
+                    value,
+                    "short option must be one ASCII letter or digit",
+                ));
+            }
+            spellings.short = Some(value.clone());
+        } else if pair.path.is_ident("aliases") {
+            if aliases_seen {
+                return Err(support::unsupported(
+                    &pair.path,
+                    "flag aliases declared more than once",
+                ));
+            }
+            aliases_seen = true;
+            let Expr::Array(aliases) = &pair.value else {
+                return Err(support::unsupported(
+                    &pair.value,
+                    "flag aliases must be an array of strings",
+                ));
+            };
+            for alias in &aliases.elems {
                 let Expr::Lit(syn::ExprLit {
-                    lit: Lit::Char(value),
+                    lit: Lit::Str(alias),
                     ..
-                }) = &pair.value
+                }) = alias
                 else {
                     return Err(support::unsupported(
-                        &pair.value,
-                        "short option must be one ASCII letter or digit in single quotes",
+                        alias,
+                        "flag alias must be a string literal",
                     ));
                 };
-                if !value.value().is_ascii_alphanumeric() {
+                if !valid_long_flag(&alias.value()) {
                     return Err(support::unsupported(
-                        value,
-                        "short option must be one ASCII letter or digit",
+                        alias,
+                        "flag alias must be lowercase kebab-case without leading dashes",
                     ));
                 }
-                short = Some(value.clone());
+                spellings.aliases.push(alias.clone());
             }
-            Ok(short)
+        } else {
+            return Err(support::unsupported(
+                &pair.path,
+                "only 'short' and 'aliases' are supported on #[flag]",
+            ));
         }
-        Meta::NameValue(_) => Err(support::unsupported(
-            marker,
-            "use #[flag] or #[flag(short = 'x')]",
-        )),
     }
+    Ok(spellings)
 }
 
 fn is_bool(ty: &Type) -> bool {
@@ -188,7 +235,7 @@ pub(crate) fn metadata(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
                     members: #facade::__internal::ArgumentGroup::<#ty>::inputs(&<#ty>::__COCONSOLE_ARGS),
                 })
             }
-            Kind::Flag { short, switch } => {
+            Kind::Flag { short, aliases, switch } => {
                 let short = short.as_ref().map_or_else(
                     || quote!(::core::option::Option::None),
                     |short| quote!(#facade::__internal::ShortFlag::new(#short)),
@@ -200,7 +247,7 @@ pub(crate) fn metadata(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
                 };
                 quote!(#facade::__internal::InputKind::Flag {
                     short: #short,
-                    aliases: &[],
+                    aliases: &[#(#facade::__internal::CommandName::new(#aliases)),*],
                     mode: #facade::__internal::FlagMode::#mode,
                 })
             }
@@ -354,7 +401,8 @@ pub(crate) fn strip_markers(function: &mut ItemFn) {
             argument.attrs.retain(|attr| {
                 !(attr.path().is_ident("arg")
                     || attr.path().is_ident("flag")
-                    || attr.path().is_ident("args"))
+                    || attr.path().is_ident("args")
+                    || attr.path().is_ident("globals"))
             });
         }
     }
@@ -417,17 +465,34 @@ pub(crate) fn sync_adapter(
         }
     }
 
+    let wants_globals = analysis
+        .parameters
+        .iter()
+        .any(|p| p.source == signature::Source::Globals);
+    let globals = fresh_local(if wants_globals { "globals" } else { "_globals" });
+    let mut locals = arguments.iter();
+    let handler_arguments = analysis.parameters.iter().map(|parameter| {
+        if parameter.source == signature::Source::Globals {
+            let ty = parameter.ty;
+            quote_spanned!(ty.span()=> #facade::__internal::take_globals::<#ty>(#globals)?)
+        } else {
+            let local = locals.next().expect("local CLI input");
+            quote!(#local)
+        }
+    });
+
     quote! {
         #[doc(hidden)]
         fn __invoke_sync(
             #input: &#facade::__internal::Invocation,
+            #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
         ) -> ::core::result::Result<
             ::std::boxed::Box<dyn ::std::any::Any>,
             #facade::__internal::CommandError,
         > {
             #facade::__internal::invoke_native(|| {
                 #(#bind)*
-                ::core::result::Result::Ok(#handler(#(#arguments),*))
+                ::core::result::Result::Ok(#handler(#(#handler_arguments),*))
             })
         }
     }

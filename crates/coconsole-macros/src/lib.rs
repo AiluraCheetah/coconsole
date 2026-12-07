@@ -37,3 +37,14 @@ pub fn args(item: TokenStream) -> TokenStream {
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
+
+/// Declare the application-wide flag group on the root registration function.
+#[proc_macro_attribute]
+pub fn console(args: TokenStream, item: TokenStream) -> TokenStream {
+    let function = parse_macro_input!(item as syn::ItemFn);
+    console::expand(args.into(), function)
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
+mod console;

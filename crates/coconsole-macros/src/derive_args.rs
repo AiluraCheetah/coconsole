@@ -45,7 +45,10 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                     "nested Args groups are not supported; use #[arg] or #[flag] on a leaf field",
                 ));
             }
-            if source == signature::Source::Injected {
+            if matches!(
+                source,
+                signature::Source::Injected | signature::Source::Globals
+            ) {
                 return Err(support::unsupported(
                     field_name,
                     "Args fields require #[arg] or #[flag]",
@@ -70,8 +73,17 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         let bind = inputs::bind_value(item, &facade, &pos, &flags);
         quote!(#name: #bind)
     });
+    let globals = fields.iter().all(|field| field.source == signature::Source::Flag).then(|| quote! {
+        /// Generated flag-only declaration for application-wide options.
+        pub const GLOBAL_FLAGS: #facade::__internal::GlobalFlags =
+            #facade::__internal::generated_globals(Self::__COCONSOLE_ARGS.inputs(), |input| {
+                Self::__COCONSOLE_ARGS.bind(&mut ::core::iter::empty(), &mut |name| input.option(name))
+                    .map(|value| ::std::boxed::Box::new(value) as ::std::boxed::Box<dyn ::std::any::Any>)
+            });
+    });
     Ok(quote! {
         impl #name {
+            #globals
             #[doc(hidden)]
             pub const __COCONSOLE_ARGS: #facade::__internal::ArgumentGroup<Self> =
                 #facade::__internal::generated_args(#metadata, |#pos, #flags| {
