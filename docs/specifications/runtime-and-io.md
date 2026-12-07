@@ -83,3 +83,8 @@ Verify with
 only supplies signals, cooperative cancellation and lifecycle behavior. It
 does not supervise processes or schedule work. REPL support is deferred
 pending demonstrated demand.
+
+### SPEC-27
+
+**Optional prompt provider.** Interactive prompting is optional. Inquire is the sole official provider; third parties may implement the public, provider-neutral PromptProvider extension contract without depending on Clap or Inquire. The application composition root is the sole declarative registration point (including standalone root applications). At most one provider is selected and instantiated per application before execution; its identity is immutable for the application's lifetime. No command/group overrides, DI replacements, hooks, flags, environment/config switches, runtime setters or fallback providers. Isolated tests may compose a different application root, never replace a running provider. Contracts must be usable without pulling Inquire into the dependency graph. Validate capabilities before execution and reject duplicate registrations. Exact feature names, signatures and construction mechanics require evidence; no parallel manual registration API.
+Implementation of advanced prompting remains post-MVP (Stage 12); Stage 06 preserves the boundary.

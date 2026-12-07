@@ -19,7 +19,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 06.01 | Input abstraction | Input interface |
 | 06.02 | Output abstraction | Output interface |
 | 06.03 | Stream management | stdin/stdout/stderr |
-| 06.04 | Console facade | Composed Console |
+| 06.04 | Console facade | Composed Console; reserve root-only immutable optional prompt provider boundary (ADR-27) |
 | 06.05 | Text messages | Info, warnings and errors |
 | 06.06 | Terminal capabilities | Terminal and pipe detection |
 | 06.07 | ANSI styling | Text colors and styles |
@@ -34,6 +34,10 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 06.16 | Secret redaction | Prevent sensitive disclosure |
 | 06.17 | Output failure handling | Broken pipes and write errors |
 | 06.18 | Output integration | Integrate lifecycle and results |
+
+## Prompt provider boundary
+
+Preserve the root-only immutable provider contract in the Console facade and noninteractive policy. Do not implement Inquire or advanced prompts in Stage 06; Stage 12 owns the optional provider implementation and conformance suite. No runtime provider replacement or parser coupling.
 
 ## Completion gate
 

@@ -43,6 +43,10 @@ Status: approved design contracts unless marked pending. These grouped records c
 - ADR-25: Relative and absolute performance budgets established after benchmarks; CI regression checks with measured tolerances.
 - ADR-26: Rust 2024, stable Rust, MSRV determined by needs/dependencies (at least 1.85). Linux/Windows/macOS. Coordinated crate versions initially, documented breaking changes in alpha. Public GitHub/crates.io distribution, English documentation and Rustdoc. MIT OR Apache-2.0 target.
 
+## Prompt provider
+
+- ADR-27: Interactive prompting is optional. Inquire is the sole official provider; third parties may implement the public, provider-neutral PromptProvider extension contract without depending on Clap or Inquire. The application composition root is the sole declarative registration point (including standalone root applications). At most one provider is selected and instantiated per application before execution; its identity is immutable for the application's lifetime. No command/group overrides, DI replacements, hooks, flags, environment/config switches, runtime setters or fallback providers. Isolated tests may compose a different application root, never replace a running provider. Contracts must be usable without pulling Inquire into the dependency graph. Validate capabilities before execution and reject duplicate registrations. Exact feature names, signatures and construction mechanics require evidence; no parallel manual registration API.
+
 ## Superseded decisions and rejected options
 
 - Laravel Rust dependency/fork; public Bag/partial Bag; mandatory Inject wrapper; universal Arc injection; silent singleton cloning.

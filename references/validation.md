@@ -25,3 +25,6 @@ Scope creep; ownership and DI deadlocks; procedural macro complexity; hidden run
 
 ## Roadmap
 0 foundation/specs/POCs; 1 execution core; 2 DI and async; 3 hooks/output/metadata; 4 configuration/testing/scaffolding; 5 dogfooding, benchmarks, portability, docs and alpha release. MVP includes root and grouped commands, typed inputs, DI, optional async, hooks, text/JSON, TOML/env, testing, basic introspection and scaffolding. Advanced prompts/progress, scoped services, MCP/skills and discovery deferred.
+
+## Prompt provider evidence (post-MVP)
+Validate root-only registration, duplicate rejection, immutable provider identity, standalone root composition, custom provider without Inquire, no Clap dependency in the provider contract, cancellation, terminal restoration, secret handling, noninteractive and JSON stream safety. Use a test provider and shared conformance tests. Advanced prompt implementation remains deferred.

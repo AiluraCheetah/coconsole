@@ -32,3 +32,7 @@ Canonical effective metadata drives parser, help, completion and machine introsp
 
 ## Features
 Macros mandatory; default JSON. Optional async (Tokio), multithread, config, schema, dotenv, prompts, progress, tracing. Exact feature names/wiring and candidate libraries remain provisional. No TUI features. Check feature unification and actual dependency graphs. Generated code may require public-but-hidden technical contracts; this is not a supported manual API. Validate macro hygiene, renamed dependencies, visibility, cfg and reexports.
+
+## Prompt provider composition
+
+Interactive prompting is optional. Inquire is the sole official provider; third parties may implement the public, provider-neutral PromptProvider extension contract without depending on Clap or Inquire. The application composition root is the sole declarative registration point (including standalone root applications). At most one provider is selected and instantiated per application before execution; its identity is immutable for the application's lifetime. No command/group overrides, DI replacements, hooks, flags, environment/config switches, runtime setters or fallback providers. Isolated tests may compose a different application root, never replace a running provider. Contracts must be usable without pulling Inquire into the dependency graph. Validate capabilities before execution and reject duplicate registrations. Exact feature names, signatures and construction mechanics require evidence; no parallel manual registration API.

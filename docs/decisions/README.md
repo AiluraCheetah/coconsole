@@ -13,7 +13,7 @@ It is not a prototype report.
 
 ## Accepted baseline
 
-All 26 IDs match the original register. “Accepted” is a design status, not an
+The initial 26 IDs match the original register; subsequent decisions extend it. “Accepted” is a design status, not an
 assertion of implementation, compilation, test, or benchmark results.
 
 | ID | Decision | Status | Requirement |
@@ -44,3 +44,4 @@ assertion of implementation, compilation, test, or benchmark results.
 | [ADR-24](ADR-24.md) | Isolated application testing | Accepted | [SPEC-24](../specifications/quality-and-packaging.md#spec-24) |
 | [ADR-25](ADR-25.md) | Evidence-based performance budgets | Accepted | [SPEC-25](../specifications/quality-and-packaging.md#spec-25) |
 | [ADR-26](ADR-26.md) | Platform, release, licensing and MSRV | Accepted | [SPEC-26](../specifications/quality-and-packaging.md#spec-26) |
+| [ADR-27](ADR-27.md) | Root-bound immutable prompt provider | Accepted | [SPEC-27](../specifications/runtime-and-io.md#spec-27) |
