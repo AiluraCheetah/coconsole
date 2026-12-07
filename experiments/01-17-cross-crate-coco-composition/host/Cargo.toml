@@ -1,0 +1,18 @@
+[package]
+name = "coco-host"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coconsole = { path = "../../../crates/coconsole" }
+coco-a = { package = "coco-a", path = "../a" }
+coco-b = { package = "coco-b", path = "../b" }
+coco-base = { package = "coco-base", path = "../base" }
+
+[[bin]]
+name = "coco-host"
+path = "src/main.rs"
+
+[dev-dependencies]

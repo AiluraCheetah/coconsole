@@ -1,0 +1,13 @@
+[package]
+name = "coco-base"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+coconsole = { path = "../../../crates/coconsole" }
+
+[lib]
+name = "coco_base"
+path = "src/lib.rs"
