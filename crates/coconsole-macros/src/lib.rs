@@ -11,6 +11,7 @@ mod inputs;
 mod service;
 mod signature;
 mod support;
+mod type_check;
 
 /// Declare a command on a function, or a named reuse on a unit struct.
 /// The original handler remains callable; register either generated companion
