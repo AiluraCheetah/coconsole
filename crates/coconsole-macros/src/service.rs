@@ -132,6 +132,7 @@ pub(crate) fn expand(
             (**ty).clone()
         }
     };
+    let service_identity_ty = result_success_type(&output).unwrap_or_else(|| output.clone());
 
     let facade = support::facade_path(name.span())?;
     let raw = name.to_string();
@@ -211,9 +212,9 @@ pub(crate) fn expand(
         #(#gates)*
         #[doc(hidden)]
         #[allow(non_upper_case_globals)]
-        #inner_vis const #hidden: #facade::__internal::ServiceDescriptor<#output, #invocation_ty> =
+        #inner_vis const #hidden: #facade::__internal::ServiceDescriptor<#service_identity_ty, #invocation_ty> =
             #facade::__internal::ServiceDescriptor::generated(
-                #facade::__internal::ServiceIdentity::<#output>::new(#service_name),
+                #facade::__internal::ServiceIdentity::<#service_identity_ty>::new(#service_name),
                 #facade::__internal::ServiceLifetime::#lifetime,
                 #mode,
                 &[#(#dep_entries),*],
@@ -275,6 +276,46 @@ fn option_inner(ty: &Type) -> Option<&Type> {
             && segments[1].ident == "option"
             && segments[2].ident == "Option");
     is_option.then_some(inner)
+}
+
+/// Extracts `T` from `Result<T, E>` (or std/core qualified) for service identity.
+///
+/// A fallible constructor returns `Result<T, E>` but the service identity is
+/// the successful output `T`; resolution propagates the constructor error.
+fn result_success_type(ty: &Type) -> Option<Type> {
+    let Type::Path(path) = ungroup(ty) else {
+        return None;
+    };
+    if path.qself.is_some() {
+        return None;
+    }
+    let segment = path.path.segments.last()?;
+    if segment.ident != "Result" {
+        return None;
+    }
+    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
+    let mut iter = args.args.iter();
+    let ok = match iter.next()? {
+        syn::GenericArgument::Type(ty) => ty.clone(),
+        _ => return None,
+    };
+    // Require an explicit error type argument.
+    match iter.next()? {
+        syn::GenericArgument::Type(_) => {}
+        _ => return None,
+    }
+    if iter.next().is_some() {
+        return None;
+    }
+    let segments = &path.path.segments;
+    let is_result = segments.len() == 1
+        || (segments.len() == 3
+            && (segments[0].ident == "std" || segments[0].ident == "core")
+            && segments[1].ident == "result"
+            && segments[2].ident == "Result");
+    is_result.then_some(ok)
 }
 
 fn is_input_marker(path: &syn::Path) -> bool {

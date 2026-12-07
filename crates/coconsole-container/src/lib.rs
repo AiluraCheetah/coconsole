@@ -415,6 +415,88 @@ impl Services {
     }
 }
 
+/// Error returned when a service cannot be resolved through the frozen registry.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ResolveError<E> {
+    /// No declaration with this name is registered.
+    Missing { name: &'static str },
+    /// The stored descriptor does not match the requested service/invocation.
+    TypeMismatch { name: &'static str },
+    /// The service is not a transient.
+    LifetimeMismatch {
+        name: &'static str,
+        found: ServiceLifetime,
+    },
+    /// The service constructor is not synchronous.
+    ModeMismatch {
+        name: &'static str,
+        found: ConstructorMode,
+    },
+    /// The constructor ran and returned an error; no fallback instance exists.
+    Constructor(E),
+}
+
+impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Missing { name } => write!(formatter, "service '{name}' is not registered"),
+            Self::TypeMismatch { name } => {
+                write!(
+                    formatter,
+                    "service '{name}' does not match the requested type"
+                )
+            }
+            Self::LifetimeMismatch { name, found } => write!(
+                formatter,
+                "service '{name}' has lifetime {found:?}, not transient"
+            ),
+            Self::ModeMismatch { name, found } => write!(
+                formatter,
+                "service '{name}' has constructor mode {found:?}, not sync"
+            ),
+            Self::Constructor(error) => write!(formatter, "service constructor failed: {error}"),
+        }
+    }
+}
+
+impl<E: std::error::Error + 'static> std::error::Error for ResolveError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Constructor(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+/// Calls a synchronous no-dependency constructor and returns its owned output.
+///
+/// The trait is implemented for infallible (`fn() -> T`) and fallible
+/// (`fn() -> Result<T, E>`) function pointers. It is a resolution mechanism,
+/// not a registration or manual-factory API.
+pub trait SyncTransientConstructor<T> {
+    /// The constructor failure type.
+    type Error;
+
+    /// Invokes the constructor.
+    fn call(&self) -> Result<T, Self::Error>;
+}
+
+impl<T> SyncTransientConstructor<T> for fn() -> T {
+    type Error = core::convert::Infallible;
+
+    fn call(&self) -> Result<T, Self::Error> {
+        Ok((*self)())
+    }
+}
+
+impl<T, E> SyncTransientConstructor<T> for fn() -> Result<T, E> {
+    type Error = E;
+
+    fn call(&self) -> Result<T, Self::Error> {
+        (*self)()
+    }
+}
+
 /// Immutable service registry produced by [`Services::freeze`].
 ///
 /// Sealed lookups return the same registered descriptors. This type has no
@@ -484,6 +566,59 @@ impl FrozenServices {
             .iter()
             .find(|entry| entry.name == identity.name())
             .and_then(|entry| entry.descriptor.as_any().downcast_ref())
+    }
+
+    /// Resolves a synchronous transient service, constructing a new owned `T`.
+    ///
+    /// Each call invokes the constructor and returns a separately constructed
+    /// value; no instance is cached or reused. Dependencies declared by the
+    /// descriptor remain in declared order in the invocation contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ResolveError`] when the service is missing, the stored
+    /// descriptor does not match the requested service/invocation, the
+    /// descriptor is not a synchronous transient, or the constructor returns
+    /// an error.
+    pub fn resolve_transient<T: 'static, I: SyncTransientConstructor<T> + 'static>(
+        &self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<T, ResolveError<I::Error>> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.name == identity.name());
+        let Some(entry) = entry else {
+            return Err(ResolveError::Missing {
+                name: identity.name(),
+            });
+        };
+        let Some(descriptor) = entry
+            .descriptor
+            .as_any()
+            .downcast_ref::<ServiceDescriptor<T, I>>()
+        else {
+            return Err(ResolveError::TypeMismatch {
+                name: identity.name(),
+            });
+        };
+        if descriptor.lifetime() != ServiceLifetime::Transient {
+            return Err(ResolveError::LifetimeMismatch {
+                name: identity.name(),
+                found: descriptor.lifetime(),
+            });
+        }
+        if descriptor.constructor_mode() != ConstructorMode::Sync {
+            return Err(ResolveError::ModeMismatch {
+                name: identity.name(),
+                found: descriptor.constructor_mode(),
+            });
+        }
+        descriptor
+            .invocation()
+            .as_inner()
+            .call()
+            .map_err(ResolveError::Constructor)
     }
 
     fn names(&self) -> Vec<&'static str> {

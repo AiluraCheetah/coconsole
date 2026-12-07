@@ -29,6 +29,11 @@ mod declarations {
         CONSTRUCTIONS.fetch_add(1, Ordering::SeqCst);
         Unregistered
     }
+
+    #[service]
+    pub fn counter_free_cache() -> Cache {
+        Cache
+    }
 }
 
 #[test]
@@ -115,4 +120,76 @@ fn freeze_preserves_generated_descriptors_without_constructing_services() {
         Some(&declarations::singleton_store::SERVICE)
     );
     assert_eq!(CONSTRUCTIONS.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn resolves_fallible_generated_transient_and_propagates_constructor_error() {
+    mod fallible {
+        use coconsole::service;
+
+        #[derive(Debug)]
+        pub struct Thing {
+            pub id: u32,
+        }
+
+        #[derive(Debug, PartialEq, Eq)]
+        pub struct BuildError(pub &'static str);
+
+        impl core::fmt::Display for BuildError {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+
+        impl std::error::Error for BuildError {}
+
+        #[service]
+        pub fn ok_thing() -> Result<Thing, BuildError> {
+            Ok(Thing { id: 7 })
+        }
+
+        #[service]
+        pub fn broken_thing() -> Result<Thing, BuildError> {
+            Err(BuildError("boom"))
+        }
+    }
+
+    let mut services = Services::new();
+    services.register(fallible::ok_thing::SERVICE).unwrap();
+    services.register(fallible::broken_thing::SERVICE).unwrap();
+    let registry = services.freeze();
+
+    let ok = registry
+        .resolve_transient::<
+            fallible::Thing,
+            fn() -> Result<fallible::Thing, fallible::BuildError>,
+        >(fallible::ok_thing::SERVICE.identity())
+        .expect("ok_thing resolves");
+    assert_eq!(ok.id, 7);
+
+    let Err(err) = registry.resolve_transient::<
+        fallible::Thing,
+        fn() -> Result<fallible::Thing, fallible::BuildError>,
+    >(fallible::broken_thing::SERVICE.identity()) else {
+        panic!("broken_thing must fail");
+    };
+    assert!(matches!(
+        err,
+        coconsole::ResolveError::Constructor(fallible::BuildError("boom"))
+    ));
+}
+
+#[test]
+fn resolves_infallible_generated_transient() {
+    let mut services = Services::new();
+    services
+        .register(declarations::counter_free_cache::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    let _cache = registry
+        .resolve_transient::<declarations::Cache, fn() -> declarations::Cache>(
+            declarations::counter_free_cache::SERVICE.identity(),
+        )
+        .expect("counter_free_cache resolves");
 }
