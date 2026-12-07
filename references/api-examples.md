@@ -65,9 +65,12 @@ let status = coconsole::Application::new("app").commands(commands).run();
 ~~~
 
 Groups use ordinary Rust composition functions. There is no discovery or
-second registration syntax. Registration/annotation naming syntax is
-deferred; the [command hierarchy test](../crates/coconsole/tests/command_hierarchy.rs)
-covers names and resolution separately.
+second registration syntax. For a named command, `#[command(name = "deploy",
+aliases = ["ship"])]` declares the explicit spelling and alias. To reuse the command under a different name, declare
+`#[command(reuse = deploy_project, name = "release")] struct Release;` in
+`console.rs` and call `commands.register(Release::COMMAND)`. The same registry
+uses `release` instead of `deploy`; `ship` remains an alias. The suppressed
+spellings are not implicit aliases.
 
 ## Grouped arguments and flags (supported)
 
@@ -103,10 +106,10 @@ cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project c
 cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project ci build linux -r
 ~~~
 
-## Defaults, aliases, and services (future)
+## Defaults and services (future)
 
-Do not use the proposed `#[flag(default = 4)]` form or assume that `b` aliases
-`build`: neither is accepted by this public facade. Bare `#[flag(short)]`
+Do not use the proposed `#[flag(default = 4)]` form, or assume that `b` aliases
+`build` without an explicit command alias. Bare `#[flag(short)]`
 is not supported; use an explicit character as shown above. Service
 declarations and injection below illustrate the target design only.
 

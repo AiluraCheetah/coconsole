@@ -23,7 +23,8 @@ pub mod __internal {
 
     pub use crate::application::root_descriptor;
     pub use crate::commands::{
-        CommandDescriptor, ProjectedOptions, generated_command, project_global_options,
+        CommandDescriptor, ProjectedOptions, generated_command, generated_registration,
+        project_global_options,
     };
     pub use crate::execution::{SyncAdapter, SyncOutcome, execute_nested, execute_root};
     pub use crate::flag_rules::{

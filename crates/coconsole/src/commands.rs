@@ -24,6 +24,7 @@ pub struct CommandDescriptor<D> {
     declaration: D,
     read_metadata: fn(&D) -> CommandMetadata<'static>,
     adapter: Option<SyncAdapter>,
+    registration_name: Option<CommandName<'static>>,
 }
 
 impl<D> CommandDescriptor<D> {
@@ -32,7 +33,7 @@ impl<D> CommandDescriptor<D> {
     }
 
     pub(crate) fn metadata(&self) -> CommandMetadata<'static> {
-        (self.read_metadata)(&self.declaration)
+        (self.read_metadata)(&self.declaration).resolve_names(None, self.registration_name, None)
     }
 }
 
@@ -67,7 +68,18 @@ pub const fn generated_command<D>(
         declaration,
         read_metadata,
         adapter,
+        registration_name: None,
     }
+}
+
+/// Apply a naming declaration emitted for composition, not a manual API.
+#[doc(hidden)]
+pub const fn generated_registration<D>(
+    mut descriptor: CommandDescriptor<D>,
+    name: &'static str,
+) -> CommandDescriptor<D> {
+    descriptor.registration_name = Some(CommandName::new(name));
+    descriptor
 }
 
 /// Collects command declarations explicitly during application composition.
@@ -238,12 +250,22 @@ impl CommandSet {
         for entry in &self.entries {
             let name = entry.identity().effective_name().as_str();
             match entry {
-                Entry::Command(command) => validate_inputs(&command.metadata)?,
-                Entry::Group { children, .. } => {
-                    if name.is_empty()
-                        || name.starts_with('-')
-                        || name.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+                Entry::Command(command) => {
+                    let identity = command.metadata.identity();
+                    for spelling in core::iter::once(identity.effective_name())
+                        .chain(identity.aliases().iter().copied())
                     {
+                        if !spelling.is_cli_token() {
+                            return Err(RegistrationError::InvalidCommandSpelling {
+                                command: identity.declared_name().as_str(),
+                                spelling: spelling.as_str(),
+                            });
+                        }
+                    }
+                    validate_inputs(&command.metadata)?;
+                }
+                Entry::Group { children, .. } => {
+                    if !CommandName::new(name).is_cli_token() {
                         return Err(RegistrationError::InvalidGroupName { name });
                     }
                     children
@@ -341,6 +363,13 @@ pub enum RegistrationError {
         /// The later declaration's Rust name.
         second: &'static str,
     },
+    /// A command name or alias was not a single non-option token.
+    InvalidCommandSpelling {
+        /// The Rust declaration name.
+        command: &'static str,
+        /// The invalid effective name or alias.
+        spelling: &'static str,
+    },
     /// A group name was not a single non-option token.
     InvalidGroupName {
         /// The invalid group name.
@@ -385,6 +414,12 @@ impl fmt::Display for RegistrationError {
                 f,
                 "command spelling '{spelling}' is shared by '{first}' and '{second}'",
             ),
+            Self::InvalidCommandSpelling { command, spelling } => {
+                write!(
+                    f,
+                    "invalid CLI spelling {spelling:?} for command '{command}'"
+                )
+            }
             Self::InvalidGroupName { name } => write!(f, "invalid command group name {name:?}"),
             Self::InGroup { group, source } => write!(f, "group '{group}': {source}"),
             Self::GlobalOptionNotNamed { input } => {

@@ -1,7 +1,7 @@
 //! Procedural macros used by the Coconsole declarative facade.
 
 use proc_macro::TokenStream;
-use syn::{ItemFn, parse_macro_input};
+use syn::{Item, parse_macro_input};
 
 mod command;
 mod derive_args;
@@ -10,11 +10,21 @@ mod inputs;
 mod signature;
 mod support;
 
-/// Expose a command declaration without replacing the annotated function.
+/// Declare a command on a function, or a named reuse on a unit struct.
+/// The original handler remains callable; register either generated companion
+/// through the same `Commands::register` method.
 #[proc_macro_attribute]
 pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
-    let function = parse_macro_input!(item as ItemFn);
-    command::expand(args.into(), function)
+    let item = parse_macro_input!(item as Item);
+    let expanded = match item {
+        Item::Fn(function) => command::expand(args.into(), function),
+        Item::Struct(registration) => command::expand_registration(args.into(), registration),
+        other => Err(support::unsupported(
+            &other,
+            "#[command] requires a handler function or a unit struct for named reuse",
+        )),
+    };
+    expanded
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }

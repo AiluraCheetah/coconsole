@@ -22,7 +22,8 @@ fn build(#[args] input: BuildInputs) -> String {
 
 type Status = ExitCode;
 
-#[command]
+// Annotated spelling is replaced at registration; explicit alias remains.
+#[command(name = "show-status", aliases = ["st"])]
 fn status() -> Status {
     ExitCode::from(7)
 }

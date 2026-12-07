@@ -41,9 +41,8 @@ Reproduce valid and invalid routes with
 `cargo test -p coconsole --test command_hierarchy --locked` and the flat
 registration guarantee with
 `cargo test -p coconsole --test explicit_registration --locked`. The hierarchy
-fixture renders help paths from the validated tree. Public alias declaration
-syntax, Clap integration, production help, root coexistence and runtime dispatch
-are outside this slice. See SPEC-07 for the global option metadata contract.
+fixture renders help paths from the validated tree. See SPEC-03 for public name
+and alias declarations, and SPEC-07 for the global option metadata contract.
 
 ### SPEC-03
 
@@ -55,6 +54,20 @@ parsing, help and introspection.
 Overridden spellings are not implicit aliases. Check effective names and
 explicit aliases for duplicates within the same command scope before lookup.
 Independent scopes may reuse a spelling.
+
+Declare optional spellings on the handler, for example
+`#[command(name = "deploy", aliases = ["ship"])]`. In `console.rs`, the same
+registration path consumes a declarative reuse under a different name:
+`#[command(reuse = deploy_project, name = "release")] struct Release;`, then
+`commands.register(Release::COMMAND)`. This changes only the canonical name
+for that registration. The tree exposes
+and dispatches `release` and retains `ship` as an explicit alias. Neither
+`deploy` nor the inferred `deploy-project` becomes an alias. Explicit names
+and aliases are single non-option tokens. The standalone executable name
+still comes from `Application::new`.
+
+Verify registration with `cargo test -p coconsole --test command_naming --locked`
+and dispatch/help with the downstream executable fixture.
 
 ### SPEC-04
 

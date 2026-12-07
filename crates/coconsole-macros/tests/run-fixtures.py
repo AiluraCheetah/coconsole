@@ -112,7 +112,7 @@ def main():
         run_case(
             work / "command-options", work / "target", "renamed_facade", "command-options.rs",
             errors={
-                ("command attribute options are not supported yet", 4, b'name = "custom"'),
+                ("unknown command option; use name or aliases", 4, b'rename = "custom"'),
                 ("use bare #[args] for an explicit argument group", 9, b"#[args(prefix)]"),
             },
         )
@@ -121,7 +121,7 @@ def main():
             errors={
                 ("duplicate #[command] activation; keep only one command attribute", 5, b"#[command]"),
                 ("duplicate #[command] activation; keep only one command attribute", 10, b"#[renamed_facade::command]"),
-                ("malformed command options; use bare #[command]", 14, b'"build"'),
+                ('malformed command options; use name = "..." or aliases = ["..."]', 14, b'"build"'),
                 ("malformed flag options; use #[flag(short = 'x')]", 19, b"'j'"),
                 ("use only one input marker per Args field", 25, b"#[flag]"),
             },

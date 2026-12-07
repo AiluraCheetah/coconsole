@@ -109,6 +109,18 @@ fn public_root_and_nested_apps_preserve_streams_display_paths_and_exit_codes() {
     let output = bins.run(nested, &["project", "ci", "status"], 7);
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
 
+    // The canonical registration name and its explicit alias select one command.
+    let output = bins.run(nested, &["project", "ci", "st"], 7);
+    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    let output = bins.run(nested, &["project", "ci", "show-status"], 2);
+    assert!(output.stdout.is_empty());
+    let output = bins.run(nested, &["project", "ci", "--help"], 0);
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("status") && help.contains("[alias: st]"));
+    assert!(!help.contains("show-status"));
+    let output = bins.run(nested, &["help", "project", "ci", "st"], 0);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("project ci status"));
+
     // Help bypasses return eligibility; invocation rejects before I/O.
     let output = bins.run(nested, &["help", "project", "ci", "unsupported"], 0);
     assert!(String::from_utf8_lossy(&output.stdout).contains("<marker>"));

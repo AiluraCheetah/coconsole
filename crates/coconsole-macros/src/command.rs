@@ -2,23 +2,12 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Attribute, Error, ItemFn, LitStr, Meta, Path, Result};
+use syn::{Attribute, Error, Expr, ItemFn, ItemStruct, Lit, LitStr, Meta, Path, Result};
 
 use crate::{descriptor, inputs, signature, support};
 
 pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStream> {
-    let options = support::parse_options(args).map_err(|error| {
-        Error::new(
-            error.span(),
-            "malformed command options; use bare #[command]",
-        )
-    })?;
-    if let Some(option) = options.first() {
-        return Err(support::unsupported(
-            option,
-            "command attribute options are not supported yet",
-        ));
-    }
+    let options = Naming::parse(args)?;
 
     let sig = &function.sig;
     let name = &sig.ident;
@@ -26,17 +15,18 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let analysis = signature::analyze(sig)?;
     let public_inputs = inputs::collect(&analysis.parameters)?;
 
-    // Only the already-defined common Rust naming form is supported here;
-    // custom names and aliases are owned by stage 03.09.
+    // Preserve the authored Rust identity even when the CLI spelling is explicit.
     let raw = name.to_string();
     let declared = raw.strip_prefix("r#").unwrap_or(&raw);
     let parts = declared.split('_');
-    if !parts.clone().all(|part| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-    }) {
+    if options.name.is_none()
+        && !parts.clone().all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+    {
         return Err(support::unsupported(
             name,
             "for now, use a lowercase snake_case command name without empty segments",
@@ -44,6 +34,11 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     }
     let effective = LitStr::new(&parts.collect::<Vec<_>>().join("-"), name.span());
     let declared = LitStr::new(declared, name.span());
+    let annotation = match options.name {
+        Some(name) => quote!(::core::option::Option::Some(CommandName::new(#name))),
+        None => quote!(::core::option::Option::None),
+    };
+    let aliases = options.aliases.unwrap_or_default();
     let facade = support::facade_path(name.span())?;
     if let Some(attribute) = function
         .attrs
@@ -75,11 +70,12 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
         use #facade::__internal::{CommandIdentity, CommandMetadata, CommandName, SchemaVersion};
         const INPUTS: &[#facade::__internal::PublicInput<'static>] = #metadata_inputs;
         #checks
+        const ALIASES: &[CommandName<'static>] = &[#(CommandName::new(#aliases)),*];
         CommandMetadata::new(
             CommandIdentity::new(CommandName::new(#declared), CommandName::new(#effective), &[]),
             SchemaVersion::new(1),
             INPUTS,
-        )
+        ).resolve_names(#annotation, ::core::option::Option::None, ::core::option::Option::Some(ALIASES))
     });
 
     // Keeping the inherent impl beside the handler preserves relative type
@@ -129,6 +125,150 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             #adapter
         }
     })
+}
+
+/// A composition-site declaration pointing to an existing generated descriptor.
+pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result<TokenStream> {
+    if !matches!(item.fields, syn::Fields::Unit)
+        || !item.generics.params.is_empty()
+        || item.generics.where_clause.is_some()
+    {
+        return Err(support::unsupported(
+            &item,
+            "named command reuse requires a nongeneric unit struct",
+        ));
+    }
+    let mut reuse = None;
+    let mut name = None;
+    for option in support::parse_options(args)? {
+        let Meta::NameValue(option) = option else {
+            return Err(support::unsupported(
+                &option,
+                "expected reuse or name assignment",
+            ));
+        };
+        if option.path.is_ident("reuse") && reuse.is_none() {
+            let Expr::Path(path) = option.value else {
+                return Err(support::unsupported(
+                    &option.value,
+                    "reuse must be a command path",
+                ));
+            };
+            if path.qself.is_some()
+                || path
+                    .path
+                    .segments
+                    .iter()
+                    .any(|segment| !segment.arguments.is_empty())
+            {
+                return Err(support::unsupported(&path, "reuse must be a command path"));
+            }
+            reuse = Some(path.path);
+        } else if option.path.is_ident("name") && name.is_none() {
+            name = Some(string_literal(
+                &option.value,
+                "command name must be a string literal",
+            )?);
+        } else {
+            return Err(support::unsupported(
+                &option.path,
+                "use exactly one reuse and one name option",
+            ));
+        }
+    }
+    let Some((reuse, name)) = reuse.zip(name) else {
+        return Err(support::unsupported(
+            &item.ident,
+            "named command reuse needs a handler path and a name",
+        ));
+    };
+    let ident = &item.ident;
+    let visibility = &item.vis;
+    let facade = support::facade_path(ident.span())?;
+    let gates = conditional_attrs(&item.attrs)?;
+    Ok(quote! {
+        #item
+        #(#gates)*
+        impl #ident {
+            /// The generated registration of an existing command under a different name.
+            #visibility const COMMAND: #facade::__internal::CommandDescriptor<#reuse::Declaration> =
+                #facade::__internal::generated_registration(#reuse::COMMAND, #name);
+        }
+    })
+}
+
+#[derive(Default)]
+struct Naming {
+    name: Option<LitStr>,
+    aliases: Option<Vec<LitStr>>,
+}
+
+impl Naming {
+    fn parse(args: TokenStream) -> Result<Self> {
+        let options = support::parse_options(args).map_err(|error| {
+            Error::new(
+                error.span(),
+                "malformed command options; use name = \"...\" or aliases = [\"...\"]",
+            )
+        })?;
+        let mut naming = Self::default();
+        for option in options {
+            let Meta::NameValue(option) = option else {
+                return Err(support::unsupported(
+                    &option,
+                    "expected a command name or aliases assignment",
+                ));
+            };
+            if option.path.is_ident("name") {
+                if naming.name.is_some() {
+                    return Err(support::unsupported(
+                        &option.path,
+                        "duplicate command name option",
+                    ));
+                }
+                naming.name = Some(string_literal(
+                    &option.value,
+                    "command name must be a string literal",
+                )?);
+            } else if option.path.is_ident("aliases") {
+                if naming.aliases.is_some() {
+                    return Err(support::unsupported(
+                        &option.path,
+                        "duplicate command aliases option",
+                    ));
+                }
+                let Expr::Array(array) = option.value else {
+                    return Err(support::unsupported(
+                        &option.value,
+                        "command aliases must be an array of string literals",
+                    ));
+                };
+                naming.aliases = Some(
+                    array
+                        .elems
+                        .iter()
+                        .map(|expr| string_literal(expr, "command alias must be a string literal"))
+                        .collect::<Result<_>>()?,
+                );
+            } else {
+                return Err(support::unsupported(
+                    &option,
+                    "unknown command option; use name or aliases",
+                ));
+            }
+        }
+        Ok(naming)
+    }
+}
+
+fn string_literal(expr: &Expr, message: &str) -> Result<LitStr> {
+    if let Expr::Lit(literal) = expr
+        && let Lit::Str(value) = &literal.lit
+    {
+        Ok(value.clone())
+    } else {
+        Err(support::unsupported(expr, message))
+    }
 }
 
 fn activates_command(path: &Path, facade: &Path) -> bool {

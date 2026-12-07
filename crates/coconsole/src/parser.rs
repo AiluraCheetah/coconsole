@@ -342,10 +342,7 @@ fn flatten(
 }
 
 fn check_token(name: &str) -> Result<(), CommandError> {
-    if name.is_empty()
-        || name.starts_with('-')
-        || name.chars().any(|ch| ch.is_control() || ch.is_whitespace())
-    {
+    if !CommandName::new(name).is_cli_token() {
         Err(CommandError::general(format!(
             "invalid CLI spelling {name:?}"
         )))
