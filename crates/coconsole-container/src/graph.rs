@@ -136,6 +136,11 @@ pub enum DependencyGraphError {
         /// Deterministic path from the synchronous root to the async target.
         path: Vec<&'static str>,
     },
+    /// A declared dependency cycle.
+    Cycle {
+        /// Deterministic path around the cycle.
+        path: Vec<&'static str>,
+    },
 }
 
 impl core::fmt::Display for DependencyGraphError {
@@ -174,6 +179,9 @@ impl core::fmt::Display for DependencyGraphError {
                     "synchronous dependency chain is incompatible with async: {}",
                     path.join(" -> ")
                 )
+            }
+            Self::Cycle { path } => {
+                write!(formatter, "dependency cycle: {}", path.join(" -> "))
             }
         }
     }
@@ -252,6 +260,11 @@ impl DependencyGraph {
             }
         }
 
+        // Declared dependency cycles.
+        if let Some(path) = declared_cycle_path(&nodes) {
+            return Err(DependencyGraphError::Cycle { path });
+        }
+
         Ok(())
     }
 }
@@ -286,6 +299,22 @@ fn sync_async_path(
                 path.pop();
             }
         }
+        // Follow declared alias (binding) edges as well.
+        if let Some(target_name) = current.binding_target
+            && let Some(target) = nodes.get(target_name).copied()
+        {
+            if target.constructor_mode == crate::ConstructorMode::Async {
+                path.push(target.name);
+                return true;
+            }
+            if target.constructor_mode == crate::ConstructorMode::Sync {
+                path.push(target.name);
+                if dfs(target, nodes, visited, path) {
+                    return true;
+                }
+                path.pop();
+            }
+        }
         false
     }
 
@@ -303,4 +332,77 @@ impl crate::FrozenServices {
     pub fn validate(&self) -> Result<(), DependencyGraphError> {
         self.dependency_graph().validate()
     }
+}
+
+fn declared_cycle_path(
+    nodes: &std::collections::BTreeMap<&'static str, &DependencyNode>,
+) -> Option<Vec<&'static str>> {
+    use std::collections::BTreeMap;
+    // color: 0 unvisited, 1 visiting, 2 done
+    let mut color: BTreeMap<&'static str, u8> = BTreeMap::new();
+    let mut stack: Vec<&'static str> = Vec::new();
+
+    fn dfs<'a>(
+        current: &'static str,
+        nodes: &'a std::collections::BTreeMap<&'static str, &'a DependencyNode>,
+        color: &mut BTreeMap<&'static str, u8>,
+        stack: &mut Vec<&'static str>,
+    ) -> Option<Vec<&'static str>> {
+        color.insert(current, 1);
+        stack.push(current);
+        if let Some(node) = nodes.get(current).copied() {
+            // Declared dependency edges.
+            for dep in node.dependencies {
+                let target = dep.identity().name();
+                if !nodes.contains_key(target) {
+                    continue;
+                }
+                match color.get(target).copied().unwrap_or(0) {
+                    0 => {
+                        if let Some(cycle) = dfs(target, nodes, color, stack) {
+                            return Some(cycle);
+                        }
+                    }
+                    1 => {
+                        let idx = stack.iter().position(|&n| n == target).unwrap_or(0);
+                        let mut cycle = stack[idx..].to_vec();
+                        cycle.push(target);
+                        return Some(cycle);
+                    }
+                    _ => {}
+                }
+            }
+            // Declared alias (binding) edges.
+            if let Some(target) = node.binding_target
+                && nodes.contains_key(target)
+            {
+                match color.get(target).copied().unwrap_or(0) {
+                    0 => {
+                        if let Some(cycle) = dfs(target, nodes, color, stack) {
+                            return Some(cycle);
+                        }
+                    }
+                    1 => {
+                        let idx = stack.iter().position(|&n| n == target).unwrap_or(0);
+                        let mut cycle = stack[idx..].to_vec();
+                        cycle.push(target);
+                        return Some(cycle);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        stack.pop();
+        color.insert(current, 2);
+        None
+    }
+
+    for key in nodes.keys().copied() {
+        if color.get(key).copied().unwrap_or(0) == 0
+            && let Some(cycle) = dfs(key, nodes, &mut color, &mut stack)
+        {
+            return Some(cycle);
+        }
+    }
+    None
 }

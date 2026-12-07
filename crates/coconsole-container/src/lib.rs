@@ -7,6 +7,7 @@
 mod binding;
 mod graph;
 mod optional;
+mod wait_edges;
 
 use std::any::TypeId;
 
