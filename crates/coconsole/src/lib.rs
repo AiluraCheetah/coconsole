@@ -4,6 +4,7 @@ pub use coconsole_macros::{Args, command, service, singleton};
 pub use commands::{CommandSet, Commands, RegistrationError};
 
 pub use application::{Application, CommandApplication, RootApplication};
+pub use coconsole_container::{ServiceRegistrationError, Services};
 pub use coconsole_macros::console;
 
 mod application;

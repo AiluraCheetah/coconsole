@@ -194,16 +194,6 @@ pub(crate) fn expand(
         (ty, value, TokenStream::new())
     };
 
-    let descriptor = quote! {
-        #facade::__internal::ServiceDescriptor::<#output, #invocation_ty>::new(
-            #facade::__internal::ServiceIdentity::<#output>::new(#service_name),
-            #facade::__internal::ServiceLifetime::#lifetime,
-            #mode,
-            &[#(#dep_entries),*],
-            #invocation_value,
-        )
-    };
-
     // Keep the original constructor callable.
     strip_markers(&mut function);
     let original = function;
@@ -221,11 +211,18 @@ pub(crate) fn expand(
         #(#gates)*
         #[doc(hidden)]
         #[allow(non_upper_case_globals)]
-        #inner_vis const #hidden: #facade::__internal::ServiceDescriptor<#output, #invocation_ty> = #descriptor;
+        #inner_vis const #hidden: #facade::__internal::ServiceDescriptor<#output, #invocation_ty> =
+            #facade::__internal::ServiceDescriptor::generated(
+                #facade::__internal::ServiceIdentity::<#output>::new(#service_name),
+                #facade::__internal::ServiceLifetime::#lifetime,
+                #mode,
+                &[#(#dep_entries),*],
+                #invocation_value,
+            );
 
         #(#gates)*
         #vis mod #name_mod {
-            /// The generated transient service descriptor.
+            /// The generated service descriptor.
             #inner_vis use super::#hidden as SERVICE;
         }
     })
