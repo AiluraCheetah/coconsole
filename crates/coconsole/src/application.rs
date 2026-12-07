@@ -1,12 +1,20 @@
-//! Standalone declarative composition, without parsing or execution.
+//! Declarative application composition and the minimal synchronous entry point.
+
+use std::process::ExitCode;
 
 use coconsole_core::ApplicationIdentity;
 
-use crate::commands::{CommandDescriptor, RegistrationError, validate_inputs};
+use crate::{
+    CommandSet,
+    commands::{CommandDescriptor, RegistrationError, validate_inputs},
+    execution::{execute_nested, execute_root},
+    text_output::write_process_result,
+};
 
-/// Starts composition for a single-command application.
+/// Starts composing a declarative root or explicitly registered command tree.
 pub struct Application {
     identity: ApplicationIdentity,
+    version: Option<String>,
 }
 
 impl Application {
@@ -14,6 +22,21 @@ impl Application {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             identity: ApplicationIdentity::new(name),
+            version: None,
+        }
+    }
+
+    /// Enable the built-in root version display with this application version.
+    pub fn version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
+        self
+    }
+
+    /// Select the command tree validated by `Commands::compose`.
+    pub fn commands(self, commands: CommandSet) -> CommandApplication {
+        CommandApplication {
+            application: self,
+            commands,
         }
     }
 
@@ -36,7 +59,7 @@ impl Application {
     ) -> Result<RootApplication<D>, RegistrationError> {
         validate_inputs(&descriptor.metadata())?;
         Ok(RootApplication {
-            identity: self.identity,
+            application: self,
             descriptor,
         })
     }
@@ -56,14 +79,42 @@ impl Application {
 /// let _ = root.root(greet::COMMAND);
 /// ```
 pub struct RootApplication<D> {
-    identity: ApplicationIdentity,
+    application: Application,
     descriptor: CommandDescriptor<D>,
 }
 
 impl<D> RootApplication<D> {
     /// Name of the executable invocation, independent of the Rust handler name.
     pub fn name(&self) -> &str {
-        self.identity.name()
+        self.application.identity.name()
+    }
+
+    /// Run one synchronous command from process arguments and return its status.
+    pub fn run(self) -> ExitCode {
+        write_process_result(execute_root(
+            &self,
+            self.application.version.as_deref(),
+            std::env::args_os(),
+        ))
+    }
+}
+
+/// A validated hierarchical application, without a standalone root command.
+pub struct CommandApplication {
+    application: Application,
+    commands: CommandSet,
+}
+
+impl CommandApplication {
+    /// Select and run one synchronous leaf from process arguments.
+    pub fn run(self) -> ExitCode {
+        write_process_result(execute_nested(
+            self.application.identity.name(),
+            &self.commands,
+            &[],
+            self.application.version.as_deref(),
+            std::env::args_os(),
+        ))
     }
 }
 

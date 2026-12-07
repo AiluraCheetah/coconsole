@@ -11,6 +11,8 @@ use coconsole_core::{
     outcome::{CommandOutcome, CommandResult},
 };
 
+use crate::execution::SyncOutcome;
+
 /// Normalize native return types by their Rust identity without comparing
 /// source spellings. A type alias behaves exactly like its underlying type.
 #[doc(hidden)]
@@ -95,6 +97,28 @@ pub fn render_text(
                 )
             })?;
             Ok(ExitCode::from(code))
+        }
+    }
+}
+
+/// Apply one process result policy to the standalone and hierarchical paths.
+pub(crate) fn write_process_result(result: Result<SyncOutcome, CommandError>) -> ExitCode {
+    let outcome = match result {
+        Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
+        Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
+        Err(error) => CommandOutcome::Failure(error),
+    };
+    let mut stdout = io::stdout().lock();
+    let mut stderr = io::stderr().lock();
+    match render_text(outcome, &mut stdout, &mut stderr).and_then(|code| {
+        stdout.flush()?;
+        stderr.flush()?;
+        Ok(code)
+    }) {
+        Ok(code) => code,
+        Err(error) => {
+            let _ = writeln!(stderr, "could not write command result: {error}");
+            ExitCode::FAILURE
         }
     }
 }

@@ -81,8 +81,21 @@ validated root cannot acquire a second root or a command set.
 Reproduce direct typed binding, help without input, and missing, malformed
 and excess inputs with `cargo test -p coconsole --test standalone_root --locked`.
 This fixture feeds normalized positional tokens to the generated binder and
-uses generated metadata for usage text. Production Clap integration, help
-rendering, dispatch and root/subcommand coexistence are not implemented here.
+uses generated metadata for usage text. The executable integration is covered separately below; root/subcommand
+coexistence remains outside the supported minimum.
+
+For the minimum executable facade, call `.run()` on either a validated
+root or an application composed with an existing `Commands::compose` tree.
+The call consumes the application, parses process arguments, and returns
+the process exit status. Use `.version(...)` to supply optional root version
+metadata. Output and diagnostics follow SPEC-16 and SPEC-17. The public
+facade does not register raw callbacks or expose a parallel factory.
+
+Run `cargo test -p coconsole --test executable_facade --locked` to verify
+real process stdout, stderr and exit status in a downstream minimal build.
+The executable slice covers native synchronous commands without injected
+services and the existing boolean default. Tokio, DI, JSON, custom output,
+authored default syntax, and global option declaration syntax are deferred.
 
 ### SPEC-06
 

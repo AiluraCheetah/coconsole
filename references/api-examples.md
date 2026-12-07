@@ -7,44 +7,68 @@ auxiliary methods require POCs.
 
 ## Root command
 
-Composition is implemented; production parsing and dispatch are not:
+The minimum synchronous root runs directly from process arguments. Its
+annotated handler remains an ordinary Rust function:
 
 ~~~rust
+use std::process::ExitCode;
 use coconsole::{Application, RegistrationError, command};
 
 #[command]
-fn sum_values(#[arg] left: i32, #[arg] right: i32) -> i64 {
-    i64::from(left) + i64::from(right)
+fn sum_values(#[arg] left: u32, #[arg] right: u32) -> String {
+    format!("{}\n", u64::from(left) + u64::from(right))
 }
 
-fn main() -> Result<(), RegistrationError> {
-    let app = Application::new("sum").root(sum_values::COMMAND)?;
-    assert_eq!(app.name(), "sum");
-    Ok(())
+fn main() -> Result<ExitCode, RegistrationError> {
+    Ok(Application::new("sum")
+        .version(env!("CARGO_PKG_VERSION"))
+        .root(sum_values::COMMAND)?
+        .run())
 }
 ~~~
 
-The [standalone fixture](../crates/coconsole/tests/standalone_root.rs) exercises
-`sum 2 40` and `sum --help` at the parser-neutral boundary, not as production
-shell commands. There is no synthetic `sum-values` subcommand, separate
-application macro, or mandatory `console.rs`. The synchronous fixture does not
-require Tokio.
+The [downstream executable fixture](../crates/coconsole/tests/fixtures/executable)
+runs both a standalone root and a nested command tree, without Tokio. From
+the workspace root:
+
+~~~sh
+manifest=crates/coconsole/tests/fixtures/executable/Cargo.toml
+cargo run --locked --manifest-path "$manifest" --bin fixture-root -- 19 23
+cargo run --locked --manifest-path "$manifest" --bin fixture-root -- bad 23
+cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project ci build linux
+cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- help project ci build
+cargo test -p coconsole --test executable_facade --locked
+~~~
+
+The valid root prints `42` and exits 0; invalid root input reports a usage
+error only on stderr and exits 2. The nested command defaults to
+`linux:debug` and uses `linux:release` with `--release` or `-r`.
+The executable test also checks version output and explicit exit status.
+No synthetic handler token, separate app macro, or root `console.rs` is
+needed.
 
 ## Multi-command composition
 
+A multi-command binary runs a validated tree from explicit registration. For
+example, after declaring the handlers with `#[command]`:
+
 ~~~rust
 // src/console.rs
-pub fn register(commands: &mut Commands) {
-    commands.register(init::COMMAND);
-    commands.register(build_project::COMMAND.name("build").alias("b"));
-    commands.group("project", project::register);
+pub fn register(commands: &mut coconsole::Commands) {
+    commands.group("project", |commands| {
+        commands.register(super::build::COMMAND);
+    });
 }
+
+// src/main.rs
+let commands = coconsole::Commands::compose(console::register)?;
+let status = coconsole::Application::new("app").commands(commands).run();
 ~~~
 
-A descriptor preserves the original function, so the function can be invoked directly in unit tests. Name priority is registration > annotation > inferred kebab-case. Groups are ordinary Rust composition functions, not a mandatory module framework.
-The supported group call and nested route inspection are exercised by the
-[03.11 fixture](../crates/coconsole/tests/command_hierarchy.rs). The
-`.name(...).alias(...)` chain above is illustrative, not implemented by that slice.
+Groups use ordinary Rust composition functions. There is no discovery or
+second registration syntax. Registration/annotation naming syntax is
+deferred; the [command hierarchy test](../crates/coconsole/tests/command_hierarchy.rs)
+covers names and resolution separately.
 
 ## Arguments and services
 

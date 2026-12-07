@@ -3,7 +3,7 @@
 pub use coconsole_macros::{Args, command};
 pub use commands::{CommandSet, Commands, RegistrationError};
 
-pub use application::{Application, RootApplication};
+pub use application::{Application, CommandApplication, RootApplication};
 
 mod application;
 mod commands;

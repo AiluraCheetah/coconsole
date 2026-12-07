@@ -1,6 +1,6 @@
 [package]
 name = "coconsole"
-description = "Public declarative facade scaffold; no commands are implemented."
+description = "Public declarative facade for synchronous command applications."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

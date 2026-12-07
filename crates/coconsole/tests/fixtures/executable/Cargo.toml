@@ -1,0 +1,18 @@
+[package]
+name = "coconsole-executable-fixtures"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+coconsole = { path = "../../..", default-features = false }
+
+[[bin]]
+name = "fixture-root"
+path = "src/bin/root.rs"
+
+[[bin]]
+name = "fixture-nested"
+path = "src/bin/nested/main.rs"

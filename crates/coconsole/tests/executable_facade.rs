@@ -1,0 +1,111 @@
+//! Real downstream binaries exercise the minimum public declarative surface.
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+struct Executables(PathBuf);
+
+impl Executables {
+    fn build() -> Self {
+        let manifest =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/executable/Cargo.toml");
+        let directory =
+            env::temp_dir().join(format!("coconsole-executable-{}", std::process::id()));
+        let directory = Self(directory);
+        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let build = Command::new(cargo)
+            .args(["build", "--bins", "--locked", "--quiet", "--manifest-path"])
+            .arg(manifest)
+            .args(["--target-dir"])
+            .arg(&directory.0)
+            .env_remove("CARGO_BUILD_TARGET")
+            .output()
+            .expect("start fixture build");
+        assert!(
+            build.status.success(),
+            "fixture build failed: {}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        directory
+    }
+
+    fn run(&self, name: &str, args: &[&str], status: i32) -> Output {
+        let executable = self
+            .0
+            .join("debug")
+            .join(format!("{name}{}", env::consts::EXE_SUFFIX));
+        let output = Command::new(executable)
+            .args(args)
+            .output()
+            .expect("start downstream command");
+        assert_eq!(
+            output.status.code(),
+            Some(status),
+            "{name} {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    }
+}
+
+impl Drop for Executables {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn public_root_and_nested_apps_preserve_streams_display_paths_and_exit_codes() {
+    let bins = Executables::build();
+
+    // Root invokes directly, without a synthetic subcommand or console.rs.
+    let root = "fixture-root";
+    let output = bins.run(root, &["19", "23"], 0);
+    assert_eq!(output.stdout, b"42\n");
+    assert!(output.stderr.is_empty());
+
+    // Clap accepts a raw token but the generated typed binder rejects it.
+    let output = bins.run(root, &["bad", "23"], 2);
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("left"));
+
+    // Help/version succeed without the arguments the handler requires.
+    let output = bins.run(root, &["-h"], 0);
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("fixture-root") && help.contains("<left>") && help.contains("<right>"));
+    assert!(!help.contains("--json"));
+    assert!(output.stderr.is_empty());
+    let output = bins.run(root, &["--version"], 0);
+    assert_eq!(output.stdout, b"fixture-root 0.1.0\n");
+    assert!(output.stderr.is_empty());
+
+    // Both nested group levels are required; absent boolean defaults to false.
+    let nested = "fixture-nested";
+    for (args, text) in [
+        (
+            &["project", "ci", "build", "linux"][..],
+            &b"linux:debug\n"[..],
+        ),
+        (
+            &["project", "ci", "build", "linux", "-r"][..],
+            &b"linux:release\n"[..],
+        ),
+    ] {
+        let output = bins.run(nested, args, 0);
+        assert_eq!(output.stdout, text);
+        assert!(output.stderr.is_empty());
+    }
+    let output = bins.run(nested, &["help", "project", "ci", "build"], 0);
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(help.contains("project ci build") && help.contains("--release"));
+    assert!(!help.contains("--json"));
+    assert!(output.stderr.is_empty());
+    let output = bins.run(nested, &["project", "ci", "build", "--unknown"], 2);
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--unknown"));
+    let output = bins.run(nested, &["project", "ci", "status"], 7);
+    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+}
