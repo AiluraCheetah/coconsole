@@ -53,7 +53,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
     let metadata_inputs = inputs::metadata(&public_inputs, &facade);
     let checks = inputs::check_group_scope(&public_inputs, &facade);
-    let adapter = inputs::sync_adapter(&public_inputs, &analysis, &facade, name);
+    let adapter = inputs::sync_adapter(&public_inputs, &analysis, &facade, name)?;
     let install_adapter = if adapter.is_empty() {
         quote!(::core::option::Option::None)
     } else {

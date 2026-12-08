@@ -3,7 +3,7 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
-    FnArg, Ident, ItemFn, Meta, Pat, Result, ReturnType, Token, Type,
+    FnArg, Ident, ItemFn, Meta, Pat, Path, Result, ReturnType, Token, Type,
     parse::{Parse, ParseStream},
     punctuated::Punctuated,
 };
@@ -140,21 +140,7 @@ pub(crate) fn expand(
     let dep_assertions: Vec<TokenStream> = deps
         .iter()
         .filter(|dep| dep.ownership == DepOwnership::Shared)
-        .map(|dep| {
-            let full_ty = &dep.full_ty;
-            let inner = &dep.service_ty;
-            let target = match dep.kind {
-                DepKind::Optional => {
-                    quote!(::core::option::Option<::std::sync::Arc<#inner>>)
-                }
-                DepKind::Required => quote!(::std::sync::Arc<#inner>),
-            };
-            quote! {
-                const _: () = {
-                    let _ = |value: #full_ty| -> #target { value };
-                };
-            }
-        })
+        .map(|dep| shared_assertion(&dep.full_ty, dep.kind, &dep.service_ty))
         .collect();
 
     let mode = if sig.asyncness.is_some() {
@@ -169,7 +155,7 @@ pub(crate) fn expand(
         span = name.span()
     );
 
-    let (invocation_ty, invocation_value, helper) = if sig.asyncness.is_some() {
+    let (invocation_ty, invocation_value, helper, erased_attach) = if sig.asyncness.is_some() {
         let future_ty: Type = syn::parse_quote!(
             ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = #output>>>
         );
@@ -190,12 +176,25 @@ pub(crate) fn expand(
                 ::std::boxed::Box::pin(#name(#(#arg_names),*))
             }
         };
-        (ty, value, helper)
+        (ty, value, helper, TokenStream::new())
     } else if deps.is_empty() {
         let arg_tys = &dep_types;
         let ty = quote!(fn(#(#arg_tys),*) -> #output);
         let value = quote!(#name as fn(#(#arg_tys),*) -> #output);
-        (ty, value, TokenStream::new())
+        let erased_wrapper = erased_wrapper_name(&name);
+        let helper = erased_invoker(
+            &erased_wrapper,
+            &name,
+            &[],
+            &dep_arg_names,
+            &output,
+            &facade,
+            &gates,
+        );
+        let erased_attach = quote! {
+            .with_erased_invoker(#erased_wrapper as #facade::__internal::ErasedServiceInvoker)
+        };
+        (ty, value, helper, erased_attach)
     } else {
         // Dependent constructor: wrap so dependencies are resolved lazily
         // through the frozen registry before the original constructor runs.
@@ -204,44 +203,100 @@ pub(crate) fn expand(
             name.to_string().trim_start_matches("r#"),
             span = name.span()
         );
-        let dep_resolves: Vec<TokenStream> = deps.iter().zip(dep_arg_names.iter()).map(|(dep, arg_name)| {
+        // Erased resolution does not name the target descriptor's
+        // invocation shape, so dependencies that themselves declare
+        // dependencies (or fail) resolve through the same path. The
+        // registry parameter uses a hygienic name so a dependency bound
+        // as `services` cannot shadow it; `services` stays the dep key.
+        let registry = format_ident!("__coconsole_services", span = name.span());
+        let resolve_call = |dep: &Dep| -> TokenStream {
             let dep_name = &dep.name;
             let service_ty = &dep.service_ty;
-            match (dep.kind, dep.ownership) {
-                (DepKind::Required, DepOwnership::Owned) => quote! {
-                    let #arg_name = services.resolve_transient::<#service_ty, fn() -> #service_ty>(
-                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
-                    ).expect("required dependency");
-                },
-                (DepKind::Required, DepOwnership::Shared) => quote! {
-                    let #arg_name = services.resolve_singleton::<#service_ty, fn() -> #service_ty>(
-                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
-                    ).expect("required dependency");
-                },
-                (DepKind::Optional, DepOwnership::Owned) => quote! {
-                    let #arg_name = services.resolve_optional_transient::<#service_ty, fn() -> #service_ty>(
-                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
-                    ).expect("optional dependency");
-                },
-                (DepKind::Optional, DepOwnership::Shared) => quote! {
-                    let #arg_name = services.resolve_optional_singleton::<#service_ty, fn() -> #service_ty>(
-                        #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name),
-                    ).expect("optional dependency");
-                },
+            let identity = quote! {
+                #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
+            };
+            match (dep.kind, dep.ownership, is_dyn_trait(service_ty)) {
+                (DepKind::Required, DepOwnership::Owned, _) => {
+                    quote!(#registry.resolve_transient_erased(#identity))
+                }
+                (DepKind::Required, DepOwnership::Shared, false) => {
+                    quote!(#registry.resolve_singleton_erased(#identity))
+                }
+                (DepKind::Required, DepOwnership::Shared, true) => {
+                    quote!(#registry.resolve_singleton_trait::<#service_ty>(#dep_name))
+                }
+                (DepKind::Optional, DepOwnership::Owned, _) => {
+                    quote!(#registry.resolve_optional_transient_erased(#identity))
+                }
+                (DepKind::Optional, DepOwnership::Shared, false) => {
+                    quote!(#registry.resolve_optional_singleton_erased(#identity))
+                }
+                (DepKind::Optional, DepOwnership::Shared, true) => {
+                    quote!(#registry.resolve_optional_singleton_trait::<#service_ty>(#dep_name))
+                }
             }
-        }).collect();
+        };
+        let dep_resolves: Vec<TokenStream> = deps
+            .iter()
+            .zip(dep_arg_names.iter())
+            .map(|(dep, arg_name)| {
+                let call = resolve_call(dep);
+                let message = match dep.kind {
+                    DepKind::Required => "required dependency",
+                    DepKind::Optional => "optional dependency",
+                };
+                quote! { let #arg_name = #call.expect(#message); }
+            })
+            .collect();
+        // The erased invoker propagates dependency failures as its boxed
+        // error instead of panicking, so handler resolution surfaces them
+        // as command errors before handler effects.
+        let erased_dep_resolves: Vec<TokenStream> = deps
+            .iter()
+            .zip(dep_arg_names.iter())
+            .map(|(dep, arg_name)| {
+                let call = resolve_call(dep);
+                quote! {
+                    let #arg_name = match #call {
+                        ::core::result::Result::Ok(value) => value,
+                        ::core::result::Result::Err(error) => {
+                            return ::core::result::Result::Err(
+                                #facade::__internal::ErasedInvokeError::Dependency(
+                                    #facade::__internal::erase_error(error),
+                                ),
+                            );
+                        }
+                    };
+                }
+            })
+            .collect();
 
         let ty = quote!(fn(&#facade::FrozenServices) -> #output);
         let value = quote!(#wrapper as fn(&#facade::FrozenServices) -> #output);
+        let erased_wrapper = erased_wrapper_name(&name);
+        let erased_helper = erased_invoker(
+            &erased_wrapper,
+            &name,
+            &erased_dep_resolves,
+            &dep_arg_names,
+            &output,
+            &facade,
+            &gates,
+        );
         let helper = quote! {
+            #(#gates)*
             #[doc(hidden)]
             #[allow(non_snake_case)]
-            fn #wrapper(services: &#facade::FrozenServices) -> #output {
+            fn #wrapper(#registry: &#facade::FrozenServices) -> #output {
                 #(#dep_resolves)*
                 #name(#(#dep_arg_names),*)
             }
+            #erased_helper
         };
-        (ty, value, helper)
+        let erased_attach = quote! {
+            .with_erased_invoker(#erased_wrapper as #facade::__internal::ErasedServiceInvoker)
+        };
+        (ty, value, helper, erased_attach)
     };
 
     let bind = if bindings.is_empty() {
@@ -293,7 +348,7 @@ pub(crate) fn expand(
                 #mode,
                 &[#(#dep_entries),*],
                 #invocation_value,
-            ) #bind;
+            ) #bind #erased_attach;
 
         #(#gates)*
         #vis mod #name_mod {
@@ -301,6 +356,91 @@ pub(crate) fn expand(
             #inner_vis use super::#hidden as SERVICE;
         }
     })
+}
+
+fn erased_wrapper_name(name: &Ident) -> Ident {
+    format_ident!(
+        "__coconsole_service_erased_{}",
+        name.to_string().trim_start_matches("r#"),
+        span = name.span()
+    )
+}
+
+/// Generate the erased sync invoker for one constructor.
+///
+/// Dependencies arrive already resolved through the frozen registry by the
+/// caller; a syntactic `Result<T, E>` output boxes the success value or a
+/// distinct constructor-error payload. The payload preserves the error's
+/// `Display` message when it implements `Display` and otherwise compiles
+/// without any bound on `E`, so typed declarations accept any error type.
+/// Dependency failures propagate as dependency errors, never panics.
+fn erased_invoker(
+    wrapper: &Ident,
+    constructor: &Ident,
+    dep_resolves: &[TokenStream],
+    dep_arg_names: &[Ident],
+    output: &Type,
+    facade: &Path,
+    gates: &[TokenStream],
+) -> TokenStream {
+    let call = quote!(#constructor(#(#dep_arg_names),*));
+    let body = if result_success_type(output).is_some() {
+        quote! {
+            match #call {
+                ::core::result::Result::Ok(value) => ::core::result::Result::Ok(
+                    ::std::boxed::Box::new(value) as ::std::boxed::Box<dyn ::core::any::Any>,
+                ),
+                ::core::result::Result::Err(error) => ::core::result::Result::Err(
+                    #facade::__internal::ErasedInvokeError::Constructor(
+                        ::std::boxed::Box::new(
+                            #facade::__internal::ErasedErrorValue(error)
+                                .erase_error_message(),
+                        ),
+                    ),
+                ),
+            }
+        }
+    } else {
+        quote! {
+            ::core::result::Result::Ok(
+                ::std::boxed::Box::new(#call) as ::std::boxed::Box<dyn ::core::any::Any>,
+            )
+        }
+    };
+    let registry = format_ident!("__coconsole_services", span = constructor.span());
+    quote! {
+        #(#gates)*
+        #[doc(hidden)]
+        #[allow(non_snake_case, unused_variables)]
+        fn #wrapper(
+            #registry: &#facade::FrozenServices,
+        ) -> ::core::result::Result<
+            ::std::boxed::Box<dyn ::core::any::Any>,
+            #facade::__internal::ErasedInvokeError,
+        > {
+            use #facade::__internal::EraseErrorMessage as _;
+            #(#dep_resolves)*
+            #body
+        }
+    }
+}
+
+/// Compiler-checked assertion that a shared spelling really is std `Arc`.
+pub(crate) fn shared_assertion(full_ty: &Type, kind: DepKind, inner: &Type) -> TokenStream {
+    let target = match kind {
+        DepKind::Optional => quote!(::core::option::Option<::std::sync::Arc<#inner>>),
+        DepKind::Required => quote!(::std::sync::Arc<#inner>),
+    };
+    quote! {
+        const _: () = {
+            let _ = |value: #full_ty| -> #target { value };
+        };
+    }
+}
+
+/// Whether the (unwrapped) type is a `dyn Trait` trait object.
+pub(crate) fn is_dyn_trait(ty: &Type) -> bool {
+    matches!(ungroup(ty), Type::TraitObject(object) if object.dyn_token.is_some())
 }
 
 struct Binding {
@@ -366,31 +506,40 @@ struct Dep {
 }
 
 #[derive(Clone, Copy)]
-enum DepKind {
+pub(crate) enum DepKind {
     Required,
     Optional,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DepOwnership {
+pub(crate) enum DepOwnership {
     Owned,
     Shared,
 }
 
-fn dependency_kind(ty: &Type) -> Result<(DepKind, Type, DepOwnership)> {
+pub(crate) fn dependency_kind(ty: &Type) -> Result<(DepKind, Type, DepOwnership)> {
     let (kind, inner) = if let Some(option_inner) = option_inner(ty) {
         (DepKind::Optional, option_inner.clone())
     } else {
         (DepKind::Required, ty.clone())
     };
-    match arc_inner(&inner) {
-        ArcClassification::Shared(arc_inner) => Ok((kind, arc_inner.clone(), DepOwnership::Shared)),
-        ArcClassification::NotArc => Ok((kind, inner, DepOwnership::Owned)),
-        ArcClassification::Unsupported(span) => Err(support::unsupported(
-            span,
-            "shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported",
-        )),
+    let (service_ty, ownership) = match arc_inner(&inner) {
+        ArcClassification::Shared(arc_inner) => (arc_inner.clone(), DepOwnership::Shared),
+        ArcClassification::NotArc => (inner.clone(), DepOwnership::Owned),
+        ArcClassification::Unsupported(span) => {
+            return Err(support::unsupported(
+                span,
+                "shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported",
+            ));
+        }
+    };
+    if ownership == DepOwnership::Owned && is_dyn_trait(&service_ty) {
+        return Err(support::unsupported(
+            &service_ty,
+            "trait dependencies must use a shared Arc<dyn Trait> type",
+        ));
     }
+    Ok((kind, service_ty, ownership))
 }
 
 enum ArcClassification<'a> {

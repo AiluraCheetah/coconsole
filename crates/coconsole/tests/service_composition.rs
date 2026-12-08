@@ -34,6 +34,13 @@ mod declarations {
     pub fn counter_free_cache() -> Cache {
         Cache
     }
+
+    pub struct UnitConfig(pub u32);
+
+    #[service]
+    pub fn unit_config() -> Result<UnitConfig, ()> {
+        Ok(UnitConfig(5))
+    }
 }
 
 #[test]
@@ -192,4 +199,28 @@ fn resolves_infallible_generated_transient() {
             declarations::counter_free_cache::SERVICE.identity(),
         )
         .expect("counter_free_cache resolves");
+}
+
+#[test]
+fn resolves_typed_service_whose_error_type_has_no_display() {
+    // A declaration whose error type implements neither Display nor Error
+    // still compiles and resolves through the typed API untouched.
+    let mut services = Services::new();
+    services
+        .register(declarations::unit_config::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    let config = registry
+        .resolve_transient::<
+            declarations::UnitConfig,
+            fn() -> Result<declarations::UnitConfig, ()>,
+        >(declarations::unit_config::SERVICE.identity())
+        .expect("unit_config resolves typed");
+    assert_eq!(config.0, 5);
+
+    let erased = registry
+        .resolve_transient_erased(declarations::unit_config::SERVICE.identity())
+        .expect("unit_config resolves erased");
+    assert_eq!(erased.0, 5);
 }

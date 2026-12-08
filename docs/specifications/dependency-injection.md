@@ -69,3 +69,29 @@ later attempt; it is not a permanent cached failure. Detect cycles in declared
 dependencies and in actual resolution, including cross-task waits. A concurrent
 cycle MUST NOT leave waiters deadlocked. Exact synchronization, waiter outcomes
 and retry scheduling are open; see [POC-02](open-evidence.md#poc-02).
+
+### Handler injection
+
+A synchronous handler declares an injected dependency as an unannotated
+parameter; no `Inject<T>` wrapper, argument bag, or service discovery is
+introduced, and command, CLI-argument, and global metadata declarations are
+unchanged. The parameter name is the service identity (the binding key for a
+trait view). Classification follows the dependency spellings above: owned `T`
+resolves a transient, `Arc<T>` resolves the shared singleton, `Arc<dyn Trait>`
+resolves the named trait binding to the same allocation, and `Option<...>`
+wraps any of these with absence-only `None` semantics.
+
+The application supplies one frozen registry through
+`Application::services(...)`. The generated sync adapter resolves only the
+selected handler's parameters, lazily, after CLI inputs and the global group
+bind and before the handler runs, so resolution and constructor failures are
+errors before handler effects. Help, version, and parsing or input-binding
+errors construct nothing; an `InvalidUsage` error returned by the handler
+after construction is not covered by that guarantee. Without a supplied
+registry a required parameter fails with a
+general error and an optional parameter resolves to `None`. A synchronous
+handler MUST NOT receive an asynchronous service: erased resolution reports
+the mode mismatch, and asynchronous handlers have no sync adapter until the
+stage 05 execution path exists. Service constructors that themselves declare
+dependencies resolve through the same erased path, so transitive dependencies
+construct lazily in declared order.

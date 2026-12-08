@@ -1,11 +1,11 @@
 use std::any::TypeId;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::binding;
 use crate::graph;
 use crate::{
-    ConstructorMode, DependencyRequest, ServiceDescriptor, ServiceIdentity, ServiceLifetime,
-    ServiceRegistrationError,
+    ConstructorMode, DependencyRequest, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
+    ServiceLifetime, ServiceRegistrationError,
 };
 
 pub(crate) struct SingletonState {
@@ -41,6 +41,27 @@ pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
     /// Concrete service targeted by a generated binding.
     fn binding_target(&self) -> Option<&'static str> {
         None
+    }
+
+    /// Invoke the synchronous constructor erased, boxing its value or error.
+    ///
+    /// Generated synchronous descriptors override this with their emitted
+    /// invoker. Descriptors without one report
+    /// [`ErasedInvokeError::Unsupported`]; typed resolution is unaffected.
+    fn invoke_erased(
+        &self,
+        _services: &FrozenServices,
+    ) -> Result<Box<dyn core::any::Any>, ErasedInvokeError> {
+        Err(ErasedInvokeError::Unsupported)
+    }
+
+    /// Whether this descriptor carries an erased invoker.
+    ///
+    /// Erased singleton resolution checks this before consulting the shared
+    /// cache slot, so support does not depend on whether the typed path
+    /// already populated the cache.
+    fn supports_erased_invoker(&self) -> bool {
+        false
     }
 }
 
@@ -282,6 +303,7 @@ impl Services {
     pub fn freeze(self) -> FrozenServices {
         FrozenServices {
             entries: self.entries,
+            graph_validation: OnceLock::new(),
         }
     }
 
@@ -309,6 +331,12 @@ pub enum ResolveError<E> {
     },
     /// The declared dependency graph is invalid.
     Graph { error: graph::DependencyGraphError },
+    /// A dependency of the requested service failed to resolve.
+    ///
+    /// Only erased resolution produces this variant: the carried error is
+    /// the dependency's resolution failure, kept distinct from errors
+    /// returned by the requested constructor itself.
+    Dependency(E),
     /// The constructor ran and returned an error; no fallback instance exists.
     Constructor(E),
 }
@@ -323,6 +351,7 @@ impl<E> ResolveError<E> {
             }
             Self::ModeMismatch { name, found } => ResolveError::ModeMismatch { name, found },
             Self::Graph { error } => ResolveError::Graph { error },
+            Self::Dependency(error) => ResolveError::Dependency(map(error)),
             Self::Constructor(error) => ResolveError::Constructor(map(error)),
         }
     }
@@ -349,6 +378,7 @@ impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
             Self::Graph { error } => {
                 write!(formatter, "invalid declared dependency graph: {error}")
             }
+            Self::Dependency(error) => write!(formatter, "{error}"),
             Self::Constructor(error) => write!(formatter, "service constructor failed: {error}"),
         }
     }
@@ -357,9 +387,97 @@ impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
 impl<E: std::error::Error + 'static> std::error::Error for ResolveError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Constructor(error) => Some(error),
+            Self::Dependency(error) | Self::Constructor(error) => Some(error),
             _ => None,
         }
+    }
+}
+
+/// Constructor failure carried across erased resolution.
+///
+/// The failure message is captured as text when the erased invoker reports
+/// its boxed payload: string payloads keep their text, boxed standard
+/// errors keep their `Display`, and other payloads keep a generic message.
+/// Keeping only the message makes this error `Send + Sync`, so erased
+/// resolution results can cross threads like the typed ones. Typed
+/// resolution preserves the concrete error type unchanged.
+pub struct ErasedConstructorError(String);
+
+impl core::fmt::Debug for ErasedConstructorError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(self, formatter)
+    }
+}
+
+impl ErasedConstructorError {
+    pub(crate) fn new(payload: Box<dyn core::any::Any>) -> Self {
+        Self(message_from_payload(payload))
+    }
+}
+
+impl core::fmt::Display for ErasedConstructorError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+fn message_from_payload(payload: Box<dyn core::any::Any>) -> String {
+    if let Some(message) = payload.downcast_ref::<String>() {
+        return message.clone();
+    }
+    if let Some(message) = payload.downcast_ref::<&'static str>() {
+        return (*message).to_owned();
+    }
+    if let Some(error) = payload.downcast_ref::<Box<dyn std::error::Error + Send + Sync>>() {
+        return format!("{error}");
+    }
+    if let Some(error) = payload.downcast_ref::<Box<dyn std::error::Error>>() {
+        return format!("{error}");
+    }
+    "constructor returned an error".to_owned()
+}
+
+impl std::error::Error for ErasedConstructorError {}
+
+/// Box a constructor or resolution failure for erased transport.
+///
+/// Generated erased invokers route failures through here so the payload
+/// carries the failure's `Display` message. Typed resolution never uses
+/// this path and preserves the concrete error type.
+#[doc(hidden)]
+pub fn erase_error<E: core::fmt::Display>(error: E) -> Box<dyn core::any::Any> {
+    Box::new(format!("{error}"))
+}
+
+/// A constructor error awaiting erased message capture.
+///
+/// Generated erased invokers wrap the concrete error in this value at a
+/// concrete call site: when the error implements `Display`, the inherent
+/// specialized method wins and preserves its message; otherwise the
+/// trait fallback below yields a generic message. Neither path requires
+/// the error to implement `Display` (or `Error`) to compile, so typed
+/// declarations keep accepting any error type.
+#[doc(hidden)]
+pub struct ErasedErrorValue<E>(pub E);
+
+impl<E: core::fmt::Display> ErasedErrorValue<E> {
+    /// Capture the `Display` message of the wrapped error.
+    #[doc(hidden)]
+    pub fn erase_error_message(&self) -> String {
+        format!("{}", self.0)
+    }
+}
+
+/// Fallback message capture for errors without `Display`.
+#[doc(hidden)]
+pub trait EraseErrorMessage {
+    /// Capture the erased message for the wrapped error.
+    fn erase_error_message(&self) -> String;
+}
+
+impl<E> EraseErrorMessage for ErasedErrorValue<E> {
+    fn erase_error_message(&self) -> String {
+        "constructor returned an error".to_owned()
     }
 }
 
@@ -438,6 +556,7 @@ impl<T, E> SyncTransientConstructor<T> for fn(&FrozenServices) -> Result<T, E> {
 /// ```
 pub struct FrozenServices {
     pub(crate) entries: Vec<Entry>,
+    pub(crate) graph_validation: OnceLock<Result<(), graph::DependencyGraphError>>,
 }
 
 impl core::fmt::Debug for FrozenServices {
@@ -567,74 +686,187 @@ impl FrozenServices {
             .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, cache) =
             self.checked_sync::<T, I>(identity, ServiceLifetime::Singleton)?;
-        loop {
-            let mut guard = cache
-                .state
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            if let Some(existing) = guard.value.as_ref() {
-                let arc = existing
-                    .downcast_ref::<Arc<T>>()
-                    .expect("singleton cache type matches descriptor");
-                return Ok(Arc::clone(arc));
+        resolve_singleton_cached(identity.name(), cache, || {
+            descriptor
+                .invocation()
+                .as_inner()
+                .call(self)
+                .map_err(ResolveError::Constructor)
+        })
+    }
+
+    /// Resolve a synchronous transient without naming its invocation shape.
+    ///
+    /// The descriptor must carry a generated erased invoker; descriptors
+    /// without one report [`ResolveError::TypeMismatch`]. Lifetime, mode,
+    /// graph, and constructor-failure semantics match
+    /// [`resolve_transient`](Self::resolve_transient), with the constructor
+    /// error erased into [`ErasedConstructorError`].
+    pub fn resolve_transient_erased<T: 'static>(
+        &self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<T, ResolveError<ErasedConstructorError>> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })?;
+        let (metadata, _) = self.erased_entry(identity, ServiceLifetime::Transient)?;
+        invoke_erased_value(metadata, self, identity.name())
+    }
+
+    /// Resolve a synchronous singleton without naming its invocation shape.
+    ///
+    /// Shares the same lazy cache, coordination, and retry semantics as
+    /// [`resolve_singleton`](Self::resolve_singleton): typed and erased
+    /// resolutions of one registry observe one successful instance.
+    pub fn resolve_singleton_erased<T: 'static + Send + Sync>(
+        &self,
+        identity: ServiceIdentity<T>,
+    ) -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })?;
+        let (metadata, cache) = self.erased_entry(identity, ServiceLifetime::Singleton)?;
+        let name = identity.name();
+        resolve_singleton_cached(name, cache, || invoke_erased_value(metadata, self, name))
+    }
+
+    fn erased_entry<T: 'static>(
+        &self,
+        identity: ServiceIdentity<T>,
+        lifetime: ServiceLifetime,
+    ) -> Result<
+        (&dyn ServiceDescriptorMetadata, &ErasedInstance),
+        ResolveError<ErasedConstructorError>,
+    > {
+        let name = identity.name();
+        let (metadata, cache) = match self.lookup(name)? {
+            EntryPayload::Service {
+                metadata,
+                singleton,
+            } => (metadata.as_ref(), singleton),
+            EntryPayload::Binding { .. } => {
+                return Err(ResolveError::TypeMismatch { name });
             }
-            if guard.building {
-                // Avoid self-deadlock on a reentrant same-thread cycle.
-                if guard.owner == Some(std::thread::current().id()) {
-                    return Err(ResolveError::Graph {
-                        error: graph::DependencyGraphError::Cycle {
-                            path: vec![identity.name()],
-                        },
-                    });
-                }
-                guard = cache
-                    .condvar
-                    .wait(guard)
-                    .unwrap_or_else(|poison| poison.into_inner());
-                continue;
-            }
-
-            // Become the constructing owner without holding the state lock during
-            // the user constructor.
-            guard.building = true;
-            guard.owner = Some(std::thread::current().id());
-            drop(guard);
-
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                descriptor.invocation().as_inner().call(self)
-            }));
-
-            let mut guard = cache
-                .state
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            guard.building = false;
-            guard.owner = None;
-
-            match result {
-                Ok(Ok(value)) => {
-                    let arc = Arc::new(value);
-                    guard.value =
-                        Some(Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>);
-                    cache.condvar.notify_all();
-                    return Ok(arc);
-                }
-                Ok(Err(error)) => {
-                    // Failure is not cached.
-                    guard.value = None;
-                    cache.condvar.notify_all();
-                    return Err(ResolveError::Constructor(error));
-                }
-                Err(panic) => {
-                    guard.value = None;
-                    cache.condvar.notify_all();
-                    std::panic::resume_unwind(panic);
-                }
-            }
+        };
+        if metadata.type_id() != TypeId::of::<T>() {
+            return Err(ResolveError::TypeMismatch { name });
         }
+        if metadata.lifetime() != lifetime {
+            return Err(ResolveError::LifetimeMismatch {
+                name,
+                found: metadata.lifetime(),
+            });
+        }
+        if metadata.constructor_mode() != ConstructorMode::Sync {
+            return Err(ResolveError::ModeMismatch {
+                name,
+                found: metadata.constructor_mode(),
+            });
+        }
+        if !metadata.supports_erased_invoker() {
+            return Err(ResolveError::TypeMismatch { name });
+        }
+        Ok((metadata, cache))
     }
 
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|entry| entry.name).collect()
+    }
+}
+
+/// Shared singleton coordination for typed and erased resolution.
+///
+/// One thread becomes the constructing owner without holding the state lock
+/// during the constructor; waiters observe either the successful instance or
+/// a later retry. Failures and panics are never cached as instances.
+fn resolve_singleton_cached<T, E>(
+    name: &'static str,
+    cache: &ErasedInstance,
+    build: impl FnOnce() -> Result<T, ResolveError<E>>,
+) -> Result<Arc<T>, ResolveError<E>>
+where
+    T: 'static + Send + Sync,
+{
+    let mut build = Some(build);
+    loop {
+        let mut guard = cache
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(existing) = guard.value.as_ref() {
+            let arc = existing
+                .downcast_ref::<Arc<T>>()
+                .expect("singleton cache type matches descriptor");
+            return Ok(Arc::clone(arc));
+        }
+        if guard.building {
+            // Avoid self-deadlock on a reentrant same-thread cycle.
+            if guard.owner == Some(std::thread::current().id()) {
+                return Err(ResolveError::Graph {
+                    error: graph::DependencyGraphError::Cycle { path: vec![name] },
+                });
+            }
+            guard = cache
+                .condvar
+                .wait(guard)
+                .unwrap_or_else(|poison| poison.into_inner());
+            continue;
+        }
+
+        // Become the constructing owner without holding the state lock during
+        // the user constructor.
+        guard.building = true;
+        guard.owner = Some(std::thread::current().id());
+        drop(guard);
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            build.take().expect("singleton constructor runs once")()
+        }));
+
+        let mut guard = cache
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        guard.building = false;
+        guard.owner = None;
+
+        match result {
+            Ok(Ok(value)) => {
+                let arc = Arc::new(value);
+                guard.value =
+                    Some(Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>);
+                cache.condvar.notify_all();
+                return Ok(arc);
+            }
+            Ok(Err(error)) => {
+                // Failure is not cached.
+                guard.value = None;
+                cache.condvar.notify_all();
+                return Err(error);
+            }
+            Err(panic) => {
+                guard.value = None;
+                cache.condvar.notify_all();
+                std::panic::resume_unwind(panic);
+            }
+        }
+    }
+}
+
+fn invoke_erased_value<T: 'static>(
+    metadata: &dyn ServiceDescriptorMetadata,
+    services: &FrozenServices,
+    name: &'static str,
+) -> Result<T, ResolveError<ErasedConstructorError>> {
+    match metadata.invoke_erased(services) {
+        Ok(boxed) => boxed
+            .downcast::<T>()
+            .map(|value| *value)
+            .map_err(|_| ResolveError::TypeMismatch { name }),
+        Err(ErasedInvokeError::Unsupported) => Err(ResolveError::TypeMismatch { name }),
+        Err(ErasedInvokeError::Dependency(payload)) => Err(ResolveError::Dependency(
+            ErasedConstructorError::new(payload),
+        )),
+        Err(ErasedInvokeError::Constructor(payload)) => Err(ResolveError::Constructor(
+            ErasedConstructorError::new(payload),
+        )),
     }
 }

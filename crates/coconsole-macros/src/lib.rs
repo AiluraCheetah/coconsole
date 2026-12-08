@@ -15,7 +15,9 @@ mod type_check;
 
 /// Declare a command on a function, or a named reuse on a unit struct.
 /// The original handler remains callable; register either generated companion
-/// through the same `Commands::register` method.
+/// through the same `Commands::register` method. Unannotated parameters of a
+/// synchronous handler resolve from the application's frozen registry
+/// (`Application::services`) after CLI binding and before the handler runs.
 #[proc_macro_attribute]
 pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as Item);

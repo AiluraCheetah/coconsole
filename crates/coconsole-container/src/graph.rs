@@ -329,8 +329,15 @@ fn sync_async_path(
 
 impl crate::FrozenServices {
     /// Validate the declared dependency graph without constructing services.
+    ///
+    /// The graph is immutable after freeze, so the result is memoized on
+    /// first use and reused by every later validation. Resolution paths
+    /// still check it before any lookup (including warm cache reads), so
+    /// an invalid graph keeps returning the same error.
     pub fn validate(&self) -> Result<(), DependencyGraphError> {
-        self.dependency_graph().validate()
+        self.graph_validation
+            .get_or_init(|| self.dependency_graph().validate())
+            .clone()
     }
 }
 

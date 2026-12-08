@@ -200,4 +200,44 @@ fn public_root_and_nested_apps_preserve_streams_display_paths_and_exit_codes() {
     assert!(help.contains("--verbose") && help.contains("--detail"));
     let output = bins.run(global, &["--version"], 0);
     assert_eq!(output.stdout, b"fixture-global 0.1.0\n");
+
+    // Injected parameters resolve after CLI/global binding, only for the
+    // selected leaf: owned repo (via config), shared store, concrete + trait
+    // views of one reader allocation, a present label, and an absent optional.
+    let di = "fixture-di";
+    let output = bins.run(di, &["show", "5", "--jobs", "3"], 0);
+    assert_eq!(output.stdout, b"5:11:1:7:true:L1:true:3\n");
+    assert_eq!(
+        output.stderr,
+        b"construct:config\nconstruct:repo\nconstruct:store\nconstruct:reader_impl\nconstruct:label\n"
+    );
+
+    // Help/version/usage errors are non-executing: no constructor trace.
+    let output = bins.run(di, &["show", "--help"], 0);
+    assert!(output.stderr.is_empty());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("<left>"));
+    let output = bins.run(di, &["--version"], 0);
+    assert_eq!(output.stdout, b"fixture-di 0.1.0\n");
+    assert!(output.stderr.is_empty());
+    let output = bins.run(di, &["show", "bad", "--jobs", "3"], 2);
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("left"), "{stderr}");
+    assert!(!stderr.contains("construct:"), "{stderr}");
+
+    // A failing constructor aborts before handler effects and before any
+    // other leaf's services are constructed.
+    let marker = bins.0.join("di-handler-ran");
+    let output = bins.run(di, &["boom", marker.to_str().unwrap(), "--jobs", "3"], 1);
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("construct:broken"), "{stderr}");
+    assert!(stderr.contains("boom-constructor"), "{stderr}");
+    assert!(!stderr.contains("construct:repo"), "{stderr}");
+    assert!(!marker.exists());
+
+    // A non-DI sibling in the same application constructs nothing.
+    let output = bins.run(di, &["plain", "--jobs", "3"], 0);
+    assert_eq!(output.stdout, b"plain\n");
+    assert!(output.stderr.is_empty());
 }

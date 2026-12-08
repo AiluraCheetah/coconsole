@@ -2,6 +2,7 @@
 
 use std::process::ExitCode;
 
+use coconsole_container::FrozenServices;
 use coconsole_core::ApplicationIdentity;
 
 use crate::{
@@ -15,6 +16,7 @@ use crate::{
 pub struct Application {
     identity: ApplicationIdentity,
     version: Option<String>,
+    services: Option<FrozenServices>,
 }
 
 impl Application {
@@ -23,7 +25,23 @@ impl Application {
         Self {
             identity: ApplicationIdentity::new(name),
             version: None,
+            services: None,
         }
+    }
+
+    /// Supply the frozen registry unannotated handler parameters resolve from.
+    ///
+    /// Declaration does not change: command, CLI-argument, and global
+    /// metadata stay in `#[command]` signatures, and an unannotated parameter
+    /// names its service. Only the selected synchronous handler's parameters
+    /// resolve, after CLI binding and before the handler runs; help, version,
+    /// and parser or input-binding errors construct nothing. An
+    /// `invalid_usage` error returned by the handler itself occurs after
+    /// construction. Asynchronous handlers are not executed by the minimal
+    /// sync executor.
+    pub fn services(mut self, services: FrozenServices) -> Self {
+        self.services = Some(services);
+        self
     }
 
     /// Enable the built-in root version display with this application version.
@@ -89,6 +107,10 @@ impl<D> RootApplication<D> {
         self.application.identity.name()
     }
 
+    pub(crate) fn services(&self) -> Option<&FrozenServices> {
+        self.application.services.as_ref()
+    }
+
     /// Run one synchronous command from process arguments and return its status.
     pub fn run(self) -> ExitCode {
         write_process_result(execute_root(
@@ -112,6 +134,7 @@ impl CommandApplication {
             self.application.identity.name(),
             &self.commands,
             self.commands.global_flags(),
+            self.application.services.as_ref(),
             self.application.version.as_deref(),
             std::env::args_os(),
         ))

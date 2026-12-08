@@ -9,12 +9,49 @@ mod graph;
 mod optional;
 mod wait_edges;
 
-use std::any::TypeId;
+use std::any::{Any, TypeId};
 
 pub use binding::{ConstructorFailure, TraitResolveError};
 #[doc(hidden)]
 pub use binding::{GeneratedBinding, erase_binding, generated_binding, resolve_binding_target};
 pub use graph::{DependencyGraph, DependencyGraphError, DependencyNode};
+
+/// Erased synchronous invocation emitted by a service declaration.
+///
+/// The generated invoker boxes the constructed value on success. On failure
+/// it reports [`ErasedInvokeError::Constructor`] for the constructor's own
+/// error or [`ErasedInvokeError::Dependency`] for a failed dependency
+/// resolution, boxing the failure's `Display` message where the error
+/// provides one, so erased consumers keep the message without naming the
+/// concrete error type. It lets consumers resolve a service without naming
+/// the descriptor's invocation shape, which encodes whether the constructor
+/// declares dependencies or tolerates fallibility.
+#[doc(hidden)]
+pub type ErasedServiceInvoker = fn(&FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError>;
+
+/// Failure mode of an erased invocation.
+#[doc(hidden)]
+pub enum ErasedInvokeError {
+    /// The descriptor carries no erased invoker (for example a manual
+    /// descriptor or an asynchronous constructor).
+    Unsupported,
+    /// A dependency of the requested service failed to resolve. The payload
+    /// carries that resolution failure's message, kept distinct from the
+    /// requested constructor's own error.
+    Dependency(Box<dyn Any>),
+    /// The constructor ran and returned its error, boxed without alteration.
+    Constructor(Box<dyn Any>),
+}
+
+impl core::fmt::Debug for ErasedInvokeError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Unsupported => write!(formatter, "Unsupported"),
+            Self::Dependency(_) => write!(formatter, "Dependency(..)"),
+            Self::Constructor(_) => write!(formatter, "Constructor(..)"),
+        }
+    }
+}
 
 /// Lifetime of a declared service.
 ///
@@ -261,6 +298,7 @@ pub struct ServiceDescriptor<T: ?Sized, I> {
     invocation: Invocation<I>,
     generated: bool,
     bindings: &'static [GeneratedBinding],
+    erased_invoker: Option<ErasedServiceInvoker>,
 }
 
 impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for ServiceDescriptor<T, I> {
@@ -274,6 +312,7 @@ impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for ServiceDescriptor<T, I
             .field("invocation", &self.invocation)
             .field("generated", &self.generated)
             .field("bindings", &self.bindings)
+            .field("erased_invoker", &self.erased_invoker)
             .finish()
     }
 }
@@ -290,6 +329,7 @@ impl<T: ?Sized, I: Clone> Clone for ServiceDescriptor<T, I> {
             invocation: self.invocation.clone(),
             generated: self.generated,
             bindings: self.bindings,
+            erased_invoker: self.erased_invoker,
         }
     }
 }
@@ -329,6 +369,7 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
             invocation: Invocation::new(invocation),
             generated: false,
             bindings: &[],
+            erased_invoker: None,
         }
     }
 
@@ -349,7 +390,15 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
             invocation: Invocation::new(invocation),
             generated: true,
             bindings: &[],
+            erased_invoker: None,
         }
+    }
+
+    /// Attach the erased synchronous invoker emitted by a service declaration.
+    #[doc(hidden)]
+    pub const fn with_erased_invoker(mut self, invoker: ErasedServiceInvoker) -> Self {
+        self.erased_invoker = Some(invoker);
+        self
     }
 
     /// The typed service identity.
@@ -407,6 +456,17 @@ impl<T: ?Sized + 'static, I: 'static + Send + Sync> ServiceDescriptorMetadata
 
     fn bindings(&self) -> &'static [binding::GeneratedBinding] {
         self.bindings
+    }
+
+    fn invoke_erased(&self, services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+        match self.erased_invoker {
+            Some(invoker) => invoker(services),
+            None => Err(ErasedInvokeError::Unsupported),
+        }
+    }
+
+    fn supports_erased_invoker(&self) -> bool {
+        self.erased_invoker.is_some()
     }
 }
 

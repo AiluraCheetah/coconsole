@@ -60,7 +60,7 @@ pub mod __internal {
     };
     pub use crate::execution::{
         GlobalFlags, SyncAdapter, SyncOutcome, execute_nested, execute_root, generated_globals,
-        take_globals,
+        missing_service_registry, resolve_service_error, take_globals,
     };
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
@@ -78,9 +78,10 @@ pub mod __internal {
 
     pub use crate::text_output::{invoke_native, normalize_native_return, render_text};
     pub use coconsole_container::{
-        ConstructorMode, DependencyKind, DependencyOwnership, DependencyRequest, ServiceDescriptor,
-        ServiceIdentity, ServiceIdentityRef, ServiceLifetime, erase_binding, generated_binding,
-        resolve_binding_target,
+        ConstructorMode, DependencyKind, DependencyOwnership, DependencyRequest, EraseErrorMessage,
+        ErasedErrorValue, ErasedInvokeError, ErasedServiceInvoker, FrozenServices,
+        ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, erase_binding,
+        erase_error, generated_binding, resolve_binding_target,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 

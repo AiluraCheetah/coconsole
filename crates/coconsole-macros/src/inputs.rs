@@ -9,7 +9,10 @@ use syn::{
     spanned::Spanned,
 };
 
-use crate::{signature, support};
+use crate::{
+    service::{DepKind, DepOwnership, dependency_kind, is_dyn_trait, shared_assertion},
+    signature, support,
+};
 
 pub(crate) struct Input<'a> {
     name: LitStr,
@@ -410,19 +413,93 @@ pub(crate) fn strip_markers(function: &mut ItemFn) {
 
 /// Generate only the approved minimal execution path; other signatures remain
 /// valid declarations and retain their typed companion.
+///
+/// Unannotated parameters resolve from the frozen registry after CLI inputs
+/// (and the global group) bind and before the handler runs: owned values are
+/// transients, `Arc<T>` values are shared singletons, `Arc<dyn Trait>` values
+/// are trait bindings, and `Option<...>` wrappers make any of them optional.
+/// Asynchronous handlers keep no sync adapter until stage 05.
 pub(crate) fn sync_adapter(
     inputs: &[Input<'_>],
     analysis: &signature::Analysis<'_>,
     facade: &Path,
     handler: &Ident,
-) -> TokenStream {
-    if analysis.mode != signature::Mode::Sync
-        || analysis
-            .parameters
-            .iter()
-            .any(|parameter| parameter.source == signature::Source::Injected)
-    {
-        return TokenStream::new();
+) -> Result<TokenStream> {
+    if analysis.mode != signature::Mode::Sync {
+        return Ok(TokenStream::new());
+    }
+
+    let services = fresh_local("services");
+    let found = fresh_local("services_found");
+    let mut assertions = Vec::new();
+    let mut resolutions = Vec::new();
+    let mut injected_locals: Vec<Option<Ident>> = Vec::new();
+    for (index, parameter) in analysis.parameters.iter().enumerate() {
+        if parameter.source != signature::Source::Injected {
+            injected_locals.push(None);
+            continue;
+        }
+        let local = fresh_local(&format!("injected_{index}"));
+        injected_locals.push(Some(local.clone()));
+        let (kind, service_ty, ownership) = dependency_kind(parameter.ty)?;
+        let raw = parameter.name.to_string();
+        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
+        let dep_name = LitStr::new(declared, parameter.name.span());
+        if ownership == DepOwnership::Shared {
+            assertions.push(shared_assertion(parameter.ty, kind, &service_ty));
+        }
+        let identity = quote! {
+            #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
+        };
+        let map_err = quote! {
+            |error| #facade::__internal::resolve_service_error(error)
+        };
+        let full_ty = parameter.ty;
+        let resolve = match (kind, ownership, is_dyn_trait(&service_ty)) {
+            (DepKind::Required, DepOwnership::Owned, _) => quote! {
+                let #local: #full_ty = #services
+                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
+                    .resolve_transient_erased(#identity)
+                    .map_err(#map_err)?;
+            },
+            (DepKind::Required, DepOwnership::Shared, false) => quote! {
+                let #local: #full_ty = #services
+                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
+                    .resolve_singleton_erased(#identity)
+                    .map_err(#map_err)?;
+            },
+            (DepKind::Required, DepOwnership::Shared, true) => quote! {
+                let #local: #full_ty = #services
+                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
+                    .resolve_singleton_trait::<#service_ty>(#dep_name)
+                    .map_err(#map_err)?;
+            },
+            (DepKind::Optional, DepOwnership::Owned, _) => quote! {
+                let #local: #full_ty = match #services {
+                    ::core::option::Option::Some(#found) => #found
+                        .resolve_optional_transient_erased(#identity)
+                        .map_err(#map_err)?,
+                    ::core::option::Option::None => ::core::option::Option::None,
+                };
+            },
+            (DepKind::Optional, DepOwnership::Shared, false) => quote! {
+                let #local: #full_ty = match #services {
+                    ::core::option::Option::Some(#found) => #found
+                        .resolve_optional_singleton_erased(#identity)
+                        .map_err(#map_err)?,
+                    ::core::option::Option::None => ::core::option::Option::None,
+                };
+            },
+            (DepKind::Optional, DepOwnership::Shared, true) => quote! {
+                let #local: #full_ty = match #services {
+                    ::core::option::Option::Some(#found) => #found
+                        .resolve_optional_singleton_trait::<#service_ty>(#dep_name)
+                        .map_err(#map_err)?,
+                    ::core::option::Option::None => ::core::option::Option::None,
+                };
+            },
+        };
+        resolutions.push(resolve);
     }
 
     let input = fresh_local(if inputs.is_empty() {
@@ -470,30 +547,56 @@ pub(crate) fn sync_adapter(
         .iter()
         .any(|p| p.source == signature::Source::Globals);
     let globals = fresh_local(if wants_globals { "globals" } else { "_globals" });
-    let mut locals = arguments.iter();
-    let handler_arguments = analysis.parameters.iter().map(|parameter| {
-        if parameter.source == signature::Source::Globals {
+    let globals_value = fresh_local("globals_value");
+    let globals_stmt = match analysis
+        .parameters
+        .iter()
+        .find(|p| p.source == signature::Source::Globals)
+    {
+        Some(parameter) => {
             let ty = parameter.ty;
-            quote_spanned!(ty.span()=> #facade::__internal::take_globals::<#ty>(#globals)?)
-        } else {
-            let local = locals.next().expect("local CLI input");
-            quote!(#local)
+            quote! {
+                let #globals_value = #facade::__internal::take_globals::<#ty>(#globals)?;
+            }
         }
-    });
+        None => TokenStream::new(),
+    };
+    let mut locals = arguments.iter();
+    let handler_arguments = analysis
+        .parameters
+        .iter()
+        .enumerate()
+        .map(|(index, parameter)| match parameter.source {
+            signature::Source::Globals => quote!(#globals_value),
+            signature::Source::Injected => {
+                let local = injected_locals[index]
+                    .as_ref()
+                    .expect("injected parameter local");
+                quote!(#local)
+            }
+            _ => {
+                let local = locals.next().expect("local CLI input");
+                quote!(#local)
+            }
+        });
 
-    quote! {
+    Ok(quote! {
         #[doc(hidden)]
         fn __invoke_sync(
             #input: &#facade::__internal::Invocation,
             #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
+            #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
         ) -> ::core::result::Result<
             ::std::boxed::Box<dyn ::std::any::Any>,
             #facade::__internal::CommandError,
         > {
+            #(#assertions)*
             #facade::__internal::invoke_native(|| {
                 #(#bind)*
+                #globals_stmt
+                #(#resolutions)*
                 ::core::result::Result::Ok(#handler(#(#handler_arguments),*))
             })
         }
-    }
+    })
 }

@@ -2,6 +2,7 @@
 
 use std::{any::Any, ffi::OsString};
 
+use coconsole_container::{FrozenServices, ResolveError};
 use coconsole_core::{error::CommandError, metadata::PublicInput};
 
 use crate::{
@@ -10,9 +11,31 @@ use crate::{
     parser::{Invocation, ParseOutcome, Parser},
 };
 
-/// Generated callback for a synchronous command without injected services.
+/// Generated callback for a synchronous command.
+///
+/// The third argument is the application's frozen registry, present only when
+/// the application supplied one; generated adapters resolve injected
+/// parameters from it after CLI binding and before the handler runs.
 #[doc(hidden)]
-pub type SyncAdapter = fn(&Invocation, Option<Box<dyn Any>>) -> Result<Box<dyn Any>, CommandError>;
+pub type SyncAdapter = fn(
+    &Invocation,
+    Option<Box<dyn Any>>,
+    Option<&FrozenServices>,
+) -> Result<Box<dyn Any>, CommandError>;
+
+/// Failure for a required injected parameter when no registry was supplied.
+#[doc(hidden)]
+pub fn missing_service_registry(service: &'static str) -> CommandError {
+    CommandError::general(format!(
+        "command requires service '{service}' but the application supplied no frozen service registry"
+    ))
+}
+
+/// Map a service resolution failure to a general command failure.
+#[doc(hidden)]
+pub fn resolve_service_error<E: core::fmt::Display>(error: ResolveError<E>) -> CommandError {
+    CommandError::general(format!("{error}"))
+}
 
 /// Opaque application flag declaration produced by a flag-only `Args` derive.
 #[doc(hidden)]
@@ -64,7 +87,12 @@ where
     T: Into<OsString> + Clone,
 {
     execute(parse(Parser::root(root)?, version, args)?, |input| {
-        invoke(root_descriptor(root).sync_adapter(), input, None)
+        invoke(
+            root_descriptor(root).sync_adapter(),
+            input,
+            None,
+            root.services(),
+        )
     })
 }
 
@@ -74,6 +102,7 @@ pub fn execute_nested<I, T>(
     name: &str,
     commands: &CommandSet,
     globals: &'static [PublicInput<'static>],
+    services: Option<&FrozenServices>,
     version: Option<&str>,
     args: I,
 ) -> Result<SyncOutcome, CommandError>
@@ -81,13 +110,14 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_command_tree(name, commands, globals, None, version, args)
+    execute_command_tree(name, commands, globals, None, services, version, args)
 }
 
 pub(crate) fn execute_application<I, T>(
     name: &str,
     commands: &CommandSet,
     globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
     version: Option<&str>,
     args: I,
 ) -> Result<SyncOutcome, CommandError>
@@ -96,7 +126,7 @@ where
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree(name, commands, inputs, globals, version, args)
+    execute_command_tree(name, commands, inputs, globals, services, version, args)
 }
 
 fn execute_command_tree<I, T>(
@@ -104,6 +134,7 @@ fn execute_command_tree<I, T>(
     commands: &CommandSet,
     inputs: &'static [PublicInput<'static>],
     globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
     version: Option<&str>,
     args: I,
 ) -> Result<SyncOutcome, CommandError>
@@ -117,7 +148,7 @@ where
             let command = commands
                 .leaf(input.path(), |_| {})
                 .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
-            invoke(command.adapter, input, globals)
+            invoke(command.adapter, input, globals, services)
         },
     )
 }
@@ -147,10 +178,11 @@ fn invoke(
     adapter: Option<SyncAdapter>,
     input: &Invocation,
     globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
 ) -> Result<SyncOutcome, CommandError> {
     let adapter = adapter.ok_or_else(|| {
         CommandError::general("command requires an execution path beyond the minimal sync executor")
     })?;
     let bound = globals.map(|group| (group.bind)(input)).transpose()?;
-    adapter(input, bound).map(SyncOutcome::Returned)
+    adapter(input, bound, services).map(SyncOutcome::Returned)
 }

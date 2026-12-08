@@ -106,9 +106,10 @@ facade does not register raw callbacks or expose a parallel factory.
 
 Run `cargo test -p coconsole --test executable_facade --locked` to verify
 real process stdout, stderr and exit status in a downstream minimal build.
-The executable slice covers native synchronous commands without injected
-services and the existing boolean default. Tokio, DI, JSON, custom output,
-and authored default syntax are deferred. See SPEC-07 for global declarations.
+The executable slice covers native synchronous commands with and without
+injected services and the existing boolean default. Tokio, async DI, JSON,
+custom output, and authored default syntax are deferred. See SPEC-07 for
+global declarations and the dependency specification for handler injection.
 
 ### SPEC-06
 

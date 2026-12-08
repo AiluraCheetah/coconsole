@@ -73,7 +73,7 @@ fn nested_route_executes_only_the_selected_leaf_with_its_own_binder() {
         ["tool", "project", "ci", "missing", "42", "value"],
     ] {
         assert_eq!(
-            execute_nested("tool", &commands, &[], None, args)
+            execute_nested("tool", &commands, &[], None, None, args)
                 .unwrap_err()
                 .exit_code(),
             2,
@@ -85,6 +85,7 @@ fn nested_route_executes_only_the_selected_leaf_with_its_own_binder() {
         "tool",
         &commands,
         &[],
+        None,
         None,
         ["tool", "project", "ci", "test", "42", "value", "--reverse"],
     )
@@ -100,6 +101,8 @@ fn nested_route_executes_only_the_selected_leaf_with_its_own_binder() {
 fn unsupported_modes_do_not_construct_futures_or_services() {
     struct Service;
 
+    // A sync injected handler without a supplied registry fails before the
+    // handler; an async handler keeps no sync adapter at all.
     #[command]
     fn injected(service: Service) {
         let _ = service;
@@ -117,14 +120,14 @@ fn unsupported_modes_do_not_construct_futures_or_services() {
     })
     .unwrap();
 
-    for leaf in ["injected", "deferred"] {
-        assert_eq!(
-            execute_nested("tool", &commands, &[], None, ["tool", leaf])
-                .unwrap_err()
-                .exit_code(),
-            1,
-        );
-    }
+    let err = execute_nested("tool", &commands, &[], None, None, ["tool", "injected"]).unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    assert!(
+        err.message().contains("no frozen service registry"),
+        "{err}"
+    );
+    let err = execute_nested("tool", &commands, &[], None, None, ["tool", "deferred"]).unwrap_err();
+    assert_eq!(err.exit_code(), 1);
 }
 
 #[test]
