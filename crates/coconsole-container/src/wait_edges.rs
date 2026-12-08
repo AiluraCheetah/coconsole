@@ -1,12 +1,23 @@
 //! Owned runtime wait-edge protocol for dependency resolution (issue #139 / 04.12).
+//!
+//! One resolution chain owns one attempt identity, reused by nested resolution
+//! on the same thread. A chain waiting on an in-progress singleton registers at
+//! most one outbound wait edge at a time (it is blocked while the edge is
+//! live), so inserting the edge before parking and walking the wait-for graph
+//! from the owner detects cross-task cycles before they can deadlock.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum WaitError {
-    Cycle,
+    /// Inserting this wait would close a cycle; the path names each waited
+    /// service in order, starting and ending with the edge's own key.
+    Cycle { path: Vec<&'static str> },
+    /// The attempts belong to different coordinators (nested registries), so
+    /// they cannot share a wait-for graph.
     Foreign,
 }
 
@@ -26,10 +37,6 @@ pub(crate) struct Coordinator {
 }
 
 impl Coordinator {
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "Protocol integration is staged for 04.14")
-    )]
     pub(crate) fn new() -> Self {
         Self {
             shared: Shared {
@@ -42,10 +49,8 @@ impl Coordinator {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "Protocol integration is staged for 04.14")
-    )]
+    /// Starts one resolution chain. Nested resolution on the same thread keeps
+    /// the enclosing attempt instead of starting another.
     pub(crate) fn attempt(&self) -> Attempt {
         let id = self.next_attempt.fetch_add(1, Ordering::Relaxed) + 1;
         Attempt {
@@ -54,14 +59,15 @@ impl Coordinator {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "Protocol integration is staged for 04.14")
-    )]
+    /// Registers a wait edge from the waiting attempt to the owning attempt.
+    ///
+    /// The caller must hold the waited slot's state lock while calling this and
+    /// while parking, so the owner cannot publish between the edge insertion and
+    /// the wait. The returned guard removes the edge when dropped.
     pub(crate) fn wait_for(
         &self,
-        from: &Attempt,
-        to: &Attempt,
+        from: &AttemptIdentity,
+        to: &AttemptIdentity,
         key: &'static str,
     ) -> Result<WaitEdge, WaitError> {
         if !Arc::ptr_eq(&from.shared.state, &self.shared.state)
@@ -71,9 +77,15 @@ impl Coordinator {
         }
 
         let edge_id = self.shared.next_edge.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut state = self.shared.state.lock().unwrap();
-        if reaches(&state, to.id, from.id) {
-            return Err(WaitError::Cycle);
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(mut path) = cycle_path(&state, to.id, from.id) {
+            path.insert(0, key);
+            path.push(key);
+            return Err(WaitError::Cycle { path });
         }
         state.edges.insert(edge_id, (from.id, to.id, key));
         drop(state);
@@ -99,14 +111,30 @@ impl Clone for Coordinator {
     }
 }
 
+/// One live resolution chain. Dropping it removes any edge still attributed
+/// to it (for example after an unwinding constructor).
 pub(crate) struct Attempt {
     id: u64,
     shared: Shared,
 }
 
+impl Attempt {
+    /// The shareable node identity recorded by slots this chain owns.
+    pub(crate) fn identity(&self) -> AttemptIdentity {
+        AttemptIdentity {
+            id: self.id,
+            shared: self.shared.clone(),
+        }
+    }
+}
+
 impl Drop for Attempt {
     fn drop(&mut self) {
-        let mut state = self.shared.state.lock().unwrap();
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let stale: Vec<u64> = state
             .edges
             .iter()
@@ -119,6 +147,13 @@ impl Drop for Attempt {
     }
 }
 
+/// Cheap copy of an attempt's node identity, stored by owned singleton slots.
+#[derive(Clone)]
+pub(crate) struct AttemptIdentity {
+    id: u64,
+    shared: Shared,
+}
+
 pub(crate) struct WaitEdge {
     edge_id: u64,
     shared: Shared,
@@ -126,28 +161,77 @@ pub(crate) struct WaitEdge {
 
 impl Drop for WaitEdge {
     fn drop(&mut self) {
-        let mut state = self.shared.state.lock().unwrap();
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         state.edges.remove(&self.edge_id);
     }
 }
 
-fn reaches(state: &State, from: u64, target: u64) -> bool {
-    let mut stack = vec![from];
+thread_local! {
+    static CURRENT_ATTEMPT: RefCell<Option<AttemptIdentity>> = const { RefCell::new(None) };
+}
+
+/// Scope of the resolution chain running on this thread.
+///
+/// The outermost resolution creates the attempt; nested resolutions reuse it.
+/// Dropping the outermost scope (normally or while unwinding) clears the
+/// thread-local identity and releases the attempt's leftover edges.
+pub(crate) struct AttemptScope {
+    _attempt: Option<Attempt>,
+}
+
+impl AttemptScope {
+    pub(crate) fn enter(coordinator: &Coordinator) -> Self {
+        let attempt = CURRENT_ATTEMPT.with(|cell| {
+            let mut cell = cell.borrow_mut();
+            if cell.is_some() {
+                None
+            } else {
+                let attempt = coordinator.attempt();
+                *cell = Some(attempt.identity());
+                Some(attempt)
+            }
+        });
+        Self { _attempt: attempt }
+    }
+}
+
+impl Drop for AttemptScope {
+    fn drop(&mut self) {
+        if self._attempt.is_some() {
+            CURRENT_ATTEMPT.with(|cell| *cell.borrow_mut() = None);
+        }
+    }
+}
+
+/// Identity of the resolution chain running on this thread, if any.
+pub(crate) fn current_attempt() -> Option<AttemptIdentity> {
+    CURRENT_ATTEMPT.with(|cell| cell.borrow().clone())
+}
+
+/// Keys along a path from `start` to `target`, following wait edges.
+fn cycle_path(state: &State, start: u64, target: u64) -> Option<Vec<&'static str>> {
+    let mut stack = vec![(start, Vec::new())];
     let mut visited = HashSet::new();
-    while let Some(current) = stack.pop() {
+    while let Some((current, path)) = stack.pop() {
         if current == target {
-            return true;
+            return Some(path);
         }
         if !visited.insert(current) {
             continue;
         }
-        for (f, t, _) in state.edges.values() {
-            if *f == current {
-                stack.push(*t);
+        for (from, to, key) in state.edges.values() {
+            if *from == current {
+                let mut next = path.clone();
+                next.push(key);
+                stack.push((*to, next));
             }
         }
     }
-    false
+    None
 }
 
 #[cfg(test)]

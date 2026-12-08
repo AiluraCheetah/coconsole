@@ -14,6 +14,7 @@ use crate::singleton_slot::{
     SingletonLease, SingletonLeaseHandoff, SingletonSlot, SingletonState, SingletonWaiter,
     resolve_singleton_cached,
 };
+use crate::wait_edges::Coordinator;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -109,7 +110,8 @@ fn cancelled_waiter_returns_without_stealing_the_lease_and_survivor_publishes() 
     let owner_slot = Arc::clone(&slot);
     let owner_builds = Arc::clone(&builds);
     let owner = std::thread::spawn(move || {
-        resolve_singleton_cached("svc", &owner_slot, move || {
+        let coordinator = Coordinator::new();
+        resolve_singleton_cached(&coordinator, "svc", &owner_slot, move || {
             entered_tx.send(()).expect("test observes the owner");
             release_rx.recv().expect("test releases the owner");
             owner_builds.fetch_add(1, Ordering::SeqCst);
@@ -124,7 +126,8 @@ fn cancelled_waiter_returns_without_stealing_the_lease_and_survivor_publishes() 
         let waiter_slot = Arc::clone(&slot);
         let waiter_tx = results_tx.clone();
         std::thread::spawn(move || {
-            let result = resolve_singleton_cached("svc", &waiter_slot, || {
+            let coordinator = Coordinator::new();
+            let result = resolve_singleton_cached(&coordinator, "svc", &waiter_slot, || {
                 panic!("a waiter must not construct while the owner is active")
             });
             waiter_tx.send(result).expect("test observes the waiter");
@@ -232,9 +235,13 @@ fn cancelled_waiter_never_becomes_the_owner_after_owner_failure() {
     let waiter_slot = Arc::clone(&slot);
     let (done_tx, done_rx) = mpsc::channel();
     let waiter = std::thread::spawn(move || {
-        let result = resolve_singleton_cached::<u32, &'static str>("svc", &waiter_slot, || {
-            panic!("a cancelled waiter must not construct")
-        });
+        let coordinator = Coordinator::new();
+        let result = resolve_singleton_cached::<u32, &'static str>(
+            &coordinator,
+            "svc",
+            &waiter_slot,
+            || panic!("a cancelled waiter must not construct"),
+        );
         done_tx.send(result).expect("test observes the waiter");
     });
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -281,7 +288,8 @@ fn waiter_token_is_deregistered_when_the_waiter_becomes_owner() {
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let owner_slot = Arc::clone(&slot);
     let owner1 = std::thread::spawn(move || {
-        resolve_singleton_cached::<u32, &'static str>("svc", &owner_slot, move || {
+        let coordinator = Coordinator::new();
+        resolve_singleton_cached::<u32, &'static str>(&coordinator, "svc", &owner_slot, move || {
             entered_tx.send(()).unwrap();
             release_rx.recv().unwrap();
             Err::<u32, ResolveError<&'static str>>(ResolveError::Constructor("owner1"))
@@ -294,7 +302,8 @@ fn waiter_token_is_deregistered_when_the_waiter_becomes_owner() {
     let (w_rel_tx, w_rel_rx) = mpsc::channel::<()>();
     let w_slot = Arc::clone(&slot);
     let w = std::thread::spawn(move || {
-        resolve_singleton_cached::<u32, &'static str>("svc", &w_slot, move || {
+        let coordinator = Coordinator::new();
+        resolve_singleton_cached::<u32, &'static str>(&coordinator, "svc", &w_slot, move || {
             w_in_tx.send(()).unwrap();
             w_rel_rx.recv().unwrap();
             Ok::<u32, ResolveError<&'static str>>(77)

@@ -4,6 +4,7 @@ use std::sync::{Arc, OnceLock};
 use crate::binding;
 use crate::graph;
 use crate::singleton_slot::{SingletonSlot, resolve_singleton_cached};
+use crate::wait_edges::Coordinator;
 use crate::{
     ConstructorMode, DependencyRequest, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
     ServiceLifetime, ServiceRegistrationError,
@@ -280,6 +281,7 @@ impl Services {
         FrozenServices {
             entries: self.entries,
             graph_validation: OnceLock::new(),
+            coordinator: Coordinator::new(),
         }
     }
 
@@ -545,6 +547,8 @@ impl<T, E> SyncTransientConstructor<T> for fn(&FrozenServices) -> Result<T, E> {
 pub struct FrozenServices {
     pub(crate) entries: Vec<Entry>,
     pub(crate) graph_validation: OnceLock<Result<(), graph::DependencyGraphError>>,
+    /// Wait-for graph shared by every singleton resolution in this registry.
+    pub(crate) coordinator: Coordinator,
 }
 
 impl core::fmt::Debug for FrozenServices {
@@ -663,7 +667,11 @@ impl FrozenServices {
     /// a later resolution makes a fresh attempt that may publish the one
     /// shared success. Callers waiting on an in-progress attempt wake when it
     /// fails and one of them may make the next attempt; there is no automatic
-    /// retry or backoff beyond a caller's own resolution. Cancellation is
+    /// retry or backoff beyond a caller's own resolution. Cross-task waits are
+    /// tracked in a wait-for graph: a wait that would close a cycle returns
+    /// [`DependencyGraphError::Cycle`] to the waiter that closes it instead of
+    /// deadlocking, and a wait between different frozen registries is not
+    /// covered by that detection. Cancellation is
     /// ownership-aware on the same terms: a constructor that reports
     /// cooperative cancellation as its own error, or an attempt interrupted
     /// by a panic, releases only that attempt's lease as it returns or
@@ -690,7 +698,7 @@ impl FrozenServices {
             .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, cache) =
             self.checked_sync::<T, I>(identity, ServiceLifetime::Singleton)?;
-        resolve_singleton_cached(identity.name(), cache, || {
+        resolve_singleton_cached(&self.coordinator, identity.name(), cache, || {
             descriptor
                 .invocation()
                 .as_inner()
@@ -729,7 +737,9 @@ impl FrozenServices {
             .map_err(|error| ResolveError::Graph { error })?;
         let (metadata, cache) = self.erased_entry(identity, ServiceLifetime::Singleton)?;
         let name = identity.name();
-        resolve_singleton_cached(name, cache, || invoke_erased_value(metadata, self, name))
+        resolve_singleton_cached(&self.coordinator, name, cache, || {
+            invoke_erased_value(metadata, self, name)
+        })
     }
 
     fn erased_entry<T: 'static>(

@@ -6,11 +6,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::graph;
 use crate::registry::ResolveError;
+use crate::wait_edges::{AttemptScope, Coordinator, WaitError, current_attempt};
 
 pub(crate) struct SingletonState {
     pub(crate) value: Option<Box<dyn core::any::Any + Send + Sync>>,
     pub(crate) building: bool,
     pub(crate) owner: Option<std::thread::ThreadId>,
+    /// Resolution attempt holding the lease; wait edges target it.
+    pub(crate) owner_attempt: Option<crate::wait_edges::AttemptIdentity>,
     /// Token of the attempt currently holding the building lease; 0 = none.
     pub(crate) owner_token: u64,
     pub(crate) next_owner_token: u64,
@@ -46,6 +49,7 @@ impl SingletonSlot {
                 value: None,
                 building: false,
                 owner: None,
+                owner_attempt: None,
                 owner_token: 0,
                 next_owner_token: 0,
                 waiter_tokens: HashSet::new(),
@@ -69,6 +73,7 @@ impl SingletonSlot {
         let token = state.next_owner_token;
         state.building = true;
         state.owner = Some(std::thread::current().id());
+        state.owner_attempt = current_attempt();
         state.owner_token = token;
         token
     }
@@ -181,6 +186,7 @@ impl Drop for SingletonLease<'_> {
         if guard.building && guard.owner_token == self.token {
             guard.building = false;
             guard.owner = None;
+            guard.owner_attempt = None;
             guard.owner_token = 0;
             self.slot.condvar.notify_all();
         }
@@ -216,7 +222,16 @@ impl Drop for SingletonWaiter<'_> {
 /// can never clear a newer attempt's lease or a published value. Waiters
 /// register ([`SingletonWaiter`]) so a cancelled waiter deregisters only
 /// itself without stealing the active lease.
+///
+/// Each resolution chain is one wait-graph attempt ([`AttemptScope`]). Before
+/// parking, a waiter registers one edge to the current owner; walking the
+/// wait-for graph detects a cross-task cycle and returns
+/// [`DependencyGraphError::Cycle`] instead of deadlocking. The wait graph
+/// mutex is only held for edge bookkeeping, never while a constructor runs.
+/// Waits that cross frozen registries cannot share an edge and are not
+/// covered by that detection.
 pub(crate) fn resolve_singleton_cached<T, E>(
+    coordinator: &Coordinator,
     name: &'static str,
     cache: &SingletonSlot,
     build: impl FnOnce() -> Result<T, ResolveError<E>>,
@@ -224,6 +239,7 @@ pub(crate) fn resolve_singleton_cached<T, E>(
 where
     T: 'static + Send + Sync,
 {
+    let _attempt = AttemptScope::enter(coordinator);
     let mut build = Some(build);
     // Declared before the per-iteration state guard so that, on return, the
     // guard is dropped (unlocking) before this waiter guard re-locks to
@@ -263,10 +279,29 @@ where
                 guard.waiter_tokens.insert(token);
                 waiter = Some(SingletonWaiter { slot: cache, token });
             }
+            // Register the wait edge while the slot lock is still held: the
+            // owner needs that same lock to publish or release, so it cannot
+            // finish between this edge insertion and parking. A cycle closes
+            // here instead of leaving both attempts blocked forever.
+            let edge = match (current_attempt(), guard.owner_attempt.clone()) {
+                (Some(from), Some(owner)) => match coordinator.wait_for(&from, &owner, name) {
+                    Ok(edge) => Some(edge),
+                    Err(WaitError::Cycle { path }) => {
+                        drop(guard);
+                        drop(waiter.take());
+                        return Err(ResolveError::Graph {
+                            error: graph::DependencyGraphError::Cycle { path },
+                        });
+                    }
+                    Err(WaitError::Foreign) => None,
+                },
+                _ => None,
+            };
             guard = cache
                 .condvar
                 .wait(guard)
                 .unwrap_or_else(|poison| poison.into_inner());
+            drop(edge);
             continue;
         }
 
@@ -316,6 +351,7 @@ where
         guard.value = Some(Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>);
         guard.building = false;
         guard.owner = None;
+        guard.owner_attempt = None;
         guard.owner_token = 0;
         lease.disarm();
         cache.condvar.notify_all();
