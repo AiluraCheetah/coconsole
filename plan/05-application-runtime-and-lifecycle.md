@@ -4,40 +4,123 @@ Status: planned. No dates or deadlines.
 
 ## Objective
 
-Coordinate execution, DI, hooks, runtime and persistent applications.
+Complete the application execution and lifecycle model on top of the existing declarative command and DI foundations. Deliver separate synchronous and asynchronous execution paths, optional runtime integration, validated execution context, lifecycle hooks, cooperative cancellation, signal handling and graceful shutdown primitives.
+
+This stage integrates capabilities; it does not replace approved architecture or turn Coconsole into a process supervisor.
 
 ## Dependencies and constraints
 
-01.07–01.08; 02.05–02.08; relevant 03 and 04 slices. Coordinate 05.19 with 06.18. Consumer owns loops; no supervisor.
+- Build on the accepted contracts in Stage 02, the generated command and parser surfaces in Stage 03, and the DI contracts and implementation in Stage 04.
+- Coordinate asynchronous command execution with async DI. Sync handlers must reject async dependencies transitively; no hidden `block_on`.
+- A synchronous application must remain usable without Tokio. Async support is optional; Tokio `current_thread` is the default async runtime and multithread execution is an explicit declarative opt-in.
+- Preserve the declarative-only public API: annotated functions and generated descriptors, explicit composition at the application root, no handwritten parallel component API or manual factories.
+- Cancellation is cooperative; RAII governs resource release. Panics retain normal Rust behavior and are not converted into ordinary command errors.
+- Hooks are annotated functions with generated adapters. Before hooks run in registration order; after/finally run in reverse. Preserve the primary result/error and report secondary finalization failures.
+- Consumers own worker/daemon loops. Coconsole supplies lifecycle, signal and cancellation primitives only; no supervisor, scheduler, queue engine or workflow engine.
+- Coordinate final output/finalization semantics with Stage 06, especially 06.18. Do not promise successful output before the agreed finalization boundary.
+- The existing source files listed below are part of the scope even though some were created before Stage 05 was first specified. Their presence is not evidence that the corresponding Stage 05 behavior is complete.
 
-See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
+See [approved decisions](../references/decisions.md), [execution architecture](../references/execution.md), [runtime specification](../docs/specifications/runtime-and-io.md), [crate boundaries](../docs/architecture/crate-boundaries.md), [master plan](README.md), and [dependency strategy](dependencies.md).
 
 ## Substages
 
 | ID | Substage | Deliverable / responsibility |
 | --- | --- | --- |
-| 05.01 | Application composition | Compose applications |
-| 05.02 | Synchronous executor | Sync execution engine |
-| 05.03 | Asynchronous executor | Async execution engine |
-| 05.04 | Tokio integration | Optional current_thread runtime |
-| 05.05 | Multithread runtime | Declarative opt-in |
-| 05.06 | Execution validation | Reject async dependencies in sync contexts |
-| 05.07 | Execution context | Internal execution context |
-| 05.08 | Hook descriptors | Hook representation |
-| 05.09 | Hook macros | Annotated hook functions |
-| 05.10 | Before hooks | Pre-execution validation |
-| 05.11 | After hooks | Observe results |
-| 05.12 | Finally hooks | Finalization and cleanup |
-| 05.13 | Failure propagation | Primary and secondary errors |
-| 05.14 | Fast execution paths | Help/version/introspection without business initialization |
-| 05.15 | Cancellation primitives | Cooperative cancellation |
-| 05.16 | Signal handling | Portable signals |
-| 05.17 | Graceful shutdown | Orderly shutdown |
-| 05.18 | Persistent applications | Worker/daemon primitives |
-| 05.19 | Lifecycle integration | Execution, DI, hooks and finalization |
+| 05.01 | Application composition | Compose a validated application from generated command, service and lifecycle declarations at one root |
+| 05.02 | Synchronous executor | Complete the runtime-free synchronous execution path |
+| 05.03 | Asynchronous executor | Execute generated async handlers and async service dependencies without blocking adapters |
+| 05.04 | Tokio integration | Optional Tokio integration with `current_thread` as the default async mode |
+| 05.05 | Multithread runtime | Declarative opt-in to Tokio multithread execution |
+| 05.06 | Execution validation | Validate execution mode and reject transitive async dependencies from sync handlers before construction |
+| 05.07 | Execution context | Carry per-invocation state and validated execution capabilities without introducing a public service-locator API |
+| 05.08 | Hook descriptors | Define generated, typed hook descriptors and their registration metadata |
+| 05.09 | Hook macros | Generate adapters for annotated before, after and finally functions |
+| 05.10 | Before hooks | Run before hooks in registration order; a failure prevents handler invocation |
+| 05.11 | After hooks | Observe the handler outcome in reverse registration order without replacing or mutating it |
+| 05.12 | Finally hooks | Finalize initiated lifecycle work in reverse order, including the defined before-failure path |
+| 05.13 | Failure propagation | Preserve primary command failures and report secondary after/finalization failures |
+| 05.14 | Fast execution paths | Handle help, version and supported introspection without business initialization or unnecessary runtime startup |
+| 05.15 | Cancellation primitives | Provide cooperative cancellation and safe lifecycle/resource handoff |
+| 05.16 | Signal handling | Provide portable signal-to-cancellation integration behind an optional capability |
+| 05.17 | Graceful shutdown | Define shutdown signaling and orderly completion without promising interruption of blocking work |
+| 05.18 | Persistent applications | Support consumer-owned worker/daemon loops through primitives; do not implement a supervisor |
+| 05.19 | Lifecycle integration | Integrate execution, DI, hooks, cancellation, output/finalization and process status |
+| 05.20 | Stage consolidation and architectural audit | Audit the integrated stage, verify all preceding issues and create separate remediation issues for every actionable finding ([#195](https://github.com/ailuracollective/coconsole/issues/195)) |
+
+## Existing implementation files in scope
+
+The following repository files already exist and MUST be inspected as part of the corresponding work. Extend or refactor them only where the substage requires it; do not duplicate their responsibilities in parallel modules merely to make the plan fit the current layout.
+
+| Substage | Existing files that form part of the work |
+| --- | --- |
+| 05.01 | `crates/coconsole/src/application.rs`; `crates/coconsole/src/commands.rs`; `crates/coconsole/src/lib.rs`; `crates/coconsole-core/src/lib.rs` |
+| 05.02 | `crates/coconsole/src/execution.rs`; `crates/coconsole/src/parser.rs`; `crates/coconsole/src/application.rs`; `crates/coconsole/src/text_output.rs`; `crates/coconsole-core/src/command.rs` |
+| 05.03–05.06 | `crates/coconsole-core/src/command.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole-container/src/graph.rs`; `crates/coconsole-macros/src/descriptor.rs`; `experiments/01-07-execution-models/README.md`; `experiments/01-07-execution-models/src/lib.rs`; `experiments/01-15-platform-features/README.md`; `experiments/01-15-platform-features/Cargo.toml` |
+| 05.07 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole/src/application.rs` |
+| 05.08–05.09 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole-macros/src/lib.rs`; `crates/coconsole-macros/src/descriptor.rs`; `crates/coconsole-macros/src/support.rs` |
+| 05.10–05.13 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole/src/application.rs`; `crates/coconsole/src/text_output.rs`; `crates/coconsole-macros/src/lib.rs`; `experiments/01-08-hooks/README.md` |
+| 05.14 | `crates/coconsole/src/application.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole/src/parser.rs`; `crates/coconsole/src/text_output.rs` |
+| 05.15 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole-container/src/registry.rs`; `crates/coconsole-container/src/singleton_slot.rs`; `experiments/01-07-execution-models/README.md`; `experiments/01-07-execution-models/src/lib.rs` |
+| 05.16–05.18 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/application.rs`; `experiments/01-15-platform-features/README.md`; `experiments/01-15-platform-features/src/main.rs`; `experiments/01-15-platform-features/run-matrix.py`; `references/api-examples.md` |
+| 05.19 | All source files listed above, plus `crates/coconsole-core/src/outcome.rs`, `docs/specifications/runtime-and-io.md`, and the Stage 06 output/finalization files identified by 06.18 |
+| 05.20 | All Stage 05 source, test, fixture, manifest, documentation and experiment files; `Cargo.toml`; `scripts/check_architecture.py`; `docs/quality.md`; `plan/work-management.md` |
+
+These are existing files to inspect, not a mandate to preserve every current implementation detail. If work moves or consolidates a responsibility, update this table and retain traceability to the replacement. Files not yet present must be identified as new deliverables in their implementation issue rather than presented as existing references.
+
+## Normative references
+
+- [ADR-13 — Separate sync and async execution](../docs/decisions/ADR-13.md) and [SPEC-13](../docs/specifications/runtime-and-io.md#spec-13).
+- [ADR-14 — Cooperative cancellation and Rust panic behavior](../docs/decisions/ADR-14.md) and [SPEC-14](../docs/specifications/runtime-and-io.md#spec-14).
+- [ADR-15 — Annotated lifecycle hooks](../docs/decisions/ADR-15.md) and [SPEC-15](../docs/specifications/runtime-and-io.md#spec-15).
+- [ADR-23 — Persistent application boundary](../docs/decisions/ADR-23.md) and [SPEC-23](../docs/specifications/runtime-and-io.md#spec-23).
+- [SPEC-16/17 — Stream roles, results and status](../docs/specifications/runtime-and-io.md#spec-16).
+- [Stage 04 — Dependency Injection](04-dependency-injection.md), especially async DI, cancellation and handler injection.
+- [Stage 06 — Console, Results & Errors](06-console-results-and-errors.md), especially output/finalization integration.
+
+## Required issue references
+
+Implementation issues must link to the relevant substage, source files, ADR/SPEC and concrete blockers. Keep each issue independently actionable and bounded. Do not create implementation issues from this plan until its prerequisites and exact ownership are checked against the current repository. Record actual issue IDs and blocker relations here when issues are created; do not invent placeholder issue numbers.
+
+The final consolidation issue is mandatory:
+
+- [#195 — Stage 05 consolidation and architectural audit (05.20)](https://github.com/ailuracollective/coconsole/issues/195).
+- It MUST run after the Stage 05 implementation issues reach their intended disposition.
+- It MUST verify the actual code and evidence against every preceding Stage 05 issue; a merged PR or closed issue alone is not proof of compliance.
+- It MUST inspect dead/unused code, unreachable or redundant paths, duplication/repetition, unnecessary abstractions and layers, incomplete or partially implemented behavior, incorrect behavior, error propagation, lifecycle ordering, over-engineering, tests, documentation, feature boundaries and architectural compliance.
+- It MUST run existing quality checks and relevant test/feature/platform matrices, recording exact commands, results and unavailable coverage. Do not add arbitrary thresholds or new analysis tools without evidence.
+- Every independently actionable finding MUST become its own specific GitHub issue with evidence, bounded scope, acceptance criteria, priority, type/complexity labels and links to the affected Stage 05 issue(s). Findings MUST NOT remain only as prose in the audit.
+- Update this plan with pass/partial/fail/deferred dispositions and links to every remediation issue. Keep #195 open until this is complete.
 
 ## Completion gate
 
-Consistent sync, async and persistent execution; synchronous apps need no Tokio.
+Stage 05 implementation is complete only when all implementation substages have verified acceptance evidence, sync-only applications remain runtime-free, async behavior and runtime selection are explicit, hook ordering and failure precedence are covered, cancellation/signal/shutdown behavior is bounded and portable, and lifecycle/output finalization is integrated with Stage 06.
 
-All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).
+Stage 05 MUST NOT be declared complete until the mandatory 05.20 audit (#195) has verified all prior issue outcomes and every actionable defect or quality gap has been recorded in its own remediation issue. Stage 05 MUST NOT be declared consolidated until those remediation issues are resolved and their fixes are verified.
+
+All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. Use the existing [quality policy](../docs/quality.md) and [work management](work-management.md).
+
+
+### Stage 05 implementation issue index
+
+The implementation work is tracked by these issues. 05.02 predates this planning update and is reused rather than duplicated. Every issue is associated with the Stage 05 milestone except where noted; verify issue state and dependencies before starting work.
+
+- [05.01 — #198](https://github.com/ailuracollective/coconsole/issues/198)
+- [05.02 — #111](https://github.com/ailuracollective/coconsole/issues/111)
+- [05.03 — #199](https://github.com/ailuracollective/coconsole/issues/199)
+- [05.04 — #200](https://github.com/ailuracollective/coconsole/issues/200)
+- [05.05 — #201](https://github.com/ailuracollective/coconsole/issues/201)
+- [05.06 — #202](https://github.com/ailuracollective/coconsole/issues/202)
+- [05.07 — #203](https://github.com/ailuracollective/coconsole/issues/203)
+- [05.08 — #204](https://github.com/ailuracollective/coconsole/issues/204)
+- [05.09 — #205](https://github.com/ailuracollective/coconsole/issues/205)
+- [05.10 — #206](https://github.com/ailuracollective/coconsole/issues/206)
+- [05.11 — #207](https://github.com/ailuracollective/coconsole/issues/207)
+- [05.12 — #208](https://github.com/ailuracollective/coconsole/issues/208)
+- [05.13 — #209](https://github.com/ailuracollective/coconsole/issues/209)
+- [05.14 — #210](https://github.com/ailuracollective/coconsole/issues/210)
+- [05.15 — #211](https://github.com/ailuracollective/coconsole/issues/211)
+- [05.16 — #212](https://github.com/ailuracollective/coconsole/issues/212)
+- [05.17 — #213](https://github.com/ailuracollective/coconsole/issues/213)
+- [05.18 — #214](https://github.com/ailuracollective/coconsole/issues/214)
+- [05.19 — #215](https://github.com/ailuracollective/coconsole/issues/215)
+- [05.20 — #195](https://github.com/ailuracollective/coconsole/issues/195)

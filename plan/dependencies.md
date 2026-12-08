@@ -33,7 +33,10 @@ graph TD
 - Config loader and persistence may proceed independently after their POCs; only injection requires the DI integration.
 - Test utilities can begin with minimal app execution. Framework tests must exist throughout, independently of stage 08.
 - Human help, examples, agent metadata design and performance measurement begin with their relevant implementation, not at the end.
-- Release gates require all MVP deliverables and relevant evidence, not deferred capabilities.
+
+## Mandatory stage consolidation
+
+Each implementation stage ends with a dedicated consolidation issue. It verifies every preceding issue against the integrated code and evidence; audits dead code, repetition, unnecessary abstractions, incomplete/incorrect behavior, errors, over-engineering, tests, documentation and architectural compliance; and creates one specific follow-up issue per independently actionable finding. Findings must not remain only in an audit report. The stage plan must link the audit issue and every remediation issue. See [Stage 05.20 / #195](05-application-runtime-and-lifecycle.md#required-issue-references) as the explicit Stage 05 contract.
 
 ## Issue dependencies
 

@@ -11,14 +11,14 @@ Status: proposed work breakdown, based on the approved design in [references/](.
 | 02 | [Core Architecture](02-core-architecture.md) | 11 |
 | 03 | [Declarative Commands & Parsing](03-declarative-commands-and-parsing.md) | 17 |
 | 04 | [Dependency Injection](04-dependency-injection.md) | 25 |
-| 05 | [Application Runtime & Lifecycle](05-application-runtime-and-lifecycle.md) | 19 |
+| 05 | [Application Runtime & Lifecycle](05-application-runtime-and-lifecycle.md) | 20 |
 | 06 | [Console, Results & Errors](06-console-results-and-errors.md) | 18 |
 | 07 | [Configuration & Environment](07-configuration-and-environment.md) | 23 |
 | 08 | [Testing Infrastructure](08-testing-infrastructure.md) | 16 |
 | 09 | [Human & AI Developer Experience](09-human-and-ai-developer-experience.md) | 16 |
 | 10 | [Coconsole CLI & Developer Tooling](10-coconsole-cli-and-developer-tooling.md) | 17 |
 | 11 | [Quality, Dogfooding & Public Release](11-quality-dogfooding-and-public-release.md) | 20 |
-| **Total** | **12 stages** | **209** |
+| **Total** | **12 stages** | **210** |
 
 ## Supporting documents
 
@@ -32,6 +32,7 @@ Status: proposed work breakdown, based on the approved design in [references/](.
 - The stage numbers are identifiers, not strict waterfall ordering. Independent slices may proceed once their actual prerequisites are validated.
 - Internal tests, docs, security, portability, feature checks and performance measurement are continuous responsibilities.
 - Approved architecture is authoritative; reopening an approved contract requires technical evidence and a documented decision.
+- Every stage with implementation work ends with a mandatory consolidation/audit issue. It verifies preceding issues against integrated code and evidence, audits dead/repeated/incomplete/over-engineered code and architectural compliance, and creates separate remediation issues for every actionable finding. A stage is not consolidated until findings are tracked.
 - No public manual component API, TUI, mandatory async runtime or speculative expansion.
 
 The detailed issue graph and acceptance criteria must be established as work is refined. See [validation references](../references/validation.md).
