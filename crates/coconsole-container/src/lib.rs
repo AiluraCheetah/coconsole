@@ -489,13 +489,19 @@ pub enum ServiceRegistrationError {
     Duplicate { name: &'static str },
     /// An explicit replacement targeted a key that is not registered.
     Missing { name: &'static str },
+    /// An explicit replacement targeted a generated trait binding rather
+    /// than the concrete service that owns it.
+    Binding { name: &'static str },
 }
 
 impl ServiceRegistrationError {
     /// Name of the rejected service declaration.
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::NotGenerated { name } | Self::Duplicate { name } | Self::Missing { name } => name,
+            Self::NotGenerated { name }
+            | Self::Duplicate { name }
+            | Self::Missing { name }
+            | Self::Binding { name } => name,
         }
     }
 }
@@ -506,6 +512,10 @@ impl core::fmt::Display for ServiceRegistrationError {
             Self::NotGenerated { name } => write!(formatter, "service '{name}' is not generated"),
             Self::Duplicate { name } => write!(formatter, "service '{name}' is already registered"),
             Self::Missing { name } => write!(formatter, "service '{name}' is not registered"),
+            Self::Binding { name } => write!(
+                formatter,
+                "service '{name}' is a generated trait binding, not a concrete service"
+            ),
         }
     }
 }

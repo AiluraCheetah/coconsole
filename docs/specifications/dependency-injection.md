@@ -58,7 +58,11 @@ an error, as is a failed constructor.
 
 **Registration freeze.** Reject duplicate registrations by default. Permit
 explicit replacement only before freezing the registry. Execution MUST NOT
-start against a mutable registry.
+start against a mutable registry. Replacement names the concrete service
+key: a generated trait-binding key is a view onto that service, not a
+replacement target, and is rejected. The candidate's keys are validated
+before the registry changes, so a rejected replacement leaves the original
+registration unchanged.
 
 ### SPEC-12
 

@@ -179,33 +179,49 @@ impl Services {
 
     /// Explicitly replaces an already registered generated descriptor before freeze.
     ///
-    /// The replacement key (and its generated trait bindings) must already be
-    /// registered; replacing a missing key is an error. Ordinary duplicate
-    /// registration remains rejected by [`Self::register`].
+    /// This is the sole replacement entry point. The descriptor's key must
+    /// name a concrete service: a generated trait binding is a view onto its
+    /// concrete service, not a replacement target, so naming a binding key
+    /// fails with [`ServiceRegistrationError::Binding`]; replace the concrete
+    /// service instead and carry the desired bindings on the replacement.
+    /// Replacing a missing key fails with
+    /// [`ServiceRegistrationError::Missing`]. Ordinary duplicate registration
+    /// remains rejected by [`Self::register`].
+    ///
+    /// The candidate's keys are validated against the registry that remains
+    /// after the old declaration is removed, and every check runs before the
+    /// registry changes: a rejected replacement leaves the original
+    /// registration untouched. A successful replacement removes the whole
+    /// old declaration, including its generated trait bindings, and registers
+    /// the replacement with a fresh singleton cache.
+    ///
+    /// Freeze consumes this composition, so replacement after freeze is not
+    /// expressible:
+    ///
+    /// ```compile_fail,E0599
+    /// use coconsole_container::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services};
+    ///
+    /// struct App;
+    /// fn build() -> App { App }
+    ///
+    /// let mut services = Services::new();
+    /// services.register(ServiceDescriptor::generated(
+    ///     ServiceIdentity::<App>::new("app"),
+    ///     ServiceLifetime::Transient,
+    ///     ConstructorMode::Sync,
+    ///     &[],
+    ///     build as fn() -> App,
+    /// )).unwrap();
+    /// let mut registry = services.freeze();
+    /// registry.replace(ServiceDescriptor::generated(
+    ///     ServiceIdentity::<App>::new("app"),
+    ///     ServiceLifetime::Transient,
+    ///     ConstructorMode::Sync,
+    ///     &[],
+    ///     build as fn() -> App,
+    /// )).unwrap();
+    /// ```
     pub fn replace<T: ?Sized + 'static, I: 'static + Send + Sync>(
-        &mut self,
-        service: ServiceDescriptor<T, I>,
-    ) -> Result<(), ServiceRegistrationError> {
-        self.replace_entry(service)
-    }
-
-    /// Alias for [`Self::replace`].
-    pub fn replace_service<T: ?Sized + 'static, I: 'static + Send + Sync>(
-        &mut self,
-        service: ServiceDescriptor<T, I>,
-    ) -> Result<(), ServiceRegistrationError> {
-        self.replace(service)
-    }
-
-    /// Alias for [`Self::replace`].
-    pub fn replace_registration<T: ?Sized + 'static, I: 'static + Send + Sync>(
-        &mut self,
-        service: ServiceDescriptor<T, I>,
-    ) -> Result<(), ServiceRegistrationError> {
-        self.replace(service)
-    }
-
-    fn replace_entry<T: ?Sized + 'static, I: 'static + Send + Sync>(
         &mut self,
         service: ServiceDescriptor<T, I>,
     ) -> Result<(), ServiceRegistrationError> {
@@ -213,52 +229,41 @@ impl Services {
         if !service.generated {
             return Err(ServiceRegistrationError::NotGenerated { name });
         }
-        if !self.contains(name) {
+        let Some(existing) = self.entries.iter().find(|entry| entry.name == name) else {
             return Err(ServiceRegistrationError::Missing { name });
-        }
-
-        // Collect the names owned by the currently registered entry, including
-        // its generated trait bindings, so replacement removes the whole old
-        // declaration rather than leaving stale views behind.
-        let old_names: Vec<&'static str> = {
-            let mut names = Vec::new();
-            if let Some(entry) = self.entries.iter().find(|entry| entry.name == name) {
-                names.push(entry.name);
-                if let EntryPayload::Service { metadata, .. } = &entry.payload {
-                    for binding in metadata.bindings() {
-                        names.push(binding.name);
-                    }
-                }
-            }
-            names
+        };
+        let EntryPayload::Service { metadata, .. } = &existing.payload else {
+            return Err(ServiceRegistrationError::Binding { name });
         };
 
-        // Validate the new descriptor's keys against the remaining entries.
-        let new_names = core::iter::once(name).chain(service.bindings().iter().map(|b| b.name));
+        // Collect the names owned by the currently registered declaration,
+        // including its generated trait bindings, so replacement removes the
+        // whole old declaration rather than leaving stale views behind.
+        let old_names: Vec<&'static str> = core::iter::once(name)
+            .chain(metadata.bindings().iter().map(|binding| binding.name))
+            .collect();
+
+        // Validate the candidate's keys against the entries that remain:
+        // no key may repeat within the candidate, and no key may collide
+        // with a surviving entry. Names owned by the old declaration are
+        // being replaced, so reusing them is fine -- once.
         let mut seen: Vec<&'static str> = Vec::new();
-        for new_name in new_names.clone() {
-            if old_names.contains(&new_name) {
-                continue;
-            }
-            if self
-                .entries
-                .iter()
-                .any(|entry| entry.name == new_name && !old_names.contains(&entry.name))
-            {
-                return Err(ServiceRegistrationError::Duplicate { name: new_name });
-            }
+        for new_name in core::iter::once(name).chain(service.bindings().iter().map(|b| b.name)) {
             if seen.contains(&new_name) {
                 return Err(ServiceRegistrationError::Duplicate { name: new_name });
             }
             seen.push(new_name);
+            if !old_names.contains(&new_name) && self.contains(new_name) {
+                return Err(ServiceRegistrationError::Duplicate { name: new_name });
+            }
         }
 
-        // Remove the old declaration (main entry and its trait bindings).
+        // Every check passed before this point; only now does the registry
+        // change, so a rejected replacement is atomic.
         self.entries
             .retain(|entry| !old_names.contains(&entry.name));
 
         let bindings = service.bindings();
-        // Push the replacement.
         self.entries.push(Entry {
             name,
             payload: EntryPayload::Service {

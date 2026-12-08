@@ -41,6 +41,32 @@ fn reader() -> Local {
     local()
 }
 
+/// Replacement declaration for `local` under the same identity name.
+mod bound_replacement {
+    use std::sync::Arc;
+
+    use crate::Local;
+    use coconsole::singleton;
+
+    #[singleton(bind(reader = dyn super::Read))]
+    pub fn local() -> Local {
+        Local(Arc::new(9))
+    }
+}
+
+/// Replacement declaration for `local` without the trait view.
+mod unbound_replacement {
+    use std::sync::Arc;
+
+    use crate::Local;
+    use coconsole::singleton;
+
+    #[singleton]
+    pub fn local() -> Local {
+        Local(Arc::new(11))
+    }
+}
+
 #[test]
 fn declarative_trait_and_concrete_share_the_same_allocation_in_both_orders() {
     for trait_first in [true, false] {
@@ -112,6 +138,73 @@ fn aliases_share_one_namespace_and_failed_registration_is_atomic() {
         Err(ServiceRegistrationError::Duplicate { name: "reader" })
     );
     assert!(!concrete_first.contains("local"));
+}
+
+#[test]
+fn replacing_a_bound_singleton_replaces_concrete_and_trait_view_together() {
+    let mut services = Services::new();
+    services.register(local::SERVICE).unwrap();
+    services.replace(bound_replacement::local::SERVICE).unwrap();
+
+    let registry = services.freeze();
+    assert_eq!(registry.len(), 2);
+    let view = registry
+        .resolve_singleton_trait::<dyn Read>("reader")
+        .unwrap();
+    assert_eq!(view.value(), 9, "the trait view sees the replacement");
+    let concrete: Arc<dyn Read> = registry
+        .resolve_singleton::<_, fn() -> Local>(local::SERVICE.identity())
+        .unwrap();
+    assert_eq!(
+        concrete.value(),
+        9,
+        "the concrete key resolves only the replacement"
+    );
+    assert!(Arc::ptr_eq(&concrete, &view));
+}
+
+#[test]
+fn replacement_without_bindings_removes_the_stale_trait_view() {
+    let mut services = Services::new();
+    services.register(local::SERVICE).unwrap();
+    services
+        .replace(unbound_replacement::local::SERVICE)
+        .unwrap();
+
+    let registry = services.freeze();
+    assert_eq!(registry.len(), 1);
+    assert!(!registry.contains("reader"));
+    assert_eq!(
+        registry
+            .resolve_singleton::<_, fn() -> Local>(local::SERVICE.identity())
+            .unwrap()
+            .0
+            .as_ref(),
+        &11
+    );
+    assert!(matches!(
+        registry.resolve_singleton_trait::<dyn Read>("reader"),
+        Err(ResolveError::Missing { name: "reader" })
+    ));
+}
+
+#[test]
+fn replacing_through_a_binding_key_is_rejected_and_the_view_survives() {
+    let mut services = Services::new();
+    services.register(local::SERVICE).unwrap();
+
+    assert_eq!(
+        services.replace(reader::SERVICE),
+        Err(ServiceRegistrationError::Binding { name: "reader" }),
+        "a binding key names a view, not a concrete service"
+    );
+
+    let registry = services.freeze();
+    assert_eq!(registry.len(), 2);
+    let view = registry
+        .resolve_singleton_trait::<dyn Read>("reader")
+        .unwrap();
+    assert_eq!(view.value(), 7, "the original declaration is untouched");
 }
 
 #[test]
