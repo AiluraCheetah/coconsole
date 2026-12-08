@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 use crate::binding;
 use crate::graph;
 use crate::singleton_slot::{SingletonSlot, resolve_singleton_cached};
-use crate::wait_edges::Coordinator;
+use crate::wait_edges::{Coordinator, ResolutionDepthGuard};
 use crate::{
     ConstructorMode, DependencyRequest, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
     ServiceLifetime, ServiceRegistrationError, erased_error::ErasedConstructorError,
@@ -578,6 +578,16 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<I::Error>> {
+        // Bound reentrant resolution before any deeper work (issue #233):
+        // a constructor that resolves itself without a declared dependency
+        // is invisible to static validation and would otherwise overflow
+        // the stack.
+        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
+            error: graph::DependencyGraphError::Cycle {
+                path: vec![identity.name()],
+            },
+        })?;
+        let _depth_guard = depth_guard;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, _) = self.checked_sync::<T, I>(identity, ServiceLifetime::Transient)?;
@@ -626,11 +636,27 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
+        // Depth guard precedes the cache path (issue #233): a cached
+        // singleton answers at depth zero, while construction reentry is
+        // bounded by the same counter as transients.
+        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
+            error: graph::DependencyGraphError::Cycle {
+                path: vec![identity.name()],
+            },
+        })?;
+        let _depth_guard = depth_guard;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, cache) =
             self.checked_sync::<T, I>(identity, ServiceLifetime::Singleton)?;
-        resolve_singleton_cached(&self.coordinator, identity.name(), cache, || {
+        resolve_singleton_cached(&self.coordinator, identity.name(), cache, move || {
+            let construction_guard =
+                ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
+                    error: graph::DependencyGraphError::Cycle {
+                        path: vec![identity.name()],
+                    },
+                })?;
+            let _construction_guard = construction_guard;
             descriptor
                 .invocation()
                 .as_inner()
@@ -650,6 +676,13 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<ErasedConstructorError>> {
+        // Same reentrancy bound as the typed path (issue #233).
+        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
+            error: graph::DependencyGraphError::Cycle {
+                path: vec![identity.name()],
+            },
+        })?;
+        let _depth_guard = depth_guard;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
         let (metadata, _) = self.erased_entry(identity, ServiceLifetime::Transient)?;
@@ -665,6 +698,13 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
+        // Same reentrancy bound as the typed paths (issue #233).
+        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
+            error: graph::DependencyGraphError::Cycle {
+                path: vec![identity.name()],
+            },
+        })?;
+        let _depth_guard = depth_guard;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
         let (metadata, cache) = self.erased_entry(identity, ServiceLifetime::Singleton)?;

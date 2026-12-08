@@ -41,6 +41,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 04.23 | Service replacement consolidation | Consolidated replacement entry points and invariants (#184) |
 | 04.24 | Shared macro syntax utilities | Shared conditional attribute parsing in macros (#185) |
 | 04.25 | Stage 04 plan reconciliation | Plan, status and issue traceability reconciled with repository state (#186) |
+| 04.26 | Bounded transient reentrancy | Reentrant transient resolution fails as a cycle instead of overflowing the stack (#233) |
 
 ## Traceability
 
@@ -57,6 +58,7 @@ States reflect the linked issues' current disposition. Completed substages above
 | [#184](https://github.com/ailuracollective/coconsole/issues/184) | 04.23 | implemented | Replacement entry-point consolidation landed in [#192](https://github.com/ailuracollective/coconsole/pull/192) |
 | [#185](https://github.com/ailuracollective/coconsole/issues/185) | 04.24 | implemented | Shared macro attribute parsing landed in [#193](https://github.com/ailuracollective/coconsole/pull/193) |
 | [#186](https://github.com/ailuracollective/coconsole/issues/186) | 04.25 | implemented | This plan reconciliation |
+| [#233](https://github.com/ailuracollective/coconsole/issues/233) | 04.26 | in progress | Transient resolution-depth bound landed in [#234](https://github.com/ailuracollective/coconsole/pull/234); ADR-12/SPEC-12 already required runtime cycle detection, but 04.12/04.14/POC-02 never named transient reentrancy |
 
 ## Completion gate
 
