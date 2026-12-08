@@ -105,3 +105,57 @@ converts into `Box<dyn Error + Send + Sync>` (including supported string and
 boxed-error types). Other error types, including `Error` implementations that
 are not `Send + Sync`, keep the message-only fallback documented on the erased
 container error.
+
+### Resolution diagnostics
+
+Every registration, graph, and resolution failure is attributable without
+inspecting erased keys: messages name the service key and, where a dependency
+is at fault, both the requesting service and the dependency. The rendered
+contract is pinned by `crates/coconsole-container/tests/resolution_diagnostics.rs`;
+the categories are:
+
+| Failure | Raised by | Attribution |
+| --- | --- | --- |
+| `NotGenerated`, `Duplicate`, `Missing`, `Binding` | `Services::register` / `replace` | the rejected declaration name |
+| `MissingRequired` | graph validation | requesting service and missing dependency |
+| `TypeMismatch`, `OwnershipMismatch` | graph validation | requesting service, dependency, and both sides of the mismatch (expected/found type identity, requested ownership/found lifetime) |
+| `SyncAsyncIncompatibility` | graph validation | the full chain from the synchronous root to the async target |
+| `Cycle` | graph validation | the full declared path around the cycle |
+| `Missing`, `TypeMismatch`, `LifetimeMismatch`, `ModeMismatch` | resolution | the requested service name and, for mismatches, the found shape |
+| `Graph` | resolution | wraps the validation failure above under an `invalid declared dependency graph:` prefix; nothing is constructed |
+| `Dependency` | resolution | the declared dependency whose resolution failed, rendered `dependency '<name>': <failure>` and kept distinct from the requested constructor's own error |
+| `Constructor` | resolution | `service constructor failed: <error>` |
+| `Cancelled` | resolution | the service whose initialization the waiter gave up on (see async remainder below) |
+
+Causes survive reporting. Typed resolution keeps the concrete constructor
+error as the resolution error's `source`, including that error's own source
+chain. Erased resolution preserves the original error as its source wherever
+the error type converts into `Box<dyn Error + Send + Sync>` (including string
+and boxed errors); other payloads keep only their rendered message, as
+documented on `ErasedConstructorError`. No service data is formatted into core
+errors beyond these names, paths, type identities, and the constructor's own
+message. At the executable boundary the facade reuses this policy unchanged:
+a resolution failure becomes a general command error whose message is the
+rendered resolution failure and whose source is the resolution error itself,
+so the whole chain stays inspectable (`missing_service_registry` covers the
+separate no-registry case). No separate diagnostics transport exists.
+
+Supported declaration and ownership paths are exactly the ones above:
+generated descriptors registered before freeze (manual descriptors are
+rejected), explicit replacement of a concrete service key before freeze only
+(a generated trait binding is a view, never a replacement target), and typed
+or erased resolution against the frozen registry, which share semantics and
+the singleton cache. Optional means absence-only `None` (SPEC-10).
+
+What remains dependent on the async runtime (stage 05): asynchronous
+constructors cannot be resolved synchronously — a synchronous chain reaching
+one is rejected at validation with its path, and resolving an async-mode
+service directly reports the mode mismatch. Concurrent singleton
+initialization, including cross-task cycle detection, already runs on the
+synchronous API through the coordinated slots. Waiter cancellation
+(`Cancelled`) has no synchronous trigger yet; the staged slot plumbing
+produces it at the async boundary, where pickle-able waiter registration and
+future-drop semantics will be defined. Cooperative cancellation reported by a
+constructor as its own error, and an attempt interrupted by a panic, already
+release the attempt's lease on either path so a later resolution can retry
+(SPEC-12).
