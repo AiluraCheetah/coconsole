@@ -4,9 +4,25 @@ name: Rust CI
 "on":
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    # Ready PRs with code changes only (#237): `synchronize` is
+    # narrowed below to non-draft PRs; draft `opened`/`reopened` never run CI.
+    types: [synchronize, ready_for_review]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rust-ci.yml"
+      - "scripts/**"
   push:
     branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rust-ci.yml"
+      - "scripts/**"
 
 permissions:
   contents: read
@@ -20,6 +36,8 @@ env:
 
 jobs:
   quality:
+    # Draft PRs run no work (#237); pushes always run.
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     name: Rust quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -43,6 +61,7 @@ jobs:
           python3 crates/coconsole-macros/tests/run-fixtures.py
 
   build:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     name: Rust build and test (${{ matrix.platform }})
     strategy:
       fail-fast: false
@@ -81,7 +100,9 @@ jobs:
     permissions: {}
     steps:
       - name: Reject incomplete or unsuccessful checks
-        if: ${{ needs.quality.result != 'success' || needs.build.result != 'success' }}
+        # A draft skip (#237) is intentional and must not fail the gate;
+        # any other non-success still blocks.
+        if: ${{ (needs.quality.result != 'success' && needs.quality.result != 'skipped') || (needs.build.result != 'success' && needs.build.result != 'skipped') }}
         run: exit 1
       - name: Record passing checks
-        run: echo "Rust quality and all enabled build/test jobs passed."
+        run: echo "Rust quality and enabled checks passed (or draft PR intentionally skipped)."
