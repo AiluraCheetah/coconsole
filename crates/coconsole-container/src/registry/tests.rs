@@ -11,7 +11,8 @@
 
 use super::*;
 use crate::singleton_slot::{
-    SingletonLease, SingletonSlot, SingletonState, SingletonWaiter, resolve_singleton_cached,
+    SingletonLease, SingletonLeaseHandoff, SingletonSlot, SingletonState, SingletonWaiter,
+    resolve_singleton_cached,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -325,4 +326,243 @@ fn waiter_token_is_deregistered_when_the_waiter_becomes_owner() {
     w_rel_tx.send(()).unwrap();
     assert_eq!(*w.join().expect("W finished").expect("W publishes"), 77);
     let _ = owner1.join();
+}
+
+#[test]
+fn cancellation_between_observation_and_handoff_wins_without_a_lease() {
+    // Issue #181 regression schedule, forced deterministically at the
+    // internal handoff boundary: the old code observed "not cancelled"
+    // after taking the lease, released the lock, and only then dropped
+    // the waiter registration — a cancellation landing in between
+    // inserted its marker and the cleanup erased it, so the cancelled
+    // attempt constructed anyway. Here the cancellation lands after the
+    // observation and before the transition, exactly in that window.
+    let slot = SingletonSlot::new();
+    let waiter = SingletonWaiter {
+        slot: &slot,
+        token: 7,
+    };
+    {
+        let mut guard = state(&slot);
+        guard.waiter_tokens.insert(7);
+    }
+    assert!(
+        !state(&slot).cancelled_waiter_tokens.contains(&7),
+        "the pre-handoff observation sees no cancellation yet"
+    );
+    slot.cancel_waiter(7);
+
+    assert!(
+        matches!(
+            slot.try_begin_lease_for_waiter(7),
+            SingletonLeaseHandoff::Cancelled
+        ),
+        "cancellation before the handoff must win"
+    );
+    // No lease was granted, so the caller cannot reach the constructor:
+    // the slot is untouched and the registration ended at the decision.
+    let guard = state(&slot);
+    assert!(!guard.building);
+    assert_eq!(guard.owner_token, 0);
+    assert!(
+        guard.waiter_tokens.is_empty(),
+        "registration ends at the handoff decision"
+    );
+    assert!(guard.cancelled_waiter_tokens.is_empty());
+    drop(guard);
+    // The caller's late guard drop is a harmless no-op removal now.
+    drop(waiter);
+    // The slot is not wedged: a fresh caller can still take the lease.
+    let lease = slot
+        .try_begin_lease()
+        .expect("idle slot grants a lease after a cancelled handoff");
+    drop(lease);
+    assert!(!state(&slot).building);
+}
+
+#[test]
+fn cancellation_after_handoff_is_a_noop_for_the_new_owner() {
+    // The other side of the linearization point: once the handoff grants
+    // the lease, the registration is already gone in the same lock hold,
+    // so a late cancellation finds nothing to record and cannot steal
+    // or poison the new owner's lease (owner-token protection intact).
+    let slot = SingletonSlot::new();
+    {
+        let mut guard = state(&slot);
+        guard.waiter_tokens.insert(7);
+    }
+    let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
+        panic!("idle, uncancelled waiter must take the lease");
+    };
+    {
+        let guard = state(&slot);
+        assert!(guard.building);
+        assert_eq!(guard.owner_token, lease.token);
+        assert!(
+            guard.waiter_tokens.is_empty(),
+            "registration ends in the same lock hold that grants the lease"
+        );
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+    }
+    slot.cancel_waiter(7);
+    let guard = state(&slot);
+    assert!(
+        guard.building,
+        "late cancellation cannot steal the new owner's lease"
+    );
+    assert_eq!(guard.owner_token, lease.token);
+    assert!(
+        guard.cancelled_waiter_tokens.is_empty(),
+        "a late cancel records nothing"
+    );
+    drop(guard);
+
+    drop(lease);
+    assert!(!state(&slot).building, "the owner lease releases normally");
+}
+
+#[test]
+fn busy_handoff_keeps_the_waiter_registered() {
+    // A handoff that finds the slot busy decides nothing: the waiter
+    // stays registered so its loop can park again and observe the
+    // attempt's outcome instead of losing its place.
+    let slot = SingletonSlot::new();
+    let lease = slot.try_begin_lease().expect("idle slot grants a lease");
+    {
+        let mut guard = state(&slot);
+        guard.waiter_tokens.insert(7);
+    }
+    assert!(matches!(
+        slot.try_begin_lease_for_waiter(7),
+        SingletonLeaseHandoff::Busy
+    ));
+    let guard = state(&slot);
+    assert!(
+        guard.waiter_tokens.contains(&7),
+        "a busy handoff must not deregister the waiter"
+    );
+    assert_eq!(guard.owner_token, lease.token);
+    drop(guard);
+    drop(lease);
+}
+
+#[test]
+fn stale_lease_after_handoff_does_not_clear_the_new_owner() {
+    // S7 across the handoff: a lease from the previous attempt dropped
+    // after the handoff granted a fresh token must not clear the new
+    // owner's state.
+    let slot = SingletonSlot::new();
+    let stale = slot.try_begin_lease().expect("idle grants");
+    let stale_token = stale.token;
+    drop(stale);
+    {
+        let mut guard = state(&slot);
+        guard.waiter_tokens.insert(7);
+    }
+    let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
+        panic!("idle uncancelled waiter takes lease");
+    };
+    drop(SingletonLease {
+        slot: &slot,
+        token: stale_token,
+        armed: true,
+    });
+    let guard = state(&slot);
+    assert!(guard.building, "stale lease must not clear handoff owner");
+    assert_eq!(guard.owner_token, lease.token);
+    drop(guard);
+    drop(lease);
+    assert!(!state(&slot).building);
+}
+
+#[test]
+fn busy_handoff_preserves_cancellation_until_the_slot_is_idle() {
+    // Busy decides nothing on either busy branch (active owner or
+    // published value): registration and cancellation marker survive, so
+    // the loop can still observe the cancellation; once idle, the same
+    // token hands off as Cancelled.
+    let slot = SingletonSlot::new();
+    let lease = slot.try_begin_lease().expect("idle grants");
+    {
+        let mut guard = state(&slot);
+        guard.waiter_tokens.insert(7);
+    }
+    slot.cancel_waiter(7);
+    assert!(matches!(
+        slot.try_begin_lease_for_waiter(7),
+        SingletonLeaseHandoff::Busy
+    ));
+    {
+        let guard = state(&slot);
+        assert!(guard.waiter_tokens.contains(&7), "busy keeps registration");
+        assert!(
+            guard.cancelled_waiter_tokens.contains(&7),
+            "busy keeps marker for loop-top"
+        );
+        assert!(guard.building);
+        assert_eq!(guard.owner_token, lease.token);
+    }
+    drop(lease);
+    assert!(matches!(
+        slot.try_begin_lease_for_waiter(7),
+        SingletonLeaseHandoff::Cancelled
+    ));
+    {
+        let guard = state(&slot);
+        assert!(!guard.building);
+        assert_eq!(guard.owner_token, 0);
+        assert!(guard.waiter_tokens.is_empty());
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+    }
+    {
+        let mut guard = state(&slot);
+        guard.value = Some(Box::new(1_u32) as Box<dyn core::any::Any + Send + Sync>);
+        guard.waiter_tokens.insert(9);
+    }
+    slot.cancel_waiter(9);
+    assert!(matches!(
+        slot.try_begin_lease_for_waiter(9),
+        SingletonLeaseHandoff::Busy
+    ));
+    let guard = state(&slot);
+    assert!(guard.waiter_tokens.contains(&9));
+    assert!(guard.cancelled_waiter_tokens.contains(&9));
+    assert!(guard.value.is_some());
+}
+
+#[test]
+fn duplicate_and_foreign_cancellation_do_not_poison_another_waiter() {
+    // Cancellation is token-scoped: duplicate cancels and a cancel for a
+    // foreign token record nothing for other waiters, whose handoff is
+    // unaffected; the cancelled waiter still hands off as Cancelled once
+    // the slot is idle.
+    let slot = SingletonSlot::new();
+    {
+        let mut guard = state(&slot);
+        guard.waiter_tokens.insert(7);
+        guard.waiter_tokens.insert(8);
+    }
+    slot.cancel_waiter(8);
+    slot.cancel_waiter(8);
+    slot.cancel_waiter(999);
+    let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
+        panic!("foreign/duplicate cancel must not poison waiter 7");
+    };
+    {
+        let guard = state(&slot);
+        assert!(guard.building);
+        assert_eq!(guard.owner_token, lease.token);
+        assert!(guard.waiter_tokens.contains(&8));
+        assert!(guard.cancelled_waiter_tokens.contains(&8));
+        assert!(!guard.cancelled_waiter_tokens.contains(&7));
+    }
+    drop(lease);
+    assert!(matches!(
+        slot.try_begin_lease_for_waiter(8),
+        SingletonLeaseHandoff::Cancelled
+    ));
+    let guard = state(&slot);
+    assert!(!guard.building);
+    assert!(guard.waiter_tokens.is_empty());
+    assert!(guard.cancelled_waiter_tokens.is_empty());
 }

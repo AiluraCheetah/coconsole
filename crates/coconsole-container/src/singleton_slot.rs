@@ -26,6 +26,19 @@ pub(crate) struct SingletonSlot {
     pub(crate) condvar: std::sync::Condvar,
 }
 
+/// Outcome of the atomic waiter-to-owner handoff (04.20, issue #181).
+pub(crate) enum SingletonLeaseHandoff<'a> {
+    /// The caller is now the constructing owner; its waiter registration
+    /// ended in the same lock hold that granted the lease.
+    Acquired(SingletonLease<'a>),
+    /// Cancellation was recorded before the handoff: no lease was granted,
+    /// so the caller returns its cancellation error without constructing.
+    Cancelled,
+    /// Another attempt owns (or has published into) the slot; the caller
+    /// keeps its waiter registration and retries the resolution loop.
+    Busy,
+}
+
 impl SingletonSlot {
     pub(crate) fn new() -> Self {
         Self {
@@ -49,6 +62,17 @@ impl SingletonSlot {
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
+    /// Marks the slot building under a fresh owner token. The caller must
+    /// hold the state lock and have already observed the slot idle.
+    fn grant_building_lease(state: &mut SingletonState) -> u64 {
+        state.next_owner_token += 1;
+        let token = state.next_owner_token;
+        state.building = true;
+        state.owner = Some(std::thread::current().id());
+        state.owner_token = token;
+        token
+    }
+
     /// Takes the building lease for a new attempt on this slot, atomically
     /// with observing the slot idle: returns `None` when the slot already
     /// has an owner or a published value, so two racing callers can never
@@ -58,12 +82,53 @@ impl SingletonSlot {
         if guard.building || guard.value.is_some() {
             return None;
         }
-        guard.next_owner_token += 1;
-        let token = guard.next_owner_token;
-        guard.building = true;
-        guard.owner = Some(std::thread::current().id());
-        guard.owner_token = token;
+        let token = Self::grant_building_lease(&mut guard);
         Some(SingletonLease {
+            slot: self,
+            token,
+            armed: true,
+        })
+    }
+
+    /// Atomically hands the building lease to a registered waiter.
+    ///
+    /// Linearization point (04.20): the single state-lock hold below
+    /// observes the waiter's cancellation marker, ends its waiter
+    /// registration, and grants the owner lease, with no lock release in
+    /// between, so `cancel_waiter` — which takes the same lock — cannot
+    /// interleave. The invariants on each side of that point are:
+    ///
+    /// - Cancellation recorded before the hold: the marker is observed and
+    ///   [`SingletonLeaseHandoff::Cancelled`] is returned. No lease is
+    ///   granted, so the caller returns its cancellation error without
+    ///   constructing; the slot stays idle for a surviving caller to retry.
+    /// - Cancellation arriving after the hold: the registration was already
+    ///   removed in the same hold, so `cancel_waiter` finds no registered
+    ///   token and is a no-op. The caller is the owner from here on; owner
+    ///   cancellation remains cooperative (the constructor's own error) or
+    ///   unwinding through the lease, never a waiter-token effect.
+    ///
+    /// A busy or published slot decides nothing
+    /// ([`SingletonLeaseHandoff::Busy`]): the waiter stays registered. The
+    /// granted lease carries a fresh owner token, so the existing
+    /// owner-token protection still stops a stale lease from clearing this
+    /// attempt's state.
+    pub(crate) fn try_begin_lease_for_waiter(
+        &self,
+        waiter_token: u64,
+    ) -> SingletonLeaseHandoff<'_> {
+        let mut guard = self.lock_state();
+        if guard.building || guard.value.is_some() {
+            return SingletonLeaseHandoff::Busy;
+        }
+        if guard.cancelled_waiter_tokens.contains(&waiter_token) {
+            guard.waiter_tokens.remove(&waiter_token);
+            guard.cancelled_waiter_tokens.remove(&waiter_token);
+            return SingletonLeaseHandoff::Cancelled;
+        }
+        guard.waiter_tokens.remove(&waiter_token);
+        let token = Self::grant_building_lease(&mut guard);
+        SingletonLeaseHandoff::Acquired(SingletonLease {
             slot: self,
             token,
             armed: true,
@@ -210,23 +275,33 @@ where
         // every exit path, including panic unwinding. Racing callers that
         // lose the lease simply loop back and wait.
         drop(guard);
-        let Some(mut lease) = cache.try_begin_lease() else {
-            continue;
+        // Waiter-to-owner handoff (04.20): for a registered waiter, observing
+        // cancellation, ending the registration, and granting the lease
+        // happen in one lock hold inside `try_begin_lease_for_waiter`, so a
+        // cancellation landing after the loop-top check above is either
+        // observed there — before ownership, so this attempt returns
+        // `Cancelled` and never constructs — or is a no-op after ownership.
+        // It can no longer be erased by waiter cleanup between a separate
+        // post-lease check and the registration drop. A caller that never
+        // waited takes the plain lease path.
+        let mut lease = match waiter.as_ref() {
+            Some(registered) => match cache.try_begin_lease_for_waiter(registered.token) {
+                SingletonLeaseHandoff::Acquired(lease) => lease,
+                SingletonLeaseHandoff::Cancelled => {
+                    return Err(ResolveError::Cancelled { name });
+                }
+                SingletonLeaseHandoff::Busy => continue,
+            },
+            None => {
+                let Some(lease) = cache.try_begin_lease() else {
+                    continue;
+                };
+                lease
+            }
         };
-        // A cancellation that landed while this caller was winning the lease
-        // still wins over building: return through the lease (releasing it)
-        // instead of constructing. Otherwise the waiter registration ends
-        // at the ownership transition below, so a later cancel of this
-        // token is a clean no-op rather than a flag recorded and ignored.
-        let cancelled_after_lease = waiter.as_ref().is_some_and(|registered| {
-            cache
-                .lock_state()
-                .cancelled_waiter_tokens
-                .contains(&registered.token)
-        });
-        if cancelled_after_lease {
-            return Err(ResolveError::Cancelled { name });
-        }
+        // The registration already ended at the handoff (or there never was
+        // one); dropping the guard now only removes an absent token, so it
+        // can never erase a cancellation recorded after the transition.
         drop(waiter.take());
         // On failure or cooperative cancellation the `?` returns through the
         // lease guard, which releases only this attempt and wakes the
