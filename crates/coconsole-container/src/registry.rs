@@ -670,7 +670,12 @@ impl FrozenServices {
     /// calls return cloned handles to the same instance; no value is cloned and
     /// ownership of the singleton is not transferred. Separate frozen registries
     /// keep separate instances. A constructor failure is returned to the caller
-    /// and does not cache a fallback instance.
+    /// with its source error and releases only that attempt's initialization
+    /// state: the failure is never cached, no fallback instance is stored, and
+    /// a later resolution makes a fresh attempt that may publish the one
+    /// shared success. Callers waiting on an in-progress attempt wake when it
+    /// fails and one of them may make the next attempt; there is no automatic
+    /// retry or backoff beyond a caller's own resolution.
     ///
     /// # Errors
     ///
