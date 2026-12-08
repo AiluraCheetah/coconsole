@@ -1,26 +1,135 @@
 //! Typed views onto an existing singleton; bindings never cache an instance.
 
-use std::{any::Any, error::Error, fmt, sync::Arc};
+use std::{any::Any, cell::Cell, error::Error, fmt, sync::Arc};
 
-use crate::{
-    Entry, EntryPayload, FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity,
-    SyncTransientConstructor,
-};
+use crate::{Entry, EntryPayload, FrozenServices, ResolveError, ServiceDescriptor};
 use std::any::TypeId;
 
 /// Constructor failure with its original error retained behind a trait object.
-#[derive(Debug)]
-pub struct ConstructorFailure(Box<dyn Error>);
+///
+/// Generated binding resolvers capture the error through
+/// [`ConstructorFailureValue`]: an error that converts into
+/// `Box<dyn Error + Send + Sync>` (including `&'static str` and `String`
+/// errors) is stored in that form so it can cross the erased and command
+/// boundaries as a source, while any other error that converts into
+/// `Box<dyn Error>` is retained as-is. Both forms keep the original
+/// error inspectable through [`source`](Error::source) at this level;
+/// only the `Send + Sync` form can remain a source after erasure, the
+/// rest take the erased error's documented message-only fallback.
+pub struct ConstructorFailure(ConstructorFailureInner);
+
+enum ConstructorFailureInner {
+    SendSync(Box<dyn Error + Send + Sync>),
+    Plain(Box<dyn Error>),
+}
+
+impl ConstructorFailure {
+    pub(crate) fn from_send_sync(error: Box<dyn Error + Send + Sync>) -> Self {
+        Self(ConstructorFailureInner::SendSync(error))
+    }
+
+    pub(crate) fn from_plain(error: Box<dyn Error>) -> Self {
+        Self(ConstructorFailureInner::Plain(error))
+    }
+
+    /// The retained error as a `Send + Sync` box, if it was captured in
+    /// that form.
+    pub(crate) fn into_send_sync_box(self) -> Option<Box<dyn Error + Send + Sync>> {
+        match self.0 {
+            ConstructorFailureInner::SendSync(error) => Some(error),
+            ConstructorFailureInner::Plain(_) => None,
+        }
+    }
+
+    fn generic() -> Self {
+        Self::from_plain(Box::new(std::io::Error::other(
+            "constructor returned an error",
+        )))
+    }
+}
+
+impl fmt::Debug for ConstructorFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            ConstructorFailureInner::SendSync(error) => {
+                write!(formatter, "ConstructorFailure({error:?})")
+            }
+            ConstructorFailureInner::Plain(error) => {
+                write!(formatter, "ConstructorFailure({error:?})")
+            }
+        }
+    }
+}
 
 impl fmt::Display for ConstructorFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
+        match &self.0 {
+            ConstructorFailureInner::SendSync(error) => error.fmt(formatter),
+            ConstructorFailureInner::Plain(error) => error.fmt(formatter),
+        }
     }
 }
 
 impl Error for ConstructorFailure {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(self.0.as_ref())
+        match &self.0 {
+            ConstructorFailureInner::SendSync(error) => {
+                Some(error.as_ref() as &(dyn Error + 'static))
+            }
+            ConstructorFailureInner::Plain(error) => Some(error.as_ref() as &(dyn Error + 'static)),
+        }
+    }
+}
+
+/// A constructor error awaiting capture as a [`ConstructorFailure`].
+///
+/// Generated binding resolvers wrap the concrete error in this value at
+/// a concrete call site and call `capture_constructor_failure`.
+/// Resolution selects the strongest available capture: the by-value
+/// [`CaptureConstructorFailure`] method stores errors that convert into
+/// `Box<dyn Error + Send + Sync>` in that form, and the inherent method
+/// below stores any other error that converts into `Box<dyn Error>`
+/// as-is, so trait bindings keep accepting every error type they
+/// accepted before. Errors converting into neither form do not compile
+/// at the binding declaration, as before.
+#[doc(hidden)]
+pub struct ConstructorFailureValue<E>(Cell<Option<E>>);
+
+impl<E> ConstructorFailureValue<E> {
+    /// Wrap a constructor error for capture as a [`ConstructorFailure`].
+    #[doc(hidden)]
+    pub fn new(error: E) -> Self {
+        Self(Cell::new(Some(error)))
+    }
+}
+
+impl<E: Into<Box<dyn Error>>> ConstructorFailureValue<E> {
+    /// Capture the wrapped error as a plain boxed standard error.
+    #[doc(hidden)]
+    pub fn capture_constructor_failure(&self) -> ConstructorFailure {
+        match self.0.take() {
+            Some(error) => ConstructorFailure::from_plain(error.into()),
+            None => ConstructorFailure::generic(),
+        }
+    }
+}
+
+/// Capture a constructor error that converts into
+/// `Box<dyn Error + Send + Sync>` as a [`ConstructorFailure`].
+#[doc(hidden)]
+pub trait CaptureConstructorFailure {
+    /// Capture the wrapped error, preserving its `Send + Sync` form.
+    fn capture_constructor_failure(self) -> ConstructorFailure;
+}
+
+impl<E: Into<Box<dyn Error + Send + Sync>>> CaptureConstructorFailure
+    for ConstructorFailureValue<E>
+{
+    fn capture_constructor_failure(self) -> ConstructorFailure {
+        match self.0.into_inner() {
+            Some(error) => ConstructorFailure::from_send_sync(error.into()),
+            None => ConstructorFailure::generic(),
+        }
     }
 }
 
@@ -106,22 +215,6 @@ pub fn erase_binding<T: ?Sized + 'static>(
     resolve: ResolveBinding<T>,
 ) -> Box<dyn Any + Send + Sync> {
     Box::new(resolve) as Box<dyn core::any::Any + Send + Sync>
-}
-
-/// Resolve the original cached singleton and erase only the constructor error.
-#[doc(hidden)]
-pub fn resolve_binding_target<T, I>(
-    services: &FrozenServices,
-    identity: ServiceIdentity<T>,
-) -> Result<Arc<T>, TraitResolveError>
-where
-    T: 'static + Send + Sync,
-    I: SyncTransientConstructor<T> + 'static,
-    I::Error: Into<Box<dyn Error>>,
-{
-    services
-        .resolve_singleton::<T, I>(identity)
-        .map_err(|error| error.map_constructor(|error| ConstructorFailure(error.into())))
 }
 
 impl<T: ?Sized, I> ServiceDescriptor<T, I> {

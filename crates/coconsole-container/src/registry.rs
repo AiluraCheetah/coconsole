@@ -7,7 +7,7 @@ use crate::singleton_slot::{SingletonSlot, resolve_singleton_cached};
 use crate::wait_edges::Coordinator;
 use crate::{
     ConstructorMode, DependencyRequest, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
-    ServiceLifetime, ServiceRegistrationError,
+    ServiceLifetime, ServiceRegistrationError, erased_error::ErasedConstructorError,
 };
 
 pub(crate) type ErasedInstance = SingletonSlot;
@@ -327,7 +327,10 @@ pub enum ResolveError<E> {
 }
 
 impl<E> ResolveError<E> {
-    pub(crate) fn map_constructor<F>(self, map: impl FnOnce(E) -> F) -> ResolveError<F> {
+    /// Map only the constructor/dependency payload, leaving the
+    /// resolution variant (and its name) unchanged.
+    #[doc(hidden)]
+    pub fn map_constructor<F>(self, map: impl FnOnce(E) -> F) -> ResolveError<F> {
         match self {
             Self::Missing { name } => ResolveError::Missing { name },
             Self::TypeMismatch { name } => ResolveError::TypeMismatch { name },
@@ -380,99 +383,6 @@ impl<E: std::error::Error + 'static> std::error::Error for ResolveError<E> {
             Self::Dependency(error) | Self::Constructor(error) => Some(error),
             _ => None,
         }
-    }
-}
-
-/// Constructor failure carried across erased resolution.
-///
-/// The failure message is captured as text when the erased invoker reports
-/// its boxed payload: string payloads keep their text, boxed standard
-/// errors keep their `Display`, and other payloads keep a generic message.
-/// Keeping only the message makes this error `Send + Sync`, so erased
-/// resolution results can cross threads like the typed ones. Typed
-/// resolution preserves the concrete error type unchanged.
-#[derive(Clone, Eq, PartialEq)]
-pub struct ErasedConstructorError(String);
-
-impl core::fmt::Debug for ErasedConstructorError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        core::fmt::Display::fmt(self, formatter)
-    }
-}
-
-impl ErasedConstructorError {
-    pub(crate) fn new(payload: Box<dyn core::any::Any>) -> Self {
-        Self(message_from_payload(payload))
-    }
-
-    pub(crate) fn from_message(message: String) -> Self {
-        Self(message)
-    }
-}
-
-impl core::fmt::Display for ErasedConstructorError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-fn message_from_payload(payload: Box<dyn core::any::Any>) -> String {
-    if let Some(message) = payload.downcast_ref::<String>() {
-        return message.clone();
-    }
-    if let Some(message) = payload.downcast_ref::<&'static str>() {
-        return (*message).to_owned();
-    }
-    if let Some(error) = payload.downcast_ref::<Box<dyn std::error::Error + Send + Sync>>() {
-        return format!("{error}");
-    }
-    if let Some(error) = payload.downcast_ref::<Box<dyn std::error::Error>>() {
-        return format!("{error}");
-    }
-    "constructor returned an error".to_owned()
-}
-
-impl std::error::Error for ErasedConstructorError {}
-
-/// Box a constructor or resolution failure for erased transport.
-///
-/// Generated erased invokers route failures through here so the payload
-/// carries the failure's `Display` message. Typed resolution never uses
-/// this path and preserves the concrete error type.
-#[doc(hidden)]
-pub fn erase_error<E: core::fmt::Display>(error: E) -> Box<dyn core::any::Any> {
-    Box::new(format!("{error}"))
-}
-
-/// A constructor error awaiting erased message capture.
-///
-/// Generated erased invokers wrap the concrete error in this value at a
-/// concrete call site: when the error implements `Display`, the inherent
-/// specialized method wins and preserves its message; otherwise the
-/// trait fallback below yields a generic message. Neither path requires
-/// the error to implement `Display` (or `Error`) to compile, so typed
-/// declarations keep accepting any error type.
-#[doc(hidden)]
-pub struct ErasedErrorValue<E>(pub E);
-
-impl<E: core::fmt::Display> ErasedErrorValue<E> {
-    /// Capture the `Display` message of the wrapped error.
-    #[doc(hidden)]
-    pub fn erase_error_message(&self) -> String {
-        format!("{}", self.0)
-    }
-}
-
-/// Fallback message capture for errors without `Display`.
-#[doc(hidden)]
-pub trait EraseErrorMessage {
-    /// Capture the erased message for the wrapped error.
-    fn erase_error_message(&self) -> String;
-}
-
-impl<E> EraseErrorMessage for ErasedErrorValue<E> {
-    fn erase_error_message(&self) -> String {
-        "constructor returned an error".to_owned()
     }
 }
 

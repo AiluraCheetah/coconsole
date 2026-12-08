@@ -273,14 +273,24 @@ pub(crate) fn expand(
             .collect();
         // The erased invoker propagates dependency failures as its boxed
         // error instead of panicking, so handler resolution surfaces them
-        // as command errors before handler effects.
+        // as command errors before handler effects. The boxed payload
+        // keeps the failing dependency key and the whole resolution
+        // failure, matching the typed adapter's attributable failure.
         let erased_dep_resolves: Vec<TokenStream> = deps
             .iter()
             .zip(dep_arg_names.iter())
             .map(|(dep, arg_name)| {
                 let call = resolve_call(dep);
-                // Carry the failing dependency key in the erased message
-                // too, matching the typed adapter's attributable failure.
+                // Erased resolutions already carry ErasedConstructorError;
+                // trait-binding resolutions carry ConstructorFailure and
+                // are erased through the concrete helper, as on the typed
+                // path. Neither path imposes a Display bound on a
+                // dependency's constructor error type.
+                let carried = if is_dyn_trait(&dep.service_ty) {
+                    quote!(#facade::__internal::erase_trait_resolution_error(error))
+                } else {
+                    quote!(error)
+                };
                 let dep_name = &dep.name;
                 quote! {
                     let #arg_name = match #call {
@@ -288,8 +298,9 @@ pub(crate) fn expand(
                         ::core::result::Result::Err(error) => {
                             return ::core::result::Result::Err(
                                 #facade::__internal::ErasedInvokeError::Dependency(
-                                    #facade::__internal::erase_error(
-                                        ::std::format!("dependency '{}': {}", #dep_name, error),
+                                    #facade::__internal::erase_dependency_error(
+                                        #dep_name,
+                                        #carried,
                                     ),
                                 ),
                             );
@@ -364,10 +375,20 @@ pub(crate) fn expand(
             quote! {
                 #facade::__internal::generated_binding(#name, #service_name, ::std::any::TypeId::of::<#object>(), || {
                     #facade::__internal::erase_binding::<#object>(|services| {
-                        let original = #facade::__internal::resolve_binding_target::<#service_identity_ty, #invocation_ty>(
-                            services,
-                            #facade::__internal::ServiceIdentity::new(#service_name),
-                        )?;
+                        use #facade::__internal::CaptureConstructorFailure as _;
+                        // Capturing an `Infallible` failure is unreachable
+                        // for infallible constructors; allow it here.
+                        #[allow(unreachable_code)]
+                        let original = services
+                            .resolve_singleton::<#service_identity_ty, #invocation_ty>(
+                                #facade::__internal::ServiceIdentity::new(#service_name),
+                            )
+                            .map_err(|error| {
+                                error.map_constructor(|failure| {
+                                    #facade::__internal::ConstructorFailureValue::new(failure)
+                                        .capture_constructor_failure()
+                                })
+                            })?;
                         let shared: ::std::sync::Arc<#object> = original;
                         ::core::result::Result::Ok(shared)
                     })
@@ -425,9 +446,11 @@ fn erased_wrapper_name(name: &Ident) -> Ident {
 ///
 /// Dependencies arrive already resolved through the frozen registry by the
 /// caller; a syntactic `Result<T, E>` output boxes the success value or a
-/// distinct constructor-error payload. The payload preserves the error's
-/// `Display` message when it implements `Display` and otherwise compiles
-/// without any bound on `E`, so typed declarations accept any error type.
+/// distinct constructor-error payload. The payload preserves the error
+/// itself as a boxed standard error when `E` converts into
+/// `Box<dyn Error + Send + Sync>`, its `Display` message when it only
+/// implements `Display`, and otherwise compiles without any bound on `E`
+/// with a generic message, so typed declarations accept any error type.
 /// Dependency failures propagate as dependency errors, never panics.
 fn erased_invoker(
     wrapper: &Ident,
@@ -447,10 +470,7 @@ fn erased_invoker(
                 ),
                 ::core::result::Result::Err(error) => ::core::result::Result::Err(
                     #facade::__internal::ErasedInvokeError::Constructor(
-                        ::std::boxed::Box::new(
-                            #facade::__internal::ErasedErrorValue(error)
-                                .erase_error_message(),
-                        ),
+                        #facade::__internal::ErasedErrorValue(error).erase_error_payload(),
                     ),
                 ),
             }
@@ -474,6 +494,7 @@ fn erased_invoker(
             #facade::__internal::ErasedInvokeError,
         > {
             use #facade::__internal::EraseErrorMessage as _;
+            use #facade::__internal::EraseErrorPayload as _;
             #(#dep_resolves)*
             #body
         }

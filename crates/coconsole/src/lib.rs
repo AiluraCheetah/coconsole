@@ -78,11 +78,12 @@ pub mod __internal {
 
     pub use crate::text_output::{invoke_native, normalize_native_return, render_text};
     pub use coconsole_container::{
-        ConstructorMode, DependencyKind, DependencyOwnership, DependencyRequest, EraseErrorMessage,
+        CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,
+        DependencyOwnership, DependencyRequest, EraseErrorMessage, EraseErrorPayload,
         ErasedErrorValue, ErasedInvokeError, ErasedServiceInvoker, FrozenServices,
         ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, TypedInvokeError,
-        TypedServiceInvoker, erase_binding, erase_error, erase_trait_resolution_error,
-        generated_binding, resolve_binding_target,
+        TypedServiceInvoker, erase_binding, erase_dependency_error, erase_error,
+        erase_trait_resolution_error, generated_binding,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 

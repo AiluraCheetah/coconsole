@@ -14,8 +14,8 @@ pub enum TypedInvokeError<E> {
     /// A declared dependency failed to resolve. The key names the failing
     /// dependency as declared by the constructor parameter; the carried
     /// error is that resolution failure with its constructor errors erased
-    /// to messages, matching what erased resolution reports for the same
-    /// failure.
+    /// (preserving their sources where the error type supports it),
+    /// matching what erased resolution reports for the same failure.
     Dependency(&'static str, ResolveError<ErasedConstructorError>),
     /// The constructor ran and returned its own error.
     Constructor(E),
@@ -39,15 +39,18 @@ impl<E: std::error::Error + 'static> std::error::Error for TypedInvokeError<E> {
     }
 }
 
-/// Erase a trait dependency resolution failure's constructor errors to
-/// their messages.
+/// Erase a trait dependency resolution failure's constructor errors.
 ///
 /// Generated typed invokers route trait-binding dependency failures through
 /// here so the carried [`TypedInvokeError::Dependency`] failure matches the
 /// resolution failure erased invocation reports, while the requested
-/// service's own constructor error keeps its concrete type. Erased
-/// dependency failures already carry [`ErasedConstructorError`] and pass
-/// through unchanged, so no generic `Display` bound is imposed on any
+/// service's own constructor error keeps its concrete type. Where the
+/// retained [`ConstructorFailure`](crate::ConstructorFailure) error was
+/// captured in `Send + Sync` form it becomes the erased error's source,
+/// so its chain survives alongside the message; otherwise only the
+/// message survives (see [`ErasedConstructorError`](crate::ErasedConstructorError)).
+/// Erased dependency failures already carry [`ErasedConstructorError`] and
+/// pass through unchanged, so no generic `Display` bound is imposed on any
 /// dependency's constructor error type: a dependency whose error has no
 /// `Display` implementation arrives here already erased to the generic
 /// message by its own erased invoker.
@@ -55,7 +58,7 @@ impl<E: std::error::Error + 'static> std::error::Error for TypedInvokeError<E> {
 pub fn erase_trait_resolution_error(
     error: ResolveError<crate::ConstructorFailure>,
 ) -> ResolveError<ErasedConstructorError> {
-    error.map_constructor(|error| ErasedConstructorError::from_message(format!("{error}")))
+    error.map_constructor(ErasedConstructorError::from_constructor_failure)
 }
 
 /// Typed invocation contract emitted for a dependent synchronous constructor.

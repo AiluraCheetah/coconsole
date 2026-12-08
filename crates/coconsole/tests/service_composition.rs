@@ -1,6 +1,21 @@
 use coconsole::__internal::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime};
 use coconsole::{ServiceRegistrationError, Services};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    error::Error,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+/// Find `T` anywhere in an error's source chain.
+fn find_in_chain<'a, T: Error + 'static>(error: &'a (dyn Error + 'static)) -> Option<&'a T> {
+    let mut current: Option<&(dyn Error + 'static)> = Some(error);
+    while let Some(cause) = current {
+        if let Some(found) = cause.downcast_ref::<T>() {
+            return Some(found);
+        }
+        current = cause.source();
+    }
+    None
+}
 
 static CONSTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
 
@@ -786,4 +801,343 @@ fn typed_failure_attributes_the_failing_dependency_key() {
         erased_message, typed_message,
         "typed and erased dependency failures render identically"
     );
+}
+
+mod source_preservation {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::{service, singleton};
+
+    pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
+    pub static MID_BUILDS: AtomicUsize = AtomicUsize::new(0);
+    pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Debug)]
+    pub struct RootError;
+
+    impl core::fmt::Display for RootError {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            formatter.write_str("root boom")
+        }
+    }
+
+    impl std::error::Error for RootError {}
+
+    #[derive(Debug)]
+    pub struct OuterError(pub RootError);
+
+    impl core::fmt::Display for OuterError {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            formatter.write_str("outer boom")
+        }
+    }
+
+    impl std::error::Error for OuterError {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    /// Implements `Display` but deliberately not `Error`.
+    #[derive(Debug)]
+    pub struct DisplayOnlyError;
+
+    impl core::fmt::Display for DisplayOnlyError {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            formatter.write_str("display-only boom")
+        }
+    }
+
+    /// Implements neither `Display` nor `Error`.
+    #[derive(Debug)]
+    pub struct OpaqueError;
+
+    /// Implements Error but cannot cross the erased Send + Sync boundary.
+    #[derive(Debug)]
+    pub struct LocalOnlyError(std::rc::Rc<()>);
+
+    impl core::fmt::Display for LocalOnlyError {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            let _ = &self.0;
+            formatter.write_str("local-only boom")
+        }
+    }
+
+    impl std::error::Error for LocalOnlyError {}
+
+    /// A Send + Sync error whose Display output changes on every render.
+    #[derive(Debug)]
+    pub struct ChangingError(std::sync::Arc<AtomicUsize>);
+
+    impl core::fmt::Display for ChangingError {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            write!(
+                formatter,
+                "changing boom {}",
+                self.0.fetch_add(1, Ordering::SeqCst)
+            )
+        }
+    }
+
+    impl std::error::Error for ChangingError {}
+
+    #[derive(Debug)]
+    pub struct Leaf;
+    #[derive(Debug)]
+    pub struct Mid;
+    #[derive(Debug)]
+    pub struct Top;
+
+    #[service]
+    pub fn leaf() -> Result<Leaf, OuterError> {
+        LEAF_BUILDS.fetch_add(1, Ordering::SeqCst);
+        Err(OuterError(RootError))
+    }
+
+    #[service]
+    pub fn mid(leaf: Leaf) -> Mid {
+        MID_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = leaf;
+        Mid
+    }
+
+    #[service]
+    pub fn top(mid: Mid) -> Top {
+        TOP_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = mid;
+        Top
+    }
+
+    #[service]
+    pub fn display_leaf() -> Result<Leaf, DisplayOnlyError> {
+        Err(DisplayOnlyError)
+    }
+
+    #[service]
+    pub fn opaque_leaf() -> Result<Leaf, OpaqueError> {
+        Err(OpaqueError)
+    }
+
+    #[service]
+    pub fn unit_leaf() -> Result<Leaf, ()> {
+        Err(())
+    }
+
+    #[service]
+    pub fn local_only_leaf() -> Result<Leaf, LocalOnlyError> {
+        Err(LocalOnlyError(std::rc::Rc::new(())))
+    }
+
+    #[service]
+    pub fn changing_leaf() -> Result<Leaf, ChangingError> {
+        Err(ChangingError(std::sync::Arc::new(AtomicUsize::new(0))))
+    }
+
+    #[derive(Debug)]
+    pub struct SharedLeaf;
+
+    #[singleton]
+    pub fn shared_leaf() -> Result<SharedLeaf, OuterError> {
+        Err(OuterError(RootError))
+    }
+
+    #[service]
+    pub fn boxed_leaf() -> Result<Leaf, Box<dyn std::error::Error + Send + Sync>> {
+        Err(Box::new(OuterError(RootError)))
+    }
+}
+
+#[test]
+fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
+    source_preservation::LEAF_BUILDS.store(0, Ordering::SeqCst);
+    source_preservation::MID_BUILDS.store(0, Ordering::SeqCst);
+    source_preservation::TOP_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services
+        .register(source_preservation::leaf::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::mid::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::top::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::display_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::opaque_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::unit_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::local_only_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::changing_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::shared_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(source_preservation::boxed_leaf::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    // Direct: the concrete error (and its own source) stays inspectable
+    // after erasure, with the user-facing message unchanged.
+    let direct = registry
+        .resolve_transient_erased(source_preservation::leaf::SERVICE.identity())
+        .unwrap_err();
+    assert!(
+        matches!(direct, coconsole::ResolveError::Constructor(_)),
+        "direct failure must be a constructor failure, got {direct:?}"
+    );
+    assert_eq!(
+        format!("{direct}"),
+        "service constructor failed: outer boom"
+    );
+    let outer = find_in_chain::<source_preservation::OuterError>(&direct)
+        .expect("direct erased failure must retain the original error as a source");
+    assert!(
+        outer
+            .source()
+            .is_some_and(|root| format!("{root}") == "root boom"),
+        "the original error's own source must survive erasure"
+    );
+
+    // Transitive: the dependency path stays in the message and the leaf
+    // error stays inspectable at the end of the chain.
+    let transitive = registry
+        .resolve_transient_erased(source_preservation::top::SERVICE.identity())
+        .unwrap_err();
+    assert!(
+        matches!(transitive, coconsole::ResolveError::Dependency(_)),
+        "transitive failure must be a dependency failure, got {transitive:?}"
+    );
+    let message = format!("{transitive}");
+    assert!(
+        message.contains("dependency 'mid'") && message.contains("dependency 'leaf'"),
+        "transitive message must keep the dependency path, got {message}"
+    );
+    assert!(
+        message.contains("outer boom"),
+        "transitive message must keep the constructor message, got {message}"
+    );
+    assert!(
+        find_in_chain::<source_preservation::OuterError>(&transitive).is_some(),
+        "transitive erased failure must retain the leaf error as a source"
+    );
+    assert!(
+        find_in_chain::<source_preservation::RootError>(&transitive).is_some(),
+        "transitive erased failure must retain the root cause in the chain"
+    );
+    assert_eq!(source_preservation::MID_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(source_preservation::TOP_BUILDS.load(Ordering::SeqCst), 0);
+
+    // Singleton erased direct: the shared cache slot reports the same
+    // preserved source, and the failure is not cached as an instance.
+    let shared = registry
+        .resolve_singleton_erased(source_preservation::shared_leaf::SERVICE.identity())
+        .unwrap_err();
+    assert!(
+        matches!(shared, coconsole::ResolveError::Constructor(_)),
+        "singleton erased failure must be a constructor failure, got {shared:?}"
+    );
+    assert!(
+        find_in_chain::<source_preservation::OuterError>(&shared).is_some(),
+        "singleton erased failure must retain the original error"
+    );
+
+    // Optional erased: a registered failing constructor is an error
+    // carrying the source, never `None`.
+    let optional = registry
+        .resolve_optional_transient_erased(source_preservation::leaf::SERVICE.identity())
+        .unwrap_err();
+    assert!(
+        matches!(optional, coconsole::ResolveError::Constructor(_)),
+        "optional erased failure must be a constructor failure, got {optional:?}"
+    );
+    assert!(
+        find_in_chain::<source_preservation::OuterError>(&optional).is_some(),
+        "optional erased failure must retain the original error"
+    );
+
+    // A declared `Box<dyn Error + Send + Sync>` error type keeps its
+    // message and the boxed error as the erased source.
+    let boxed = registry
+        .resolve_transient_erased(source_preservation::boxed_leaf::SERVICE.identity())
+        .unwrap_err();
+    assert_eq!(format!("{boxed}"), "service constructor failed: outer boom");
+    assert!(
+        find_in_chain::<source_preservation::OuterError>(&boxed).is_some(),
+        "declared boxed error must retain the original error"
+    );
+    assert!(
+        find_in_chain::<source_preservation::RootError>(&boxed).is_some(),
+        "declared boxed error must retain the root cause"
+    );
+
+    // Message-only fallbacks: Display-only, opaque, and unit errors compile
+    // and erase to a message with no source.
+    let display_only = registry
+        .resolve_transient_erased(source_preservation::display_leaf::SERVICE.identity())
+        .unwrap_err();
+    assert_eq!(
+        format!("{display_only}"),
+        "service constructor failed: display-only boom"
+    );
+    let coconsole::ResolveError::Constructor(erased) = &display_only else {
+        panic!("display-only failure must be a constructor failure");
+    };
+    assert!(
+        erased.source().is_none(),
+        "Display-only errors are message-only"
+    );
+
+    // An Error without Send + Sync uses the explicitly documented
+    // message-only fallback across erased resolution.
+    let local_only = registry
+        .resolve_transient_erased(source_preservation::local_only_leaf::SERVICE.identity())
+        .unwrap_err();
+    assert_eq!(
+        format!("{local_only}"),
+        "service constructor failed: local-only boom"
+    );
+    let coconsole::ResolveError::Constructor(erased) = &local_only else {
+        panic!("local-only failure must be a constructor failure");
+    };
+    assert!(
+        erased.source().is_none(),
+        "Error without Send + Sync uses the message-only erased fallback"
+    );
+
+    // Equality uses the immutable source-message snapshot captured at
+    // erasure, even if the retained source's Display output later changes.
+    let changing = registry
+        .resolve_transient_erased(source_preservation::changing_leaf::SERVICE.identity())
+        .unwrap_err();
+    let coconsole::ResolveError::Constructor(erased) = &changing else {
+        panic!("changing failure must be a constructor failure");
+    };
+    let cause = erased.source().expect("Send + Sync source is retained");
+    assert_ne!(format!("{cause}"), format!("{cause}"));
+    assert!(erased == erased, "equality must remain reflexive");
+
+    for identity in [
+        source_preservation::opaque_leaf::SERVICE.identity(),
+        source_preservation::unit_leaf::SERVICE.identity(),
+    ] {
+        let failure = registry.resolve_transient_erased(identity).unwrap_err();
+        assert_eq!(
+            format!("{failure}"),
+            "service constructor failed: constructor returned an error",
+            "errors without Display keep the generic message"
+        );
+        let coconsole::ResolveError::Constructor(erased) = &failure else {
+            panic!("opaque failure must be a constructor failure");
+        };
+        assert!(erased.source().is_none(), "opaque errors are message-only");
+    }
 }

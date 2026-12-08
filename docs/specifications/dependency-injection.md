@@ -94,4 +94,10 @@ handler MUST NOT receive an asynchronous service: erased resolution reports
 the mode mismatch, and asynchronous handlers have no sync adapter until the
 stage 05 execution path exists. Service constructors that themselves declare
 dependencies resolve through the same erased path, so transitive dependencies
-construct lazily in declared order.
+construct lazily in declared order. A resolution failure surfaces as a general
+command error whose message is unchanged and whose source chain preserves the
+failing constructor's error (and its own sources) when the declared error
+converts into `Box<dyn Error + Send + Sync>` (including supported string and
+boxed-error types). Other error types, including `Error` implementations that
+are not `Send + Sync`, keep the message-only fallback documented on the erased
+container error.

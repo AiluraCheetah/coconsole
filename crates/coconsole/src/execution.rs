@@ -32,9 +32,16 @@ pub fn missing_service_registry(service: &'static str) -> CommandError {
 }
 
 /// Map a service resolution failure to a general command failure.
+///
+/// The rendered message is unchanged, and the resolution failure itself
+/// becomes the command error's source, so a constructor failure (and its
+/// own source chain, where the error type supports preserving it)
+/// remains inspectable at the command boundary.
 #[doc(hidden)]
-pub fn resolve_service_error<E: core::fmt::Display>(error: ResolveError<E>) -> CommandError {
-    CommandError::general(format!("{error}"))
+pub fn resolve_service_error<E: std::error::Error + Send + Sync + 'static>(
+    error: ResolveError<E>,
+) -> CommandError {
+    CommandError::general(format!("{error}")).with_source(error)
 }
 
 /// Opaque application flag declaration produced by a flag-only `Args` derive.

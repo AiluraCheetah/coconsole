@@ -5,6 +5,7 @@
 //! lookups expose the same descriptors. No constructor runs during registration
 //! or freeze, and the mutable composition has no resolution path.
 mod binding;
+mod erased_error;
 mod graph;
 mod invocation;
 mod optional;
@@ -13,9 +14,12 @@ mod wait_edges;
 
 use std::any::{Any, TypeId};
 
-pub use binding::{ConstructorFailure, TraitResolveError};
 #[doc(hidden)]
-pub use binding::{GeneratedBinding, erase_binding, generated_binding, resolve_binding_target};
+pub use binding::{
+    CaptureConstructorFailure, ConstructorFailureValue, GeneratedBinding, erase_binding,
+    generated_binding,
+};
+pub use binding::{ConstructorFailure, TraitResolveError};
 pub use graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use invocation::{TypedInvokeError, TypedServiceInvoker, erase_trait_resolution_error};
 
@@ -24,11 +28,12 @@ pub use invocation::{TypedInvokeError, TypedServiceInvoker, erase_trait_resoluti
 /// The generated invoker boxes the constructed value on success. On failure
 /// it reports [`ErasedInvokeError::Constructor`] for the constructor's own
 /// error or [`ErasedInvokeError::Dependency`] for a failed dependency
-/// resolution, boxing the failure's `Display` message where the error
-/// provides one, so erased consumers keep the message without naming the
-/// concrete error type. It lets consumers resolve a service without naming
-/// the descriptor's invocation shape, which encodes whether the constructor
-/// declares dependencies or tolerates fallibility.
+/// resolution. The payload keeps the failure's source where its type
+/// supports it (see [`ErasedConstructorError`]) and its `Display` message
+/// otherwise, so erased consumers keep both without naming the concrete
+/// error type in the resolution signature. It lets consumers resolve a
+/// service without naming the descriptor's invocation shape, which encodes
+/// whether the constructor declares dependencies or tolerates fallibility.
 #[doc(hidden)]
 pub type ErasedServiceInvoker = fn(&FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError>;
 
@@ -39,10 +44,12 @@ pub enum ErasedInvokeError {
     /// descriptor or an asynchronous constructor).
     Unsupported,
     /// A dependency of the requested service failed to resolve. The payload
-    /// carries that resolution failure's message, kept distinct from the
-    /// requested constructor's own error.
+    /// carries that resolution failure (with the failing dependency key),
+    /// kept distinct from the requested constructor's own error.
     Dependency(Box<dyn Any>),
-    /// The constructor ran and returned its error, boxed without alteration.
+    /// The constructor ran and returned its error. The payload preserves
+    /// the error as its source where the error type supports it, and its
+    /// message otherwise.
     Constructor(Box<dyn Any>),
 }
 
@@ -509,4 +516,5 @@ impl std::error::Error for ServiceRegistrationError {}
 pub type ServiceReplacementError = ServiceRegistrationError;
 
 mod registry;
+pub use erased_error::*;
 pub use registry::*;

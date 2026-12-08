@@ -451,8 +451,21 @@ pub(crate) fn sync_adapter(
         let identity = quote! {
             #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
         };
-        let map_err = quote! {
-            |error| #facade::__internal::resolve_service_error(error)
+        // Trait-binding failures carry ConstructorFailure, which is not
+        // necessarily `Send + Sync`; erase them first so the command
+        // source keeps the error where its type supports it and falls
+        // back to the message otherwise. Erased failures already carry
+        // ErasedConstructorError and map directly.
+        let map_err = if is_dyn_trait(&service_ty) {
+            quote! {
+                |error| #facade::__internal::resolve_service_error(
+                    #facade::__internal::erase_trait_resolution_error(error),
+                )
+            }
+        } else {
+            quote! {
+                |error| #facade::__internal::resolve_service_error(error)
+            }
         };
         let full_ty = parameter.ty;
         let resolve = match (kind, ownership, is_dyn_trait(&service_ty)) {

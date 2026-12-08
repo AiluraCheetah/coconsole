@@ -2,6 +2,7 @@
 
 use std::{
     any::Any,
+    error::Error,
     sync::{
         Arc, Condvar, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -356,6 +357,161 @@ fn erased_string_failure_payload_keeps_its_message() {
         .err()
         .unwrap();
     assert!(format!("{error}").contains("kaput-42"), "{error}");
+    // A plain string payload is the documented message-only fallback: it has
+    // no underlying source to preserve.
+    let ResolveError::Constructor(erased) = error else {
+        panic!("string payload must surface as a constructor failure");
+    };
+    assert!(
+        erased.source().is_none(),
+        "string payload carries no source"
+    );
+}
+
+#[derive(Debug)]
+struct RootCause;
+
+impl core::fmt::Display for RootCause {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("root cause")
+    }
+}
+
+impl Error for RootCause {}
+
+#[derive(Debug)]
+struct OuterError(RootCause);
+
+impl core::fmt::Display for OuterError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str("outer failure")
+    }
+}
+
+impl Error for OuterError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+fn erase_boxed_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+    let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootCause));
+    Err(ErasedInvokeError::Constructor(Box::new(boxed)))
+}
+
+const BOXED_FAILURE_ID: ServiceIdentity<Local> = ServiceIdentity::new("erased_boxed_failure");
+
+fn erase_plain_box_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+    let boxed: Box<dyn Error> = Box::new(OuterError(RootCause));
+    Err(ErasedInvokeError::Constructor(Box::new(boxed)))
+}
+
+fn erase_outer_string_failure(
+    _services: &FrozenServices,
+) -> Result<Box<dyn Any>, ErasedInvokeError> {
+    Err(ErasedInvokeError::Constructor(Box::new(
+        "outer failure".to_owned(),
+    )))
+}
+
+const PLAIN_BOX_FAILURE_ID: ServiceIdentity<Local> =
+    ServiceIdentity::new("erased_plain_box_failure");
+const STRING_OUTER_FAILURE_ID: ServiceIdentity<Local> =
+    ServiceIdentity::new("erased_string_outer_failure");
+
+#[test]
+fn erased_boxed_error_payload_preserves_its_source_chain() {
+    let mut services = Services::new();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                BOXED_FAILURE_ID,
+                ServiceLifetime::Transient,
+                ConstructorMode::Sync,
+                &[],
+                build_transient as fn() -> Local,
+            )
+            .with_erased_invoker(erase_boxed_failure),
+        )
+        .unwrap();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                PLAIN_BOX_FAILURE_ID,
+                ServiceLifetime::Transient,
+                ConstructorMode::Sync,
+                &[],
+                build_transient as fn() -> Local,
+            )
+            .with_erased_invoker(erase_plain_box_failure),
+        )
+        .unwrap();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                STRING_OUTER_FAILURE_ID,
+                ServiceLifetime::Transient,
+                ConstructorMode::Sync,
+                &[],
+                build_transient as fn() -> Local,
+            )
+            .with_erased_invoker(erase_outer_string_failure),
+        )
+        .unwrap();
+    let registry = services.freeze();
+
+    let error = registry
+        .resolve_transient_erased(BOXED_FAILURE_ID)
+        .err()
+        .unwrap();
+    let ResolveError::Constructor(erased) = &error else {
+        panic!("boxed payload must surface as a constructor failure, got {error:?}");
+    };
+    assert_eq!(format!("{erased}"), "outer failure");
+    let outer = erased
+        .source()
+        .and_then(|cause| cause.downcast_ref::<OuterError>())
+        .expect("the original error remains inspectable as the erased source");
+    assert!(
+        outer
+            .source()
+            .is_some_and(|root| format!("{root}") == "root cause"),
+        "the nested source chain must survive erasure"
+    );
+
+    // Equality is by message plus source chain: a second resolution of
+    // the same failure compares equal, while a message-only payload
+    // with the same text (no source) does not.
+    let again = registry
+        .resolve_transient_erased(BOXED_FAILURE_ID)
+        .err()
+        .unwrap();
+    assert_eq!(again, error);
+    let string_outer = registry
+        .resolve_transient_erased(STRING_OUTER_FAILURE_ID)
+        .err()
+        .unwrap();
+    let ResolveError::Constructor(string_erased) = &string_outer else {
+        panic!("string payload must surface as a constructor failure");
+    };
+    assert_eq!(format!("{string_erased}"), format!("{erased}"));
+    assert_ne!(string_erased, erased);
+
+    // A boxed error without the `Send + Sync` markers is the documented
+    // message-only fallback: same message, no source.
+    let plain = registry
+        .resolve_transient_erased(PLAIN_BOX_FAILURE_ID)
+        .err()
+        .unwrap();
+    let ResolveError::Constructor(plain_erased) = &plain else {
+        panic!("plain boxed payload must surface as a constructor failure");
+    };
+    assert_eq!(format!("{plain_erased}"), "outer failure");
+    assert!(
+        plain_erased.source().is_none(),
+        "non-Send+Sync boxed payloads carry no erased source"
+    );
+    assert_ne!(plain_erased, erased);
 }
 
 struct SharedManualSingleton;

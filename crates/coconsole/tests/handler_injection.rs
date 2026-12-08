@@ -9,6 +9,19 @@ use coconsole::{
     __internal::{SyncOutcome, execute_root},
     Application, Services, command,
 };
+use std::error::Error;
+
+/// Find `T` anywhere in an error's source chain.
+fn find_in_chain<'a, T: Error + 'static>(error: &'a (dyn Error + 'static)) -> Option<&'a T> {
+    let mut current: Option<&(dyn Error + 'static)> = Some(error);
+    while let Some(cause) = current {
+        if let Some(found) = cause.downcast_ref::<T>() {
+            return Some(found);
+        }
+        current = cause.source();
+    }
+    None
+}
 
 #[test]
 fn root_mixed_cli_and_transitive_injected_services_are_lazy_and_shared() {
@@ -368,6 +381,211 @@ fn fallible_custom_errors_surface_before_handler_effects() {
     assert_eq!(MID_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(APPDEP_BUILDS.load(Ordering::SeqCst), 0);
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn command_constructor_failures_preserve_the_source_chain() {
+    mod declarations {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use coconsole::{service, singleton};
+
+        pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
+        pub static MID_BUILDS: AtomicUsize = AtomicUsize::new(0);
+        pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
+        pub static TRAIT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+        #[derive(Debug)]
+        pub struct RootError;
+
+        impl core::fmt::Display for RootError {
+            fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                formatter.write_str("root boom")
+            }
+        }
+
+        impl std::error::Error for RootError {}
+
+        #[derive(Debug)]
+        pub struct OuterError(pub RootError);
+
+        impl core::fmt::Display for OuterError {
+            fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                formatter.write_str("outer boom")
+            }
+        }
+
+        impl std::error::Error for OuterError {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+
+        pub trait Read {
+            fn value(&self) -> u8;
+        }
+
+        pub struct Leaf;
+        pub struct Mid;
+        pub struct Top;
+        pub struct TraitLocal;
+
+        impl Read for TraitLocal {
+            fn value(&self) -> u8 {
+                7
+            }
+        }
+
+        #[service]
+        pub fn leaf() -> Result<Leaf, OuterError> {
+            LEAF_BUILDS.fetch_add(1, Ordering::SeqCst);
+            Err(OuterError(RootError))
+        }
+
+        #[service]
+        pub fn mid(leaf: Leaf) -> Mid {
+            MID_BUILDS.fetch_add(1, Ordering::SeqCst);
+            let _ = leaf;
+            Mid
+        }
+
+        #[service]
+        pub fn top(mid: Mid) -> Top {
+            TOP_BUILDS.fetch_add(1, Ordering::SeqCst);
+            let _ = mid;
+            Top
+        }
+
+        #[singleton(bind(reader = dyn Read))]
+        pub fn trait_broken() -> Result<TraitLocal, std::io::Error> {
+            TRAIT_BUILDS.fetch_add(1, Ordering::SeqCst);
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "trait root failure",
+            ))
+        }
+    }
+
+    use declarations::{LEAF_BUILDS, MID_BUILDS, TOP_BUILDS, TRAIT_BUILDS};
+
+    static HANDLER_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    #[command]
+    fn direct(leaf: declarations::Leaf) -> String {
+        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
+        let _ = leaf;
+        "ran".to_owned()
+    }
+
+    #[command]
+    fn transitive(top: declarations::Top) -> String {
+        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
+        let _ = top;
+        "ran".to_owned()
+    }
+
+    #[command]
+    fn optional_direct(leaf: Option<declarations::Leaf>) -> String {
+        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
+        format!("{}", leaf.is_none())
+    }
+
+    #[command]
+    fn trait_fragility(reader: Arc<dyn declarations::Read>) -> String {
+        HANDLER_CALLS.fetch_add(1, Ordering::SeqCst);
+        format!("{}", reader.value())
+    }
+
+    fn registry() -> coconsole::FrozenServices {
+        let mut services = Services::new();
+        services.register(declarations::leaf::SERVICE).unwrap();
+        services.register(declarations::mid::SERVICE).unwrap();
+        services.register(declarations::top::SERVICE).unwrap();
+        services
+            .register(declarations::trait_broken::SERVICE)
+            .unwrap();
+        services.freeze()
+    }
+
+    // Direct: stable message, and the original error (with its nested
+    // source) stays inspectable through the command error's chain.
+    let app = Application::new("tool")
+        .services(registry())
+        .root(direct::COMMAND)
+        .unwrap();
+    let err = execute_root(&app, None, ["tool"]).unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    assert_eq!(err.message(), "service constructor failed: outer boom");
+    let outer = find_in_chain::<declarations::OuterError>(&err)
+        .expect("command error must retain the constructor error as a source");
+    assert!(
+        outer
+            .source()
+            .is_some_and(|root| format!("{root}") == "root boom"),
+        "the constructor error's nested source must reach the command boundary"
+    );
+    assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
+
+    // Transitive: dependency attribution stays in the message and the leaf
+    // error stays at the end of the chain, before any handler effects.
+    let app = Application::new("tool")
+        .services(registry())
+        .root(transitive::COMMAND)
+        .unwrap();
+    let err = execute_root(&app, None, ["tool"]).unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    assert!(
+        err.message().contains("dependency 'mid'")
+            && err.message().contains("dependency 'leaf'")
+            && err.message().contains("outer boom"),
+        "transitive command message must keep the path, got {}",
+        err.message()
+    );
+    assert!(
+        find_in_chain::<declarations::OuterError>(&err).is_some(),
+        "transitive command error must retain the leaf error"
+    );
+    assert!(
+        find_in_chain::<declarations::RootError>(&err).is_some(),
+        "transitive command error must retain the root cause"
+    );
+    assert_eq!(MID_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(TOP_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
+
+    // Optional injection: a registered failing dependency is an error
+    // (never `None`) and keeps its source at the command boundary.
+    let app = Application::new("tool")
+        .services(registry())
+        .root(optional_direct::COMMAND)
+        .unwrap();
+    let err = execute_root(&app, None, ["tool"]).unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    assert!(
+        find_in_chain::<declarations::OuterError>(&err).is_some(),
+        "optional command error must retain the constructor error"
+    );
+    assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
+
+    // Trait binding: the shared singleton's failure also reaches the
+    // command boundary with its original cause.
+    let app = Application::new("tool")
+        .services(registry())
+        .root(trait_fragility::COMMAND)
+        .unwrap();
+    let err = execute_root(&app, None, ["tool"]).unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    assert!(
+        err.message().contains("trait root failure"),
+        "trait failure message must stay stable, got {}",
+        err.message()
+    );
+    let cause = find_in_chain::<std::io::Error>(&err)
+        .expect("trait command error must retain the original io error");
+    assert_eq!(cause.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(TRAIT_BUILDS.load(Ordering::SeqCst), 1);
+    assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
+    assert_eq!(LEAF_BUILDS.load(Ordering::SeqCst), 3);
 }
 
 #[test]

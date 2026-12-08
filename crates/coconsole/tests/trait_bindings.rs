@@ -2,7 +2,7 @@
 
 use std::{error::Error, io, sync::Arc};
 
-use coconsole::{ResolveError, ServiceRegistrationError, Services, singleton};
+use coconsole::{ResolveError, ServiceRegistrationError, Services, service, singleton};
 
 trait Read {
     fn value(&self) -> u8;
@@ -236,4 +236,134 @@ fn bindings_stay_lazy_and_retry_through_the_shared_cache() {
         .unwrap();
     assert!(Arc::ptr_eq(&view, &concrete));
     assert_eq!(ATTEMPTS.load(Ordering::Relaxed), 2);
+}
+
+static AFTER_READER_BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[derive(Debug)]
+struct AfterReader;
+
+#[singleton(bind(failing_reader_view = dyn Read))]
+fn failing_reader() -> Result<Local, io::Error> {
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        "trait leaf failure",
+    ))
+}
+
+#[service]
+fn after_reader(failing_reader_view: Arc<dyn Read>) -> AfterReader {
+    AFTER_READER_BUILDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let _ = failing_reader_view.value();
+    AfterReader
+}
+
+/// Find `T` anywhere in an error's source chain.
+fn find_in_chain<'a, T: Error + 'static>(error: &'a (dyn Error + 'static)) -> Option<&'a T> {
+    let mut current: Option<&(dyn Error + 'static)> = Some(error);
+    while let Some(cause) = current {
+        if let Some(found) = cause.downcast_ref::<T>() {
+            return Some(found);
+        }
+        current = cause.source();
+    }
+    None
+}
+
+/// An error that is neither `Send` nor `Sync`, retained through `Rc`.
+#[derive(Debug)]
+struct RcError(std::rc::Rc<str>);
+
+impl std::fmt::Display for RcError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("nonsync trait boom")
+    }
+}
+
+impl Error for RcError {}
+
+#[singleton(bind(nonsync_view = dyn Read))]
+fn nonsync_reader() -> Result<Local, RcError> {
+    Err(RcError(std::rc::Rc::from("held")))
+}
+
+#[test]
+fn nonsync_trait_error_still_compiles_and_keeps_its_source() {
+    // Regression pin for the erased/command Send+Sync capture: trait
+    // bindings accept non-`Send + Sync` errors exactly as before; only
+    // the erased/command boundary falls back to the message for them.
+    let mut services = Services::new();
+    services.register(nonsync_reader::SERVICE).unwrap();
+    let registry = services.freeze();
+
+    let failure = registry
+        .resolve_singleton_trait::<dyn Read>("nonsync_view")
+        .err()
+        .unwrap();
+    assert!(
+        format!("{failure}").contains("nonsync trait boom"),
+        "{failure}"
+    );
+    let ResolveError::Constructor(failure) = &failure else {
+        panic!("nonsync trait failure must be a constructor failure");
+    };
+    let source = failure.source().expect("trait failure keeps its source");
+    let cause = source
+        .downcast_ref::<RcError>()
+        .expect("the original nonsync error remains the trait failure's source");
+    assert_eq!(&*cause.0, "held");
+}
+
+#[test]
+fn dependent_trait_failure_keeps_its_source_on_typed_and_erased_paths() {
+    AFTER_READER_BUILDS.store(0, std::sync::atomic::Ordering::SeqCst);
+    let mut services = Services::new();
+    services.register(failing_reader::SERVICE).unwrap();
+    services.register(after_reader::SERVICE).unwrap();
+    let registry = services.freeze();
+
+    let typed =
+        registry
+            .resolve_transient::<AfterReader, coconsole::__internal::TypedServiceInvoker<
+                AfterReader,
+                std::convert::Infallible,
+            >>(after_reader::SERVICE.identity());
+    assert!(
+        matches!(
+            &typed,
+            Err(ResolveError::Dependency(
+                coconsole::TypedInvokeError::Dependency("failing_reader_view", _)
+            ))
+        ),
+        "typed resolution must propagate the trait dependency failure, got {typed:?}"
+    );
+    let typed_message = format!("{}", typed.as_ref().unwrap_err());
+    assert!(
+        typed_message.contains("dependency 'failing_reader_view'")
+            && typed_message.contains("trait leaf failure"),
+        "typed message must attribute the trait dependency, got {typed_message}"
+    );
+    let cause = find_in_chain::<io::Error>(typed.as_ref().unwrap_err())
+        .expect("typed trait failure must retain the original io error");
+    assert_eq!(cause.kind(), io::ErrorKind::NotFound);
+
+    let erased = registry.resolve_transient_erased(after_reader::SERVICE.identity());
+    assert!(
+        matches!(erased, Err(ResolveError::Dependency(_))),
+        "erased resolution must propagate the trait dependency failure, got {erased:?}"
+    );
+    let erased = erased.unwrap_err();
+    assert_eq!(
+        format!("{erased}"),
+        typed_message,
+        "typed and erased trait dependency failures render identically"
+    );
+    let cause = find_in_chain::<io::Error>(&erased)
+        .expect("erased trait failure must retain the original io error");
+    assert_eq!(cause.kind(), io::ErrorKind::NotFound);
+    assert_eq!(
+        AFTER_READER_BUILDS.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "the dependent constructor must not run after the trait dependency fails"
+    );
 }
