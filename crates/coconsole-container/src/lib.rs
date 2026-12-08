@@ -7,6 +7,7 @@
 mod binding;
 mod graph;
 mod optional;
+mod singleton_slot;
 mod wait_edges;
 
 use std::any::{Any, TypeId};

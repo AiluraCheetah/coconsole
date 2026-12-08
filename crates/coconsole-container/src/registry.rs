@@ -1,23 +1,13 @@
 use std::any::TypeId;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use crate::binding;
 use crate::graph;
+use crate::singleton_slot::{SingletonSlot, resolve_singleton_cached};
 use crate::{
     ConstructorMode, DependencyRequest, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
     ServiceLifetime, ServiceRegistrationError,
 };
-
-pub(crate) struct SingletonState {
-    pub(crate) value: Option<Box<dyn core::any::Any + Send + Sync>>,
-    pub(crate) building: bool,
-    pub(crate) owner: Option<std::thread::ThreadId>,
-}
-
-pub(crate) struct SingletonSlot {
-    pub(crate) state: Mutex<SingletonState>,
-    pub(crate) condvar: std::sync::Condvar,
-}
 
 pub(crate) type ErasedInstance = SingletonSlot;
 pub(crate) type CheckedService<'a, T, I> = (&'a ServiceDescriptor<T, I>, &'a ErasedInstance);
@@ -163,14 +153,7 @@ impl Services {
             name,
             payload: EntryPayload::Service {
                 metadata: Box::new(service),
-                singleton: SingletonSlot {
-                    state: Mutex::new(SingletonState {
-                        value: None,
-                        building: false,
-                        owner: None,
-                    }),
-                    condvar: std::sync::Condvar::new(),
-                },
+                singleton: SingletonSlot::new(),
             },
         });
         self.entries
@@ -279,14 +262,7 @@ impl Services {
             name,
             payload: EntryPayload::Service {
                 metadata: Box::new(service),
-                singleton: SingletonSlot {
-                    state: Mutex::new(SingletonState {
-                        value: None,
-                        building: false,
-                        owner: None,
-                    }),
-                    condvar: std::sync::Condvar::new(),
-                },
+                singleton: SingletonSlot::new(),
             },
         });
         self.entries
@@ -339,6 +315,13 @@ pub enum ResolveError<E> {
     Dependency(E),
     /// The constructor ran and returned an error; no fallback instance exists.
     Constructor(E),
+    /// A caller waiting on an in-progress singleton attempt was cancelled
+    /// before the attempt published. Cancellation is per-waiter: it releases
+    /// only that waiter's registration, never the active owner's lease, and
+    /// the attempt may still publish for later resolutions. The synchronous
+    /// API exposes no waiter-cancellation trigger yet; this variant is
+    /// produced by the slot plumbing staged for the async execution boundary.
+    Cancelled { name: &'static str },
 }
 
 impl<E> ResolveError<E> {
@@ -353,6 +336,7 @@ impl<E> ResolveError<E> {
             Self::Graph { error } => ResolveError::Graph { error },
             Self::Dependency(error) => ResolveError::Dependency(map(error)),
             Self::Constructor(error) => ResolveError::Constructor(map(error)),
+            Self::Cancelled { name } => ResolveError::Cancelled { name },
         }
     }
 }
@@ -380,6 +364,10 @@ impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
             }
             Self::Dependency(error) => write!(formatter, "{error}"),
             Self::Constructor(error) => write!(formatter, "service constructor failed: {error}"),
+            Self::Cancelled { name } => write!(
+                formatter,
+                "service '{name}' resolution was cancelled while waiting for initialization"
+            ),
         }
     }
 }
@@ -675,14 +663,25 @@ impl FrozenServices {
     /// a later resolution makes a fresh attempt that may publish the one
     /// shared success. Callers waiting on an in-progress attempt wake when it
     /// fails and one of them may make the next attempt; there is no automatic
-    /// retry or backoff beyond a caller's own resolution.
+    /// retry or backoff beyond a caller's own resolution. Cancellation is
+    /// ownership-aware on the same terms: a constructor that reports
+    /// cooperative cancellation as its own error, or an attempt interrupted
+    /// by a panic, releases only that attempt's lease as it returns or
+    /// unwinds, so a later attempt may publish; running synchronous
+    /// constructor code is never preempted. A waiter cancelled while an
+    /// attempt is in progress releases only its own wait registration and
+    /// never steals the active lease; the synchronous API exposes no
+    /// waiter-cancellation trigger yet (that plumbing is staged for the
+    /// async execution boundary), and async future-drop correctness is not
+    /// claimed for a boundary that is not integrated.
     ///
     /// # Errors
     ///
     /// Returns [`ResolveError`] when the service is missing, the stored
     /// descriptor does not match the requested service/invocation, the
-    /// descriptor is not a synchronous singleton, or the constructor returns
-    /// an error.
+    /// descriptor is not a synchronous singleton, the constructor returns
+    /// an error, or a waiting caller is cancelled through the internal
+    /// waiter plumbing ([`ResolveError::Cancelled`]).
     pub fn resolve_singleton<T: 'static + Send + Sync, I: SyncTransientConstructor<T> + 'static>(
         &self,
         identity: ServiceIdentity<T>,
@@ -777,85 +776,6 @@ impl FrozenServices {
     }
 }
 
-/// Shared singleton coordination for typed and erased resolution.
-///
-/// One thread becomes the constructing owner without holding the state lock
-/// during the constructor; waiters observe either the successful instance or
-/// a later retry. Failures and panics are never cached as instances.
-fn resolve_singleton_cached<T, E>(
-    name: &'static str,
-    cache: &ErasedInstance,
-    build: impl FnOnce() -> Result<T, ResolveError<E>>,
-) -> Result<Arc<T>, ResolveError<E>>
-where
-    T: 'static + Send + Sync,
-{
-    let mut build = Some(build);
-    loop {
-        let mut guard = cache
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        if let Some(existing) = guard.value.as_ref() {
-            let arc = existing
-                .downcast_ref::<Arc<T>>()
-                .expect("singleton cache type matches descriptor");
-            return Ok(Arc::clone(arc));
-        }
-        if guard.building {
-            // Avoid self-deadlock on a reentrant same-thread cycle.
-            if guard.owner == Some(std::thread::current().id()) {
-                return Err(ResolveError::Graph {
-                    error: graph::DependencyGraphError::Cycle { path: vec![name] },
-                });
-            }
-            guard = cache
-                .condvar
-                .wait(guard)
-                .unwrap_or_else(|poison| poison.into_inner());
-            continue;
-        }
-
-        // Become the constructing owner without holding the state lock during
-        // the user constructor.
-        guard.building = true;
-        guard.owner = Some(std::thread::current().id());
-        drop(guard);
-
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            build.take().expect("singleton constructor runs once")()
-        }));
-
-        let mut guard = cache
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        guard.building = false;
-        guard.owner = None;
-
-        match result {
-            Ok(Ok(value)) => {
-                let arc = Arc::new(value);
-                guard.value =
-                    Some(Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>);
-                cache.condvar.notify_all();
-                return Ok(arc);
-            }
-            Ok(Err(error)) => {
-                // Failure is not cached.
-                guard.value = None;
-                cache.condvar.notify_all();
-                return Err(error);
-            }
-            Err(panic) => {
-                guard.value = None;
-                cache.condvar.notify_all();
-                std::panic::resume_unwind(panic);
-            }
-        }
-    }
-}
-
 fn invoke_erased_value<T: 'static>(
     metadata: &dyn ServiceDescriptorMetadata,
     services: &FrozenServices,
@@ -875,3 +795,6 @@ fn invoke_erased_value<T: 'static>(
         )),
     }
 }
+
+#[cfg(test)]
+mod tests;
