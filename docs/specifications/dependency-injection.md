@@ -95,8 +95,10 @@ after construction is not covered by that guarantee. Without a supplied
 registry a required parameter fails with a
 general error and an optional parameter resolves to `None`. A synchronous
 handler MUST NOT receive an asynchronous service: erased resolution reports
-the mode mismatch, and asynchronous handlers have no sync adapter until the
-stage 05 execution path exists. Service constructors that themselves declare
+the mode mismatch, and asynchronous handlers have no sync adapter; they run
+only through the caller-polled async path, whose generated adapter resolves
+the same parameters through the asynchronous resolution paths. Service
+constructors that themselves declare
 dependencies resolve through the same erased path, so transitive dependencies
 construct lazily in declared order. A resolution failure surfaces as a general
 command error whose message is unchanged and whose source chain preserves the
@@ -147,15 +149,15 @@ rejected), explicit replacement of a concrete service key before freeze only
 or erased resolution against the frozen registry, which share semantics and
 the singleton cache. Optional means absence-only `None` (SPEC-10).
 
-What remains dependent on the async runtime (stage 05): asynchronous
-constructors cannot be resolved synchronously — a synchronous chain reaching
-one is rejected at validation with its path, and resolving an async-mode
-service directly reports the mode mismatch. Concurrent singleton
-initialization, including cross-task cycle detection, already runs on the
-synchronous API through the coordinated slots. Waiter cancellation
-(`Cancelled`) has no synchronous trigger yet; the staged slot plumbing
-produces it at the async boundary, where pickle-able waiter registration and
-future-drop semantics will be defined. Cooperative cancellation reported by a
-constructor as its own error, and an attempt interrupted by a panic, already
-release the attempt's lease on either path so a later resolution can retry
-(SPEC-12).
+Asynchronous constructors cannot be resolved synchronously — a synchronous
+chain reaching one is rejected at validation with its path, and resolving an
+async-mode service through the synchronous API directly reports the mode
+mismatch. The asynchronous resolution paths accept either mode (an async
+caller may consume sync dependencies inline) and add no blocking wait
+for async singleton coordination — waiters park on wakers in the same coordinated
+slots, with the same cross-task cycle detection. Dropping a waiting future
+cancels only that waiter; dropping the constructing future releases the
+attempt's lease and wakes waiters, so a later resolution retries.
+Cooperative cancellation reported by a constructor as its own error, and an
+attempt interrupted by a panic, likewise release the attempt's lease on
+either path (SPEC-12).

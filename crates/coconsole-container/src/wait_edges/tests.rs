@@ -3,16 +3,28 @@
 use std::sync::mpsc;
 use std::thread;
 
-use super::{Coordinator, WaitError};
+use super::{Coordinator, LeaseKey, WaitError};
 
 #[test]
 fn direct_cycle_is_rejected_without_residue() {
     let c = Coordinator::new();
     let a = c.attempt();
     let b = c.attempt();
-    let edge = c.wait_for(&a.identity(), &b.identity(), "svc").unwrap();
+    let edge = c
+        .wait_for(
+            &a.identity(),
+            &b.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
     assert_eq!(c.wait_edge_count(), 1);
-    let res = c.wait_for(&b.identity(), &a.identity(), "svc");
+    let res = c.wait_for(
+        &b.identity(),
+        &a.identity(),
+        "svc",
+        LeaseKey { slot: 0, token: 0 },
+    );
     assert!(matches!(res, Err(WaitError::Cycle { .. })));
     assert_eq!(c.wait_edge_count(), 1);
     drop(edge);
@@ -20,7 +32,14 @@ fn direct_cycle_is_rejected_without_residue() {
     // successful retry after cleanup
     let a2 = c.attempt();
     let b2 = c.attempt();
-    let e = c.wait_for(&a2.identity(), &b2.identity(), "svc").unwrap();
+    let e = c
+        .wait_for(
+            &a2.identity(),
+            &b2.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
     drop(e);
     assert_eq!(c.wait_edge_count(), 0);
 }
@@ -31,9 +50,28 @@ fn transitive_cycle_is_rejected() {
     let a = c.attempt();
     let b = c.attempt();
     let cc = c.attempt();
-    let e1 = c.wait_for(&a.identity(), &b.identity(), "x").unwrap();
-    let e2 = c.wait_for(&b.identity(), &cc.identity(), "y").unwrap();
-    let res = c.wait_for(&cc.identity(), &a.identity(), "z");
+    let e1 = c
+        .wait_for(
+            &a.identity(),
+            &b.identity(),
+            "x",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
+    let e2 = c
+        .wait_for(
+            &b.identity(),
+            &cc.identity(),
+            "y",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
+    let res = c.wait_for(
+        &cc.identity(),
+        &a.identity(),
+        "z",
+        LeaseKey { slot: 0, token: 0 },
+    );
     assert!(matches!(res, Err(WaitError::Cycle { .. })));
     drop(e2);
     drop(e1);
@@ -46,7 +84,12 @@ fn cross_attempt_cleanup_and_retry() {
     let owner = c.attempt();
     let waiter = c.attempt();
     let edge = c
-        .wait_for(&waiter.identity(), &owner.identity(), "svc")
+        .wait_for(
+            &waiter.identity(),
+            &owner.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 },
+        )
         .unwrap();
     assert_eq!(c.wait_edge_count(), 1);
     // drop waiter attempt cleans its edges
@@ -58,7 +101,14 @@ fn cross_attempt_cleanup_and_retry() {
     // retry succeeds
     let a = c.attempt();
     let b = c.attempt();
-    let e = c.wait_for(&a.identity(), &b.identity(), "svc").unwrap();
+    let e = c
+        .wait_for(
+            &a.identity(),
+            &b.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
     drop(e);
     assert_eq!(c.wait_edge_count(), 0);
 }
@@ -69,8 +119,22 @@ fn drop_does_not_erase_wrong_edge() {
     let a = c.attempt();
     let b = c.attempt();
     let c2 = c.attempt();
-    let e1 = c.wait_for(&a.identity(), &b.identity(), "one").unwrap();
-    let e2 = c.wait_for(&b.identity(), &c2.identity(), "two").unwrap();
+    let e1 = c
+        .wait_for(
+            &a.identity(),
+            &b.identity(),
+            "one",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
+    let e2 = c
+        .wait_for(
+            &b.identity(),
+            &c2.identity(),
+            "two",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
     assert_eq!(c.wait_edge_count(), 2);
     drop(e1);
     assert_eq!(c.wait_edge_count(), 1);
@@ -100,14 +164,24 @@ fn two_owner_deterministic_cycle() {
     let first = thread::spawn(move || {
         entered.wait();
         let edge = c1
-            .wait_for(&a.identity(), &b.identity(), "svc")
+            .wait_for(
+                &a.identity(),
+                &b.identity(),
+                "svc",
+                LeaseKey { slot: 0, token: 0 },
+            )
             .expect("first edge");
         ready_tx.send(()).unwrap();
         checked_rx.recv().expect("reciprocal edge was checked");
         drop(edge);
         assert_eq!(c1.wait_edge_count(), 0);
         let retry = c1
-            .wait_for(&b.identity(), &a.identity(), "svc")
+            .wait_for(
+                &b.identity(),
+                &a.identity(),
+                "svc",
+                LeaseKey { slot: 0, token: 0 },
+            )
             .expect("retry after cleanup");
         drop(retry);
         assert_eq!(c1.wait_edge_count(), 0);
@@ -119,7 +193,12 @@ fn two_owner_deterministic_cycle() {
         entered2.wait();
         ready_rx.recv().expect("first edge is live");
         assert!(matches!(
-            c2.wait_for(&b2.identity(), &a2.identity(), "svc"),
+            c2.wait_for(
+                &b2.identity(),
+                &a2.identity(),
+                "svc",
+                LeaseKey { slot: 0, token: 0 }
+            ),
             Err(WaitError::Cycle { .. })
         ));
         assert_eq!(c2.wait_edge_count(), 1);
@@ -145,12 +224,22 @@ fn foreign_attempts_are_rejected() {
     let a = c1.attempt();
     let b = c2.attempt();
     assert!(matches!(
-        c1.wait_for(&a.identity(), &b.identity(), "svc"),
+        c1.wait_for(
+            &a.identity(),
+            &b.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 }
+        ),
         Err(WaitError::Foreign)
     ));
     assert_eq!(c1.wait_edge_count(), 0);
     assert!(matches!(
-        c2.wait_for(&b.identity(), &a.identity(), "svc"),
+        c2.wait_for(
+            &b.identity(),
+            &a.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 }
+        ),
         Err(WaitError::Foreign)
     ));
     assert_eq!(c2.wait_edge_count(), 0);
@@ -165,7 +254,14 @@ fn panic_unwind_cleans_edge() {
     let a2 = std::sync::Arc::clone(&a);
     let b2 = std::sync::Arc::clone(&b);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _edge = c2.wait_for(&a2.identity(), &b2.identity(), "svc").unwrap();
+        let _edge = c2
+            .wait_for(
+                &a2.identity(),
+                &b2.identity(),
+                "svc",
+                LeaseKey { slot: 0, token: 0 },
+            )
+            .unwrap();
         panic!("boom");
     }));
     assert!(result.is_err());
@@ -180,7 +276,12 @@ fn dropping_one_arc_clone_keeps_edge_until_true_owner_drops() {
     let waiter = Arc::new(c.attempt());
     let edge_waiter = Arc::clone(&waiter);
     let edge = c
-        .wait_for(&edge_waiter.identity(), &owner.identity(), "svc")
+        .wait_for(
+            &edge_waiter.identity(),
+            &owner.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 },
+        )
         .unwrap();
     assert_eq!(c.wait_edge_count(), 1);
     drop(edge_waiter);
@@ -196,8 +297,20 @@ fn cycle_error_reports_the_waited_service_path() {
     let c = Coordinator::new();
     let a = c.attempt();
     let b = c.attempt();
-    let _edge = c.wait_for(&a.identity(), &b.identity(), "b").unwrap();
-    let err = match c.wait_for(&b.identity(), &a.identity(), "a") {
+    let _edge = c
+        .wait_for(
+            &a.identity(),
+            &b.identity(),
+            "b",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
+    let err = match c.wait_for(
+        &b.identity(),
+        &a.identity(),
+        "a",
+        LeaseKey { slot: 0, token: 0 },
+    ) {
         Err(error) => error,
         Ok(_) => panic!("a cycle must be rejected"),
     };

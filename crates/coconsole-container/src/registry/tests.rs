@@ -86,14 +86,14 @@ fn waiter_guard_drop_deregisters_without_touching_the_lease() {
     let lease = slot.try_begin_lease().expect("idle slot grants a lease");
     {
         let mut guard = state(&slot);
-        guard.waiter_tokens.insert(41);
+        guard.waiters.insert(41, None);
     }
     drop(SingletonWaiter {
         slot: &slot,
         token: 41,
     });
     let guard = state(&slot);
-    assert!(guard.waiter_tokens.is_empty());
+    assert!(guard.waiters.is_empty());
     assert!(guard.cancelled_waiter_tokens.is_empty());
     assert!(guard.building, "waiter cleanup never touches the lease");
     assert_eq!(guard.owner_token, lease.token);
@@ -140,8 +140,8 @@ fn cancelled_waiter_returns_without_stealing_the_lease_and_survivor_publishes() 
     let deadline = Instant::now() + Duration::from_secs(5);
     let cancelled_token = loop {
         let guard = state(&slot);
-        if guard.waiter_tokens.len() == 2 {
-            break *guard.waiter_tokens.iter().next().expect("two waiters");
+        if guard.waiters.len() == 2 {
+            break *guard.waiters.keys().next().expect("two waiters");
         }
         drop(guard);
         assert!(Instant::now() < deadline, "both waiters must park");
@@ -162,7 +162,7 @@ fn cancelled_waiter_returns_without_stealing_the_lease_and_survivor_publishes() 
         let guard = state(&slot);
         assert!(guard.building, "cancelled waiter kept the owner's lease");
         assert!(guard.value.is_none());
-        assert_eq!(guard.waiter_tokens.len(), 1, "only the survivor waits");
+        assert_eq!(guard.waiters.len(), 1, "only the survivor waits");
         assert!(guard.cancelled_waiter_tokens.is_empty());
     }
 
@@ -184,7 +184,7 @@ fn cancelled_waiter_returns_without_stealing_the_lease_and_survivor_publishes() 
     let guard = state(&slot);
     assert!(!guard.building);
     assert!(guard.value.is_some());
-    assert!(guard.waiter_tokens.is_empty());
+    assert!(guard.waiters.is_empty());
     assert!(guard.cancelled_waiter_tokens.is_empty());
     drop(guard);
 
@@ -193,7 +193,7 @@ fn cancelled_waiter_returns_without_stealing_the_lease_and_survivor_publishes() 
     slot.cancel_waiter(cancelled_token);
     let guard = state(&slot);
     assert!(guard.value.is_some());
-    assert!(guard.waiter_tokens.is_empty());
+    assert!(guard.waiters.is_empty());
     assert!(guard.cancelled_waiter_tokens.is_empty());
 }
 
@@ -246,7 +246,7 @@ fn cancelled_waiter_never_becomes_the_owner_after_owner_failure() {
     });
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if state(&slot).waiter_tokens.contains(&7) {
+        if state(&slot).waiters.contains_key(&7) {
             break;
         }
         assert!(Instant::now() < deadline, "waiter must register token 7");
@@ -271,10 +271,7 @@ fn cancelled_waiter_never_becomes_the_owner_after_owner_failure() {
     let guard = state(&slot);
     assert!(!guard.building);
     assert!(guard.value.is_none());
-    assert!(
-        guard.waiter_tokens.is_empty(),
-        "waiter deregistered on return"
-    );
+    assert!(guard.waiters.is_empty(), "waiter deregistered on return");
     assert!(guard.cancelled_waiter_tokens.is_empty());
 }
 
@@ -312,7 +309,7 @@ fn waiter_token_is_deregistered_when_the_waiter_becomes_owner() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let w_token = loop {
         let guard = state(&slot);
-        if let Some(token) = guard.waiter_tokens.iter().next().copied() {
+        if let Some(token) = guard.waiters.keys().next().copied() {
             break token;
         }
         drop(guard);
@@ -327,7 +324,7 @@ fn waiter_token_is_deregistered_when_the_waiter_becomes_owner() {
         let guard = state(&slot);
         assert!(guard.building);
         assert!(
-            !guard.waiter_tokens.contains(&w_token),
+            !guard.waiters.contains_key(&w_token),
             "waiter registration must end at ownership transition"
         );
     }
@@ -353,7 +350,7 @@ fn cancellation_between_observation_and_handoff_wins_without_a_lease() {
     };
     {
         let mut guard = state(&slot);
-        guard.waiter_tokens.insert(7);
+        guard.waiters.insert(7, None);
     }
     assert!(
         !state(&slot).cancelled_waiter_tokens.contains(&7),
@@ -374,7 +371,7 @@ fn cancellation_between_observation_and_handoff_wins_without_a_lease() {
     assert!(!guard.building);
     assert_eq!(guard.owner_token, 0);
     assert!(
-        guard.waiter_tokens.is_empty(),
+        guard.waiters.is_empty(),
         "registration ends at the handoff decision"
     );
     assert!(guard.cancelled_waiter_tokens.is_empty());
@@ -398,7 +395,7 @@ fn cancellation_after_handoff_is_a_noop_for_the_new_owner() {
     let slot = SingletonSlot::new();
     {
         let mut guard = state(&slot);
-        guard.waiter_tokens.insert(7);
+        guard.waiters.insert(7, None);
     }
     let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
         panic!("idle, uncancelled waiter must take the lease");
@@ -408,7 +405,7 @@ fn cancellation_after_handoff_is_a_noop_for_the_new_owner() {
         assert!(guard.building);
         assert_eq!(guard.owner_token, lease.token);
         assert!(
-            guard.waiter_tokens.is_empty(),
+            guard.waiters.is_empty(),
             "registration ends in the same lock hold that grants the lease"
         );
         assert!(guard.cancelled_waiter_tokens.is_empty());
@@ -439,7 +436,7 @@ fn busy_handoff_keeps_the_waiter_registered() {
     let lease = slot.try_begin_lease().expect("idle slot grants a lease");
     {
         let mut guard = state(&slot);
-        guard.waiter_tokens.insert(7);
+        guard.waiters.insert(7, None);
     }
     assert!(matches!(
         slot.try_begin_lease_for_waiter(7),
@@ -447,7 +444,7 @@ fn busy_handoff_keeps_the_waiter_registered() {
     ));
     let guard = state(&slot);
     assert!(
-        guard.waiter_tokens.contains(&7),
+        guard.waiters.contains_key(&7),
         "a busy handoff must not deregister the waiter"
     );
     assert_eq!(guard.owner_token, lease.token);
@@ -466,7 +463,7 @@ fn stale_lease_after_handoff_does_not_clear_the_new_owner() {
     drop(stale);
     {
         let mut guard = state(&slot);
-        guard.waiter_tokens.insert(7);
+        guard.waiters.insert(7, None);
     }
     let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
         panic!("idle uncancelled waiter takes lease");
@@ -494,7 +491,7 @@ fn busy_handoff_preserves_cancellation_until_the_slot_is_idle() {
     let lease = slot.try_begin_lease().expect("idle grants");
     {
         let mut guard = state(&slot);
-        guard.waiter_tokens.insert(7);
+        guard.waiters.insert(7, None);
     }
     slot.cancel_waiter(7);
     assert!(matches!(
@@ -503,7 +500,7 @@ fn busy_handoff_preserves_cancellation_until_the_slot_is_idle() {
     ));
     {
         let guard = state(&slot);
-        assert!(guard.waiter_tokens.contains(&7), "busy keeps registration");
+        assert!(guard.waiters.contains_key(&7), "busy keeps registration");
         assert!(
             guard.cancelled_waiter_tokens.contains(&7),
             "busy keeps marker for loop-top"
@@ -520,13 +517,13 @@ fn busy_handoff_preserves_cancellation_until_the_slot_is_idle() {
         let guard = state(&slot);
         assert!(!guard.building);
         assert_eq!(guard.owner_token, 0);
-        assert!(guard.waiter_tokens.is_empty());
+        assert!(guard.waiters.is_empty());
         assert!(guard.cancelled_waiter_tokens.is_empty());
     }
     {
         let mut guard = state(&slot);
         guard.value = Some(Box::new(1_u32) as Box<dyn core::any::Any + Send + Sync>);
-        guard.waiter_tokens.insert(9);
+        guard.waiters.insert(9, None);
     }
     slot.cancel_waiter(9);
     assert!(matches!(
@@ -534,7 +531,7 @@ fn busy_handoff_preserves_cancellation_until_the_slot_is_idle() {
         SingletonLeaseHandoff::Busy
     ));
     let guard = state(&slot);
-    assert!(guard.waiter_tokens.contains(&9));
+    assert!(guard.waiters.contains_key(&9));
     assert!(guard.cancelled_waiter_tokens.contains(&9));
     assert!(guard.value.is_some());
 }
@@ -548,8 +545,8 @@ fn duplicate_and_foreign_cancellation_do_not_poison_another_waiter() {
     let slot = SingletonSlot::new();
     {
         let mut guard = state(&slot);
-        guard.waiter_tokens.insert(7);
-        guard.waiter_tokens.insert(8);
+        guard.waiters.insert(7, None);
+        guard.waiters.insert(8, None);
     }
     slot.cancel_waiter(8);
     slot.cancel_waiter(8);
@@ -561,7 +558,7 @@ fn duplicate_and_foreign_cancellation_do_not_poison_another_waiter() {
         let guard = state(&slot);
         assert!(guard.building);
         assert_eq!(guard.owner_token, lease.token);
-        assert!(guard.waiter_tokens.contains(&8));
+        assert!(guard.waiters.contains_key(&8));
         assert!(guard.cancelled_waiter_tokens.contains(&8));
         assert!(!guard.cancelled_waiter_tokens.contains(&7));
     }
@@ -572,6 +569,6 @@ fn duplicate_and_foreign_cancellation_do_not_poison_another_waiter() {
     ));
     let guard = state(&slot);
     assert!(!guard.building);
-    assert!(guard.waiter_tokens.is_empty());
+    assert!(guard.waiters.is_empty());
     assert!(guard.cancelled_waiter_tokens.is_empty());
 }

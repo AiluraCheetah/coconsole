@@ -59,6 +59,12 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     } else {
         quote!(::core::option::Option::Some(Declaration::__invoke_sync))
     };
+    let async_adapter = inputs::async_adapter(&public_inputs, &analysis, &facade, name)?;
+    let install_async_adapter = if async_adapter.is_empty() {
+        quote!(::core::option::Option::None)
+    } else {
+        quote!(::core::option::Option::Some(Declaration::__invoke_async))
+    };
     let binder = if inputs::has_group(&public_inputs) {
         inputs::group_binder(&public_inputs, &facade)
     } else {
@@ -109,6 +115,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
                     Declaration { _private: () },
                     |declaration| *declaration.__typed().declaration().meta(),
                     #install_adapter,
+                    #install_async_adapter,
                 );
 
             #[doc(hidden)]
@@ -123,6 +130,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             #typed
             #binder
             #adapter
+            #async_adapter
         }
     })
 }

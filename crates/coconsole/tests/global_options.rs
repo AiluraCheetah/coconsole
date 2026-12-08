@@ -180,6 +180,7 @@ fn inherited_alias_checks_include_grouped_local_options() {
                 )
             },
             None,
+            None,
         ));
     })
     .unwrap();

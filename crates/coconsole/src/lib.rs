@@ -59,8 +59,9 @@ pub mod __internal {
         project_global_options,
     };
     pub use crate::execution::{
-        GlobalFlags, SyncAdapter, SyncOutcome, execute_nested, execute_root, generated_globals,
-        missing_service_registry, resolve_service_error, take_globals,
+        AsyncAdapter, GlobalFlags, SyncAdapter, SyncOutcome, execute_nested, execute_nested_async,
+        execute_root, execute_root_async, generated_globals, missing_service_registry,
+        resolve_service_error, take_globals,
     };
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
@@ -76,14 +77,17 @@ pub mod __internal {
         input_conflicts_with_previous, validate_command_spellings,
     };
 
-    pub use crate::text_output::{invoke_native, normalize_native_return, render_text};
+    pub use crate::text_output::{
+        invoke_native, invoke_native_async, normalize_native_return, render_text,
+    };
     pub use coconsole_container::{
         CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,
         DependencyOwnership, DependencyRequest, EraseErrorMessage, EraseErrorPayload,
-        ErasedErrorValue, ErasedInvokeError, ErasedServiceInvoker, FrozenServices,
-        ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, TypedInvokeError,
-        TypedServiceInvoker, erase_binding, erase_dependency_error, erase_error,
-        erase_trait_resolution_error, generated_binding,
+        ErasedAsyncServiceInvoker, ErasedErrorValue, ErasedInvokeError, ErasedServiceInvoker,
+        FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceIdentityRef,
+        ServiceLifetime, TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker,
+        erase_binding, erase_binding_async, erase_binding_none, erase_dependency_error,
+        erase_error, erase_trait_resolution_error, generated_binding, generated_binding_with_async,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 

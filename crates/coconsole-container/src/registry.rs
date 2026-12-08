@@ -1,4 +1,6 @@
 use std::any::TypeId;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
 use crate::binding;
@@ -34,11 +36,8 @@ pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
         None
     }
 
-    /// Invoke the synchronous constructor erased, boxing its value or error.
-    ///
-    /// Generated synchronous descriptors override this with their emitted
-    /// invoker. Descriptors without one report
-    /// [`ErasedInvokeError::Unsupported`]; typed resolution is unaffected.
+    /// Invoke the synchronous constructor erased. Descriptors without one
+    /// report [`ErasedInvokeError::Unsupported`].
     fn invoke_erased(
         &self,
         _services: &FrozenServices,
@@ -46,12 +45,23 @@ pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
         Err(ErasedInvokeError::Unsupported)
     }
 
-    /// Whether this descriptor carries an erased invoker.
-    ///
-    /// Erased singleton resolution checks this before consulting the shared
-    /// cache slot, so support does not depend on whether the typed path
-    /// already populated the cache.
+    /// Whether this descriptor carries an erased invoker (checked before
+    /// the shared cache slot, so support is path-independent).
     fn supports_erased_invoker(&self) -> bool {
+        false
+    }
+
+    /// Invoke the async constructor erased. Without an async invoker it
+    /// reports Unsupported; async resolution falls back to sync when present.
+    fn invoke_erased_async<'a>(
+        &'a self,
+        _services: &'a FrozenServices,
+    ) -> crate::ErasedAsyncFuture<'a> {
+        Box::pin(async move { Err(ErasedInvokeError::Unsupported) })
+    }
+
+    /// Whether this descriptor carries an erased asynchronous invoker.
+    fn supports_erased_async_invoker(&self) -> bool {
         false
     }
 }
@@ -73,19 +83,23 @@ pub(crate) struct Entry {
 pub(crate) enum EntryPayload {
     Service {
         metadata: Box<dyn ServiceDescriptorMetadata>,
-        singleton: ErasedInstance,
+        singleton: Box<ErasedInstance>,
     },
-    Binding {
-        binding: &'static binding::GeneratedBinding,
-        resolve: Box<dyn core::any::Any + Send + Sync>,
-    },
+    Binding(Box<BindingEntry>),
+}
+
+/// Boxed binding payload so the entry enum stays small.
+pub(crate) struct BindingEntry {
+    pub(crate) binding: &'static binding::GeneratedBinding,
+    pub(crate) resolve: Box<dyn core::any::Any + Send + Sync>,
+    pub(crate) resolve_async: Box<dyn core::any::Any + Send + Sync>,
 }
 
 impl EntryPayload {
     pub(crate) fn metadata(&self) -> &dyn ServiceDescriptorMetadata {
         match self {
             Self::Service { metadata, .. } => metadata.as_ref(),
-            Self::Binding { binding, .. } => *binding,
+            Self::Binding(entry) => entry.binding,
         }
     }
 
@@ -107,10 +121,6 @@ impl core::fmt::Debug for Entry {
 }
 
 /// Mutable composition of generated service declarations.
-///
-/// Register generated descriptors, then [`freeze`](Self::freeze) into a
-/// [`FrozenServices`] registry before execution. Registration validates the
-/// generated path and rejects duplicate keys; it never constructs a service.
 #[derive(Default)]
 pub struct Services {
     pub(crate) entries: Vec<Entry>,
@@ -133,6 +143,24 @@ impl Services {
         }
     }
 
+    /// Append one concrete declaration and its generated binding entries.
+    fn push_registered<T: ?Sized + 'static, I: 'static + Send + Sync>(
+        &mut self,
+        name: &'static str,
+        service: ServiceDescriptor<T, I>,
+    ) {
+        let bindings = service.bindings();
+        self.entries.push(Entry {
+            name,
+            payload: EntryPayload::Service {
+                metadata: Box::new(service),
+                singleton: Box::new(SingletonSlot::new()),
+            },
+        });
+        self.entries
+            .extend(bindings.iter().map(binding::GeneratedBinding::entry));
+    }
+
     /// Registers one declaration without constructing its service.
     pub fn register<T: ?Sized + 'static, I: 'static + Send + Sync>(
         &mut self,
@@ -150,15 +178,7 @@ impl Services {
         }) {
             return Err(ServiceRegistrationError::Duplicate { name });
         }
-        self.entries.push(Entry {
-            name,
-            payload: EntryPayload::Service {
-                metadata: Box::new(service),
-                singleton: SingletonSlot::new(),
-            },
-        });
-        self.entries
-            .extend(bindings.iter().map(binding::GeneratedBinding::entry));
+        self.push_registered(name, service);
         Ok(())
     }
 
@@ -237,16 +257,11 @@ impl Services {
         };
 
         // Collect the names owned by the currently registered declaration,
-        // including its generated trait bindings, so replacement removes the
-        // whole old declaration rather than leaving stale views behind.
         let old_names: Vec<&'static str> = core::iter::once(name)
             .chain(metadata.bindings().iter().map(|binding| binding.name))
             .collect();
 
         // Validate the candidate's keys against the entries that remain:
-        // no key may repeat within the candidate, and no key may collide
-        // with a surviving entry. Names owned by the old declaration are
-        // being replaced, so reusing them is fine -- once.
         let mut seen: Vec<&'static str> = Vec::new();
         for new_name in core::iter::once(name).chain(service.bindings().iter().map(|b| b.name)) {
             if seen.contains(&new_name) {
@@ -263,30 +278,23 @@ impl Services {
         self.entries
             .retain(|entry| !old_names.contains(&entry.name));
 
-        let bindings = service.bindings();
-        self.entries.push(Entry {
-            name,
-            payload: EntryPayload::Service {
-                metadata: Box::new(service),
-                singleton: SingletonSlot::new(),
-            },
-        });
-        self.entries
-            .extend(bindings.iter().map(binding::GeneratedBinding::entry));
+        self.push_registered(name, service);
         Ok(())
     }
 
     /// Consumes this composition and seals it as an immutable registry.
-    ///
-    /// The frozen registry preserves the registered descriptors and exposes
-    /// sealed lookups without mutating the composition state or constructing
-    /// any service.
     #[must_use]
     pub fn freeze(self) -> FrozenServices {
+        let coordinator = Coordinator::new();
+        for entry in &self.entries {
+            if let EntryPayload::Service { singleton, .. } = &entry.payload {
+                singleton.set_coordinator(&coordinator);
+            }
+        }
         FrozenServices {
             entries: self.entries,
             graph_validation: OnceLock::new(),
-            coordinator: Coordinator::new(),
+            coordinator,
         }
     }
 
@@ -307,7 +315,7 @@ pub enum ResolveError<E> {
         name: &'static str,
         found: ServiceLifetime,
     },
-    /// The service constructor is not synchronous.
+    /// The service constructor mode does not match the requested invocation.
     ModeMismatch {
         name: &'static str,
         found: ConstructorMode,
@@ -315,19 +323,10 @@ pub enum ResolveError<E> {
     /// The declared dependency graph is invalid.
     Graph { error: graph::DependencyGraphError },
     /// A dependency of the requested service failed to resolve.
-    ///
-    /// Typed and erased resolution both produce this variant: the carried
-    /// error is the dependency's resolution failure, kept distinct from
-    /// errors returned by the requested constructor itself.
     Dependency(E),
     /// The constructor ran and returned an error; no fallback instance exists.
     Constructor(E),
     /// A caller waiting on an in-progress singleton attempt was cancelled
-    /// before the attempt published. Cancellation is per-waiter: it releases
-    /// only that waiter's registration, never the active owner's lease, and
-    /// the attempt may still publish for later resolutions. The synchronous
-    /// API exposes no waiter-cancellation trigger yet; this variant is
-    /// produced by the slot plumbing staged for the async execution boundary.
     Cancelled { name: &'static str },
 }
 
@@ -367,7 +366,7 @@ impl<E: core::fmt::Display> core::fmt::Display for ResolveError<E> {
             ),
             Self::ModeMismatch { name, found } => write!(
                 formatter,
-                "service '{name}' has constructor mode {found:?}, not sync"
+                "service '{name}' has constructor mode {found:?}, which does not match the requested invocation"
             ),
             Self::Graph { error } => {
                 write!(formatter, "invalid declared dependency graph: {error}")
@@ -392,12 +391,6 @@ impl<E: std::error::Error + 'static> std::error::Error for ResolveError<E> {
 }
 
 /// Calls a synchronous constructor and returns its owned output.
-///
-/// The trait is implemented for infallible (`fn() -> T`) and fallible
-/// (`fn() -> Result<T, E>`) function pointers, with or without a registry
-/// parameter, and for [`crate::TypedServiceInvoker`] emitted for dependent
-/// constructors. It is a resolution mechanism, not a registration or
-/// manual-factory API.
 pub trait SyncTransientConstructor<T> {
     /// The constructor failure type.
     type Error;
@@ -405,12 +398,7 @@ pub trait SyncTransientConstructor<T> {
     /// Invokes the constructor, resolving declared dependencies through `services`.
     fn call(&self, services: &FrozenServices) -> Result<T, Self::Error>;
 
-    /// Maps an invocation failure to the resolution error reported to callers.
-    ///
-    /// The default mapping preserves the failure as
-    /// [`ResolveError::Constructor`]; generated dependent invocations
-    /// override it so dependency failures stay
-    /// [`ResolveError::Dependency`], matching erased resolution.
+    /// Map a failure to its resolution error (default: `Constructor`).
     fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
         ResolveError::Constructor(error)
     }
@@ -445,6 +433,79 @@ impl<T, E> SyncTransientConstructor<T> for fn(&FrozenServices) -> Result<T, E> {
 
     fn call(&self, services: &FrozenServices) -> Result<T, Self::Error> {
         (*self)(services)
+    }
+}
+
+/// Calls an asynchronous constructor and returns its owned output when polled.
+pub trait AsyncTransientConstructor<T> {
+    /// The constructor failure type.
+    type Error;
+
+    /// Invokes the constructor, resolving declared dependencies through `services`.
+    fn call<'a>(
+        &'a self,
+        services: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<T, Self::Error>> + Send + 'a>>;
+
+    /// Map a failure to its resolution error (default: `Constructor`).
+    fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
+        ResolveError::Constructor(error)
+    }
+}
+
+impl<T> AsyncTransientConstructor<T> for fn() -> T
+where
+    T: Send + 'static,
+{
+    type Error = core::convert::Infallible;
+    fn call<'a>(
+        &'a self,
+        _s: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<T, Self::Error>> + Send + 'a>> {
+        let v = self();
+        Box::pin(async move { Ok(v) })
+    }
+}
+
+impl<T, E> AsyncTransientConstructor<T> for fn() -> Result<T, E>
+where
+    T: Send + 'static,
+{
+    type Error = E;
+    fn call<'a>(
+        &'a self,
+        _s: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<T, Self::Error>> + Send + 'a>> {
+        // Invoke inside the async block: the future captures only the
+        // function pointer, so a non-`Send` error type stays usable.
+        Box::pin(async move { self() })
+    }
+}
+
+impl<T> AsyncTransientConstructor<T> for fn(&FrozenServices) -> T
+where
+    T: Send + 'static,
+{
+    type Error = core::convert::Infallible;
+    fn call<'a>(
+        &'a self,
+        s: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<T, Self::Error>> + Send + 'a>> {
+        let v = self(s);
+        Box::pin(async move { Ok(v) })
+    }
+}
+
+impl<T, E> AsyncTransientConstructor<T> for fn(&FrozenServices) -> Result<T, E>
+where
+    T: Send + 'static,
+{
+    type Error = E;
+    fn call<'a>(
+        &'a self,
+        s: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<T, Self::Error>> + Send + 'a>> {
+        Box::pin(async move { self(s) })
     }
 }
 
@@ -509,10 +570,6 @@ impl FrozenServices {
     }
 
     /// Returns the registered descriptor for `identity`, if present.
-    ///
-    /// Trait views do not have standalone constructor descriptors.
-    /// The returned descriptor is the same descriptor that was registered;
-    /// lookup does not construct the service.
     pub fn descriptor<T: ?Sized + 'static, I: 'static>(
         &self,
         identity: ServiceIdentity<T>,
@@ -532,11 +589,13 @@ impl FrozenServices {
             .ok_or(ResolveError::Missing { name })
     }
 
-    pub(crate) fn checked_sync<T: 'static, I: SyncTransientConstructor<T> + 'static>(
+    /// Checked lookup for both modes; `require_sync` rejects non-sync modes.
+    pub(crate) fn checked<T: 'static, I: 'static, E>(
         &self,
         identity: ServiceIdentity<T>,
         lifetime: ServiceLifetime,
-    ) -> Result<CheckedService<'_, T, I>, ResolveError<I::Error>> {
+        require_sync: bool,
+    ) -> Result<CheckedService<'_, T, I>, ResolveError<E>> {
         let name = identity.name();
         let payload = self.lookup(name)?;
         let metadata = payload.metadata();
@@ -553,7 +612,7 @@ impl FrozenServices {
                 found: descriptor.lifetime(),
             });
         }
-        if descriptor.constructor_mode() != ConstructorMode::Sync {
+        if require_sync && descriptor.constructor_mode() != ConstructorMode::Sync {
             return Err(ResolveError::ModeMismatch {
                 name,
                 found: descriptor.constructor_mode(),
@@ -563,34 +622,15 @@ impl FrozenServices {
     }
 
     /// Resolves a synchronous transient service, constructing a new owned `T`.
-    ///
-    /// Each call invokes the constructor and returns a separately constructed
-    /// value; no instance is cached or reused. Dependencies declared by the
-    /// descriptor remain in declared order in the invocation contract.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ResolveError`] when the service is missing, the stored
-    /// descriptor does not match the requested service/invocation, the
-    /// descriptor is not a synchronous transient, or the constructor returns
-    /// an error.
     pub fn resolve_transient<T: 'static, I: SyncTransientConstructor<T> + 'static>(
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<I::Error>> {
-        // Bound reentrant resolution before any deeper work (issue #233):
-        // a constructor that resolves itself without a declared dependency
-        // is invisible to static validation and would otherwise overflow
-        // the stack.
-        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
-            error: graph::DependencyGraphError::Cycle {
-                path: vec![identity.name()],
-            },
-        })?;
-        let _depth_guard = depth_guard;
+        let _depth_guard = depth_guard_or_cycle(identity.name())?;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
-        let (descriptor, _) = self.checked_sync::<T, I>(identity, ServiceLifetime::Transient)?;
+        let (descriptor, _) =
+            self.checked::<T, I, I::Error>(identity, ServiceLifetime::Transient, true)?;
         descriptor
             .invocation()
             .as_inner()
@@ -598,65 +638,19 @@ impl FrozenServices {
             .map_err(I::into_resolve_error)
     }
 
-    /// Resolves a synchronous singleton service, returning a shared `Arc<T>`.
-    ///
-    /// The constructor runs lazily on the first successful resolution. Later
-    /// calls return cloned handles to the same instance; no value is cloned and
-    /// ownership of the singleton is not transferred. Separate frozen registries
-    /// keep separate instances. A constructor failure is returned to the caller
-    /// with its source error and releases only that attempt's initialization
-    /// state: the failure is never cached, no fallback instance is stored, and
-    /// a later resolution makes a fresh attempt that may publish the one
-    /// shared success. Callers waiting on an in-progress attempt wake when it
-    /// fails and one of them may make the next attempt; there is no automatic
-    /// retry or backoff beyond a caller's own resolution. Cross-task waits are
-    /// tracked in a wait-for graph: a wait that would close a cycle returns
-    /// [`DependencyGraphError::Cycle`] to the waiter that closes it instead of
-    /// deadlocking, and a wait between different frozen registries is not
-    /// covered by that detection. Cancellation is
-    /// ownership-aware on the same terms: a constructor that reports
-    /// cooperative cancellation as its own error, or an attempt interrupted
-    /// by a panic, releases only that attempt's lease as it returns or
-    /// unwinds, so a later attempt may publish; running synchronous
-    /// constructor code is never preempted. A waiter cancelled while an
-    /// attempt is in progress releases only its own wait registration and
-    /// never steals the active lease; the synchronous API exposes no
-    /// waiter-cancellation trigger yet (that plumbing is staged for the
-    /// async execution boundary), and async future-drop correctness is not
-    /// claimed for a boundary that is not integrated.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ResolveError`] when the service is missing, the stored
-    /// descriptor does not match the requested service/invocation, the
-    /// descriptor is not a synchronous singleton, the constructor returns
-    /// an error, or a waiting caller is cancelled through the internal
-    /// waiter plumbing ([`ResolveError::Cancelled`]).
+    /// Resolves a sync singleton as shared `Arc<T>`; failures never cached.
     pub fn resolve_singleton<T: 'static + Send + Sync, I: SyncTransientConstructor<T> + 'static>(
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
         // Depth guard precedes the cache path (issue #233): a cached
-        // singleton answers at depth zero, while construction reentry is
-        // bounded by the same counter as transients.
-        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
-            error: graph::DependencyGraphError::Cycle {
-                path: vec![identity.name()],
-            },
-        })?;
-        let _depth_guard = depth_guard;
+        let _depth_guard = depth_guard_or_cycle(identity.name())?;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
         let (descriptor, cache) =
-            self.checked_sync::<T, I>(identity, ServiceLifetime::Singleton)?;
-        resolve_singleton_cached(&self.coordinator, identity.name(), cache, move || {
-            let construction_guard =
-                ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
-                    error: graph::DependencyGraphError::Cycle {
-                        path: vec![identity.name()],
-                    },
-                })?;
-            let _construction_guard = construction_guard;
+            self.checked::<T, I, I::Error>(identity, ServiceLifetime::Singleton, true)?;
+        resolve_singleton_cached(&self.coordinator, identity.name(), cache, || {
+            let _construction_guard = depth_guard_or_cycle(identity.name())?;
             descriptor
                 .invocation()
                 .as_inner()
@@ -665,59 +659,40 @@ impl FrozenServices {
         })
     }
 
-    /// Resolve a synchronous transient without naming its invocation shape.
-    ///
-    /// The descriptor must carry a generated erased invoker; descriptors
-    /// without one report [`ResolveError::TypeMismatch`]. Lifetime, mode,
-    /// graph, and constructor-failure semantics match
-    /// [`resolve_transient`](Self::resolve_transient), with the constructor
-    /// error erased into [`ErasedConstructorError`].
+    /// Synchronous erased transient; see [`resolve_transient`](Self::resolve_transient).
     pub fn resolve_transient_erased<T: 'static>(
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<ErasedConstructorError>> {
-        // Same reentrancy bound as the typed path (issue #233).
-        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
-            error: graph::DependencyGraphError::Cycle {
-                path: vec![identity.name()],
-            },
-        })?;
-        let _depth_guard = depth_guard;
+        let _depth_guard = depth_guard_or_cycle(identity.name())?;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
-        let (metadata, _) = self.erased_entry(identity, ServiceLifetime::Transient)?;
+        let (metadata, _) = self.erased_entry(identity, ServiceLifetime::Transient, false)?;
         invoke_erased_value(metadata, self, identity.name())
     }
 
-    /// Resolve a synchronous singleton without naming its invocation shape.
-    ///
-    /// Shares the same lazy cache, coordination, and retry semantics as
-    /// [`resolve_singleton`](Self::resolve_singleton): typed and erased
-    /// resolutions of one registry observe one successful instance.
+    /// Synchronous erased singleton; see [`resolve_singleton`](Self::resolve_singleton).
     pub fn resolve_singleton_erased<T: 'static + Send + Sync>(
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
-        // Same reentrancy bound as the typed paths (issue #233).
-        let depth_guard = ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
-            error: graph::DependencyGraphError::Cycle {
-                path: vec![identity.name()],
-            },
-        })?;
-        let _depth_guard = depth_guard;
+        let _depth_guard = depth_guard_or_cycle(identity.name())?;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
-        let (metadata, cache) = self.erased_entry(identity, ServiceLifetime::Singleton)?;
+        let (metadata, cache) = self.erased_entry(identity, ServiceLifetime::Singleton, false)?;
         let name = identity.name();
         resolve_singleton_cached(&self.coordinator, name, cache, || {
             invoke_erased_value(metadata, self, name)
         })
     }
 
+    /// Shared erased-entry checks: sync requires sync mode + sync invoker;
+    /// async accepts either invoker mode.
     fn erased_entry<T: 'static>(
         &self,
         identity: ServiceIdentity<T>,
         lifetime: ServiceLifetime,
+        asynchronous: bool,
     ) -> Result<
         (&dyn ServiceDescriptorMetadata, &ErasedInstance),
         ResolveError<ErasedConstructorError>,
@@ -728,7 +703,7 @@ impl FrozenServices {
                 metadata,
                 singleton,
             } => (metadata.as_ref(), singleton),
-            EntryPayload::Binding { .. } => {
+            EntryPayload::Binding(_) => {
                 return Err(ResolveError::TypeMismatch { name });
             }
         };
@@ -741,13 +716,19 @@ impl FrozenServices {
                 found: metadata.lifetime(),
             });
         }
-        if metadata.constructor_mode() != ConstructorMode::Sync {
+        if !asynchronous && metadata.constructor_mode() != ConstructorMode::Sync {
             return Err(ResolveError::ModeMismatch {
                 name,
                 found: metadata.constructor_mode(),
             });
         }
-        if !metadata.supports_erased_invoker() {
+        // Async declarations without an async invoker are still resolvable
+        let supported = if asynchronous {
+            metadata.supports_erased_invoker() || metadata.supports_erased_async_invoker()
+        } else {
+            metadata.supports_erased_invoker()
+        };
+        if !supported {
             return Err(ResolveError::TypeMismatch { name });
         }
         Ok((metadata, cache))
@@ -758,12 +739,12 @@ impl FrozenServices {
     }
 }
 
-fn invoke_erased_value<T: 'static>(
-    metadata: &dyn ServiceDescriptorMetadata,
-    services: &FrozenServices,
+/// Map one erased invocation outcome to the typed resolution result.
+fn erased_outcome<T: 'static>(
+    result: Result<Box<dyn core::any::Any>, ErasedInvokeError>,
     name: &'static str,
 ) -> Result<T, ResolveError<ErasedConstructorError>> {
-    match metadata.invoke_erased(services) {
+    match result {
         Ok(boxed) => boxed
             .downcast::<T>()
             .map(|value| *value)
@@ -777,6 +758,23 @@ fn invoke_erased_value<T: 'static>(
         )),
     }
 }
+
+/// Enter one resolution step or report the reentrancy cycle (issue #233).
+fn depth_guard_or_cycle<E>(name: &'static str) -> Result<ResolutionDepthGuard, ResolveError<E>> {
+    ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
+        error: graph::DependencyGraphError::Cycle { path: vec![name] },
+    })
+}
+
+fn invoke_erased_value<T: 'static>(
+    metadata: &dyn ServiceDescriptorMetadata,
+    services: &FrozenServices,
+    name: &'static str,
+) -> Result<T, ResolveError<ErasedConstructorError>> {
+    erased_outcome(metadata.invoke_erased(services), name)
+}
+
+mod async_resolution;
 
 #[cfg(test)]
 mod tests;

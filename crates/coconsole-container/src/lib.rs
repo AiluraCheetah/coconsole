@@ -12,16 +12,22 @@ mod optional;
 mod singleton_slot;
 mod wait_edges;
 
-use std::any::{Any, TypeId};
+use std::{
+    any::{Any, TypeId},
+    future::Future,
+    pin::Pin,
+};
 
 #[doc(hidden)]
 pub use binding::{
     CaptureConstructorFailure, ConstructorFailureValue, GeneratedBinding, erase_binding,
-    generated_binding,
+    erase_binding_async, erase_binding_none, generated_binding, generated_binding_with_async,
 };
 pub use binding::{ConstructorFailure, TraitResolveError};
 pub use graph::{DependencyGraph, DependencyGraphError, DependencyNode};
-pub use invocation::{TypedInvokeError, TypedServiceInvoker, erase_trait_resolution_error};
+pub use invocation::{
+    TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker, erase_trait_resolution_error,
+};
 
 /// Erased synchronous invocation emitted by a service declaration.
 ///
@@ -37,11 +43,28 @@ pub use invocation::{TypedInvokeError, TypedServiceInvoker, erase_trait_resoluti
 #[doc(hidden)]
 pub type ErasedServiceInvoker = fn(&FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError>;
 
+/// Erased asynchronous invocation emitted by an async service declaration.
+///
+/// The generated invoker returns a future that resolves the declared
+/// dependencies through the frozen registry and then runs the async
+/// constructor, boxing its value. Polling that future is the executor's job;
+/// resolution adds no blocking wait for async singleton coordination and
+/// drives no hidden runtime; synchronous constructors still run inline on
+/// the polling thread and may block it. Failure modes mirror
+/// [`ErasedServiceInvoker`].
+/// Boxed future returned by an erased asynchronous invoker.
+#[doc(hidden)]
+pub type ErasedAsyncFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Box<dyn Any>, ErasedInvokeError>> + Send + 'a>>;
+
+#[doc(hidden)]
+pub type ErasedAsyncServiceInvoker = for<'a> fn(&'a FrozenServices) -> ErasedAsyncFuture<'a>;
+
 /// Failure mode of an erased invocation.
 #[doc(hidden)]
 pub enum ErasedInvokeError {
-    /// The descriptor carries no erased invoker (for example a manual
-    /// descriptor or an asynchronous constructor).
+    /// The descriptor carries no erased invoker for the requested mode (for
+    /// example a manual descriptor).
     Unsupported,
     /// A dependency of the requested service failed to resolve. The payload
     /// carries that resolution failure (with the failing dependency key),
@@ -309,6 +332,7 @@ pub struct ServiceDescriptor<T: ?Sized, I> {
     generated: bool,
     bindings: &'static [GeneratedBinding],
     erased_invoker: Option<ErasedServiceInvoker>,
+    erased_async_invoker: Option<ErasedAsyncServiceInvoker>,
 }
 
 impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for ServiceDescriptor<T, I> {
@@ -323,6 +347,7 @@ impl<T: ?Sized, I: core::fmt::Debug> core::fmt::Debug for ServiceDescriptor<T, I
             .field("generated", &self.generated)
             .field("bindings", &self.bindings)
             .field("erased_invoker", &self.erased_invoker)
+            .field("erased_async_invoker", &self.erased_async_invoker)
             .finish()
     }
 }
@@ -340,6 +365,7 @@ impl<T: ?Sized, I: Clone> Clone for ServiceDescriptor<T, I> {
             generated: self.generated,
             bindings: self.bindings,
             erased_invoker: self.erased_invoker,
+            erased_async_invoker: self.erased_async_invoker,
         }
     }
 }
@@ -380,6 +406,7 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
             generated: false,
             bindings: &[],
             erased_invoker: None,
+            erased_async_invoker: None,
         }
     }
 
@@ -401,6 +428,7 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
             generated: true,
             bindings: &[],
             erased_invoker: None,
+            erased_async_invoker: None,
         }
     }
 
@@ -408,6 +436,13 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
     #[doc(hidden)]
     pub const fn with_erased_invoker(mut self, invoker: ErasedServiceInvoker) -> Self {
         self.erased_invoker = Some(invoker);
+        self
+    }
+
+    /// Attach the erased asynchronous invoker emitted by an async service declaration.
+    #[doc(hidden)]
+    pub const fn with_erased_async_invoker(mut self, invoker: ErasedAsyncServiceInvoker) -> Self {
+        self.erased_async_invoker = Some(invoker);
         self
     }
 
@@ -477,6 +512,20 @@ impl<T: ?Sized + 'static, I: 'static + Send + Sync> ServiceDescriptorMetadata
 
     fn supports_erased_invoker(&self) -> bool {
         self.erased_invoker.is_some()
+    }
+
+    fn invoke_erased_async<'a>(
+        &'a self,
+        services: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<Box<dyn Any>, ErasedInvokeError>> + Send + 'a>> {
+        match self.erased_async_invoker {
+            Some(invoker) => invoker(services),
+            None => Box::pin(async move { Err(ErasedInvokeError::Unsupported) }),
+        }
+    }
+
+    fn supports_erased_async_invoker(&self) -> bool {
+        self.erased_async_invoker.is_some()
     }
 }
 

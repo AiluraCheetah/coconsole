@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::execution::{GlobalFlags, SyncAdapter};
+use crate::execution::{AsyncAdapter, GlobalFlags, SyncAdapter};
 
 use coconsole_core::metadata::{
     CommandIdentity, CommandMetadata, CommandName, InputKind, PublicInput,
@@ -24,12 +24,17 @@ pub struct CommandDescriptor<D> {
     declaration: D,
     read_metadata: fn(&D) -> CommandMetadata<'static>,
     adapter: Option<SyncAdapter>,
+    async_adapter: Option<AsyncAdapter>,
     registration_name: Option<CommandName<'static>>,
 }
 
 impl<D> CommandDescriptor<D> {
     pub(crate) fn sync_adapter(&self) -> Option<SyncAdapter> {
         self.adapter
+    }
+
+    pub(crate) fn async_adapter(&self) -> Option<AsyncAdapter> {
+        self.async_adapter
     }
 
     pub(crate) fn metadata(&self) -> CommandMetadata<'static> {
@@ -103,11 +108,13 @@ pub const fn generated_command<D>(
     declaration: D,
     read_metadata: fn(&D) -> CommandMetadata<'static>,
     adapter: Option<SyncAdapter>,
+    async_adapter: Option<AsyncAdapter>,
 ) -> CommandDescriptor<D> {
     CommandDescriptor {
         declaration,
         read_metadata,
         adapter,
+        async_adapter,
         registration_name: None,
     }
 }
@@ -231,6 +238,7 @@ impl Commands {
         self.scope.entries.push(Entry::Command(RegisteredCommand {
             metadata,
             adapter: descriptor.sync_adapter(),
+            async_adapter: descriptor.async_adapter(),
         }));
     }
 }
@@ -248,6 +256,7 @@ pub(crate) enum Entry {
 pub(crate) struct RegisteredCommand {
     pub(crate) metadata: CommandMetadata<'static>,
     pub(crate) adapter: Option<SyncAdapter>,
+    pub(crate) async_adapter: Option<AsyncAdapter>,
 }
 
 impl Entry {
@@ -594,6 +603,7 @@ mod tests {
                 )
             },
             None,
+            None,
         ));
     }
 
@@ -668,6 +678,7 @@ mod tests {
                 .push(Entry::Command(RegisteredCommand {
                     metadata: BAD,
                     adapter: None,
+                    async_adapter: None,
                 }))
         })
         .unwrap_err();

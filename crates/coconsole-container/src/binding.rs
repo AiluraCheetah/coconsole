@@ -1,8 +1,8 @@
 //! Typed views onto an existing singleton; bindings never cache an instance.
 
-use std::{any::Any, cell::Cell, error::Error, fmt, sync::Arc};
+use std::{any::Any, cell::Cell, error::Error, fmt, future::Future, pin::Pin, sync::Arc};
 
-use crate::{Entry, EntryPayload, FrozenServices, ResolveError, ServiceDescriptor};
+use crate::{BindingEntry, Entry, EntryPayload, FrozenServices, ResolveError, ServiceDescriptor};
 use std::any::TypeId;
 
 /// Constructor failure with its original error retained behind a trait object.
@@ -136,7 +136,17 @@ impl<E: Into<Box<dyn Error + Send + Sync>>> CaptureConstructorFailure
 /// Trait bindings share the same error variants as concrete resolutions.
 pub type TraitResolveError = ResolveError<ConstructorFailure>;
 
-type ResolveBinding<T> = fn(&FrozenServices) -> Result<Arc<T>, TraitResolveError>;
+pub(crate) type ResolveBinding<T> = fn(&FrozenServices) -> Result<Arc<T>, TraitResolveError>;
+
+type AsyncResolveBinding<T> =
+    for<'a> fn(
+        &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<Arc<T>, TraitResolveError>> + Send + 'a>>;
+
+#[doc(hidden)]
+pub fn erase_binding_none() -> Box<dyn Any + Send + Sync> {
+    Box::new(()) as Box<dyn Any + Send + Sync>
+}
 
 #[derive(Clone, Copy, Debug)]
 #[doc(hidden)]
@@ -144,17 +154,20 @@ pub struct GeneratedBinding {
     pub(crate) name: &'static str,
     pub(crate) target: &'static str,
     pub(crate) type_id: TypeId,
+    mode: crate::ConstructorMode,
     erase: fn() -> Box<dyn Any + Send + Sync>,
+    erase_async: fn() -> Box<dyn Any + Send + Sync>,
 }
 
 impl GeneratedBinding {
     pub(crate) fn entry(binding: &'static Self) -> Entry {
         Entry {
             name: binding.name,
-            payload: EntryPayload::Binding {
+            payload: EntryPayload::Binding(Box::new(BindingEntry {
                 binding,
                 resolve: (binding.erase)(),
-            },
+                resolve_async: (binding.erase_async)(),
+            })),
         }
     }
 }
@@ -171,7 +184,30 @@ pub const fn generated_binding(
         name,
         target,
         type_id,
+        mode: crate::ConstructorMode::Sync,
         erase,
+        erase_async: erase_binding_none,
+    }
+}
+
+/// ABI for generated registrations carrying both resolution modes; not a
+/// user-defined factory protocol.
+#[doc(hidden)]
+pub const fn generated_binding_with_async(
+    name: &'static str,
+    target: &'static str,
+    type_id: TypeId,
+    mode: crate::ConstructorMode,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
+    erase_async: fn() -> Box<dyn Any + Send + Sync>,
+) -> GeneratedBinding {
+    GeneratedBinding {
+        name,
+        target,
+        type_id,
+        mode,
+        erase,
+        erase_async,
     }
 }
 
@@ -189,7 +225,7 @@ impl crate::ServiceDescriptorMetadata for GeneratedBinding {
     }
 
     fn constructor_mode(&self) -> crate::ConstructorMode {
-        crate::ConstructorMode::Sync
+        self.mode
     }
 
     fn dependencies(&self) -> &'static [crate::DependencyRequest] {
@@ -217,6 +253,14 @@ pub fn erase_binding<T: ?Sized + 'static>(
     Box::new(resolve) as Box<dyn core::any::Any + Send + Sync>
 }
 
+/// Store the macro's typed asynchronous resolver, not an instance.
+#[doc(hidden)]
+pub fn erase_binding_async<T: ?Sized + 'static>(
+    resolve: AsyncResolveBinding<T>,
+) -> Box<dyn Any + Send + Sync> {
+    Box::new(resolve) as Box<dyn core::any::Any + Send + Sync>
+}
+
 impl<T: ?Sized, I> ServiceDescriptor<T, I> {
     /// Attach only the views emitted by the singleton declaration.
     #[doc(hidden)]
@@ -234,12 +278,47 @@ impl FrozenServices {
     ) -> Result<Arc<T>, TraitResolveError> {
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
-        let EntryPayload::Binding { resolve, .. } = self.lookup(name)? else {
+        let EntryPayload::Binding(entry) = self.lookup(name)? else {
             return Err(ResolveError::TypeMismatch { name });
         };
-        let resolve = resolve
+        let resolve = entry
+            .resolve
             .downcast_ref::<ResolveBinding<T>>()
             .ok_or(ResolveError::TypeMismatch { name })?;
+        resolve(self)
+    }
+
+    /// Resolve a declared trait key asynchronously without naming the
+    /// implementation or constructor.
+    ///
+    /// Dispatch is by the resolver the binding registered, not by the
+    /// trait object's written bounds: generated bindings register an
+    /// async resolver and poll it here, so waiters park on a waker
+    /// instead of blocking the polling thread. That covers trait
+    /// objects whose `Send + Sync` capability is inherited from
+    /// supertraits as well as written `dyn Trait + Send + Sync`. A
+    /// binding without an async resolver (a synchronous constructor
+    /// under a plain `dyn Trait`) runs its sync resolver inline on the
+    /// polling thread and may block it; no async lease is taken for
+    /// that fallback. The synchronous trait API is unchanged.
+    pub async fn resolve_singleton_trait_async<T: ?Sized + 'static>(
+        &self,
+        name: &'static str,
+    ) -> Result<Arc<T>, TraitResolveError> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })?;
+        let EntryPayload::Binding(entry) = self.lookup(name)? else {
+            return Err(ResolveError::TypeMismatch { name });
+        };
+        if let Some(resolve_async) = entry.resolve_async.downcast_ref::<AsyncResolveBinding<T>>() {
+            return resolve_async(self).await;
+        }
+        let resolve = entry
+            .resolve
+            .downcast_ref::<ResolveBinding<T>>()
+            .ok_or(ResolveError::TypeMismatch { name })?;
+        // Manual sync bindings have no async resolver: run theirs directly.
+        // Generated bindings always register one and never reach here.
         resolve(self)
     }
 }

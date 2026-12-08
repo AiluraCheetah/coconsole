@@ -639,7 +639,7 @@ fn dependency_named_services_does_not_shadow_the_registry() {
 }
 
 #[test]
-fn async_dependencies_and_handlers_stay_explicitly_unavailable() {
+fn sync_path_rejects_async_dependencies_and_async_handlers_without_polling() {
     mod declarations {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -685,6 +685,8 @@ fn async_dependencies_and_handlers_stay_explicitly_unavailable() {
     assert_eq!(err.exit_code(), 1);
     assert!(err.message().contains("Async"), "{err}");
 
+    // The async handler is valid work for the async path (see
+    // async_execution.rs); the sync executor rejects it without polling.
     let app = Application::new("tool").root(deferred::COMMAND).unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
     assert_eq!(err.exit_code(), 1);

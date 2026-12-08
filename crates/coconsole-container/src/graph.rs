@@ -82,7 +82,7 @@ impl FrozenServices {
             let metadata = entry.payload.metadata();
             let kind = match entry.payload {
                 EntryPayload::Service { .. } => EntryKind::Service,
-                EntryPayload::Binding { .. } => EntryKind::Binding,
+                EntryPayload::Binding(_) => EntryKind::Binding,
             };
             nodes.push(DependencyNode {
                 name: entry.name,

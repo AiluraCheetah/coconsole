@@ -23,9 +23,29 @@ request returns display text without selecting a handler. Synchronous
 declarations with injected parameters resolve from the application's frozen
 registry after input binding and before the handler runs (see handler
 injection in the dependency specification); asynchronous handlers and
-asynchronous services remain rejected by this slice. Native rendering,
-process status, and the executable facade are separate integration work.
+asynchronous services are rejected by this slice without being polled or
+blocking. Native rendering, process status, and the executable facade are
+separate integration work.
 Verify with `cargo test -p coconsole --test sync_execution --locked`.
+
+The asynchronous path is caller-polled: `run_async` on either application
+returns the execution future without polling it, and the consumer's own
+executor drives it — the framework owns no runtime, inserts no hidden
+`block_on`, and needs no Tokio dependency. An asynchronous leaf polls
+through its generated adapter and resolves synchronous and asynchronous
+dependencies (transient, singleton, optional, and trait-bound): async
+singleton waits park on wakers instead of blocking the executor, while
+synchronous constructors and leaves run inline on the polling thread and
+may block it. The framework's guarantee is runtime management only — no
+started runtime, no hidden `block_on`. Async
+singleton waiters park on wakers, and dropping the execution future
+cancels cooperatively, releasing any in-progress singleton lease. Async
+handler futures must be `Send`, so trait-object dependencies used across
+await points need `Send + Sync` bounds. The synchronous path remains the
+runtime-free default and rejects async-only work instead of blocking or
+switching modes.
+Verify with `cargo test -p coconsole --test async_execution --locked` and
+`cargo test -p coconsole-container --test async_resolution --locked`.
 
 ### SPEC-14
 

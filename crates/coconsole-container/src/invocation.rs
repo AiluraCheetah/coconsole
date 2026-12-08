@@ -1,6 +1,11 @@
 //! Typed invocation contract for generated dependent service constructors.
 
-use crate::{ErasedConstructorError, FrozenServices, ResolveError, SyncTransientConstructor};
+use std::{future::Future, pin::Pin};
+
+use crate::{
+    AsyncTransientConstructor, ErasedConstructorError, FrozenServices, ResolveError,
+    SyncTransientConstructor,
+};
 
 /// Failure of a generated typed service invocation.
 ///
@@ -98,6 +103,68 @@ impl<T, E> core::fmt::Debug for TypedServiceInvoker<T, E> {
             .debug_tuple("TypedServiceInvoker")
             .field(&self.0)
             .finish()
+    }
+}
+
+/// Typed invocation contract emitted for an asynchronous service constructor.
+///
+/// The wrapped function resolves the declared dependencies through the
+/// frozen registry when polled and returns the constructor's output or a
+/// [`TypedInvokeError`]; polling it adds no blocking wait for async
+/// singleton coordination. This is the asynchronous
+/// counterpart of [`TypedServiceInvoker`]: it lets consumers resolve an
+/// async service while keeping the constructor's concrete error type.
+type TypedAsyncFuture<'a, T, E> =
+    Pin<Box<dyn Future<Output = Result<T, TypedInvokeError<E>>> + Send + 'a>>;
+
+#[doc(hidden)]
+pub struct TypedAsyncServiceInvoker<T, E>(
+    pub for<'a> fn(&'a FrozenServices) -> TypedAsyncFuture<'a, T, E>,
+);
+
+// Manual `Clone`/`Copy`/`PartialEq`/`Eq`: the wrapped function pointer has
+// these traits without bounds on `T` or `E`, and descriptors inherit the
+// conditional implementations from the invocation type. Deriving would
+// impose `T`/`E` bounds the fn-pointer contract never had.
+#[allow(clippy::non_canonical_clone_impl)]
+impl<T, E> Clone for TypedAsyncServiceInvoker<T, E> {
+    fn clone(&self) -> Self {
+        Self(self.0)
+    }
+}
+
+impl<T, E> Copy for TypedAsyncServiceInvoker<T, E> {}
+
+impl<T, E> PartialEq for TypedAsyncServiceInvoker<T, E> {
+    fn eq(&self, other: &Self) -> bool {
+        ::std::ptr::fn_addr_eq(self.0, other.0)
+    }
+}
+
+impl<T, E> Eq for TypedAsyncServiceInvoker<T, E> {}
+
+impl<T, E> core::fmt::Debug for TypedAsyncServiceInvoker<T, E> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_tuple("TypedAsyncServiceInvoker").finish()
+    }
+}
+
+impl<T, E> AsyncTransientConstructor<T> for TypedAsyncServiceInvoker<T, E> {
+    type Error = TypedInvokeError<E>;
+
+    fn call<'a>(&'a self, services: &'a FrozenServices) -> TypedAsyncFuture<'a, T, E> {
+        (self.0)(services)
+    }
+
+    fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
+        match error {
+            TypedInvokeError::Dependency(name, error) => {
+                ResolveError::Dependency(TypedInvokeError::Dependency(name, error))
+            }
+            TypedInvokeError::Constructor(error) => {
+                ResolveError::Constructor(TypedInvokeError::Constructor(error))
+            }
+        }
     }
 }
 

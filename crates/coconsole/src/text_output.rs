@@ -2,6 +2,7 @@
 
 use std::{
     any::{Any, TypeId},
+    future::Future,
     io::{self, Write},
     process::ExitCode,
 };
@@ -32,6 +33,19 @@ pub fn invoke_native<T: 'static>(
         return Err(unsupported_return());
     }
     handler().map(|value| Box::new(value) as Box<dyn Any>)
+}
+
+/// Asynchronous counterpart of [`invoke_native`]: reject unsupported types
+/// before evaluating the generated handler future, so an unsupported async
+/// return type never constructs dependencies or polled handler work.
+#[doc(hidden)]
+pub async fn invoke_native_async<T: 'static, F: Future<Output = Result<T, CommandError>>>(
+    handler: impl FnOnce() -> F,
+) -> Result<Box<dyn Any>, CommandError> {
+    if native_return_renderer(TypeId::of::<T>()).is_none() {
+        return Err(unsupported_return());
+    }
+    handler().await.map(|value| Box::new(value) as Box<dyn Any>)
 }
 
 type NativeReturnRenderer = fn(Box<dyn Any>) -> CommandOutcome<String>;

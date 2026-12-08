@@ -59,6 +59,64 @@ pub(crate) fn ungroup(mut ty: &Type) -> &Type {
     }
 }
 
+/// Whether any of `tys` mentions `Rc` as a path segment or generic argument.
+/// Conservative `Send` heuristic for generated async wrappers: an `Rc`
+/// dependency held across an await would make the wrapper future `!Send`.
+pub(crate) fn any_type_mentions_rc(tys: &[Type]) -> bool {
+    tys.iter().any(type_mentions_rc)
+}
+
+fn type_mentions_rc(ty: &Type) -> bool {
+    match ungroup(ty) {
+        Type::Path(path) => path_mentions_rc(&path.path),
+        Type::Reference(r) => type_mentions_rc(&r.elem),
+        Type::Ptr(p) => type_mentions_rc(&p.elem),
+        Type::Slice(s) => type_mentions_rc(&s.elem),
+        Type::Array(a) => type_mentions_rc(&a.elem),
+        Type::Tuple(t) => t.elems.iter().any(type_mentions_rc),
+        Type::TraitObject(o) => o.bounds.iter().any(|bound| match bound {
+            syn::TypeParamBound::Trait(b) => path_mentions_rc(&b.path),
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+fn path_mentions_rc(path: &Path) -> bool {
+    path.segments.iter().any(|seg| seg.ident == "Rc")
+        || path.segments.iter().any(|seg| match &seg.arguments {
+            syn::PathArguments::AngleBracketed(args) => args.args.iter().any(
+                |arg| matches!(arg, syn::GenericArgument::Type(inner) if type_mentions_rc(inner)),
+            ),
+            _ => false,
+        })
+}
+
+/// Whether a trait-object type (e.g. `dyn Read + Send + Sync`) carries both
+/// auto-trait bounds as written. Used only to decide whether a synchronous
+/// constructor's binding also registers an async resolver: written bounds
+/// prove the object may cross the async boundary. Mode selection itself is
+/// not syntactic — generated async code always calls the async trait API
+/// and the container dispatches on the registered resolver, so
+/// supertrait-inherited bounds (`trait Read: Send + Sync`) and plain
+/// `dyn Read` under a sync constructor both resolve correctly.
+pub(crate) fn trait_object_is_thread_safe(ty: &Type) -> bool {
+    let Type::TraitObject(object) = ungroup(ty) else {
+        return false;
+    };
+    let mut send = false;
+    let mut sync = false;
+    for bound in &object.bounds {
+        if let syn::TypeParamBound::Trait(bound) = bound
+            && let Some(segment) = bound.path.segments.last()
+        {
+            send |= segment.ident == "Send";
+            sync |= segment.ident == "Sync";
+        }
+    }
+    send && sync
+}
+
 /// Resolve the consumer's Cargo alias and generate an absolute extern path.
 pub(crate) fn facade_path(span: Span) -> Result<Path> {
     let found = crate_name("coconsole").map_err(|error| {

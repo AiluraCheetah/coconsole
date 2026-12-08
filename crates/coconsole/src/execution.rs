@@ -1,6 +1,7 @@
-//! Minimal, synchronous execution through generated command descriptors.
+//! Execution through generated command descriptors: the synchronous path
+//! and the caller-polled asynchronous path.
 
-use std::{any::Any, ffi::OsString};
+use std::{any::Any, ffi::OsString, future::Future, pin::Pin};
 
 use coconsole_container::{FrozenServices, ResolveError};
 use coconsole_core::{error::CommandError, metadata::PublicInput};
@@ -22,6 +23,22 @@ pub type SyncAdapter = fn(
     Option<Box<dyn Any>>,
     Option<&FrozenServices>,
 ) -> Result<Box<dyn Any>, CommandError>;
+
+/// Generated callback for an asynchronous command.
+///
+/// The returned future borrows the invocation and the frozen registry for
+/// the call's duration. Polling it is the caller's executor job: this
+/// framework never polls it implicitly, starts no runtime, and calls no
+/// `block_on`; synchronous handlers run inline and may block the polling
+/// thread. Arguments mirror [`SyncAdapter`].
+#[doc(hidden)]
+pub type AsyncAdapter = for<'a> fn(
+    &'a Invocation,
+    Option<Box<dyn Any>>,
+    Option<&'a FrozenServices>,
+) -> Pin<
+    Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,
+>;
 
 /// Failure for a required injected parameter when no registry was supplied.
 #[doc(hidden)]
@@ -103,6 +120,38 @@ where
     })
 }
 
+/// Parse and asynchronously execute a declaratively composed root.
+///
+/// Help and version stay display-only: no handler is polled and no service
+/// is constructed for them. An asynchronous leaf runs through its generated
+/// async adapter; a synchronous leaf runs inline on the polling thread and
+/// may block it. The framework starts no runtime and calls no `block_on`;
+/// the caller polls the returned future.
+#[doc(hidden)]
+pub async fn execute_root_async<D, I, T>(
+    root: &RootApplication<D>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match parse(Parser::root(root)?, version, args)? {
+        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
+        ParseOutcome::Invoke(input) => {
+            invoke_async(
+                root_descriptor(root).async_adapter(),
+                root_descriptor(root).sync_adapter(),
+                &input,
+                None,
+                root.services(),
+            )
+            .await
+        }
+    }
+}
+
 /// Parse and execute a leaf in the explicitly registered command hierarchy.
 #[doc(hidden)]
 pub fn execute_nested<I, T>(
@@ -120,6 +169,24 @@ where
     execute_command_tree(name, commands, globals, None, services, version, args)
 }
 
+/// Parse and asynchronously execute a leaf in the registered command
+/// hierarchy under the caller's executor; see [`execute_root_async`].
+#[doc(hidden)]
+pub async fn execute_nested_async<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: &'static [PublicInput<'static>],
+    services: Option<&FrozenServices>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    execute_command_tree_async(name, commands, globals, None, services, version, args).await
+}
+
 pub(crate) fn execute_application<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -134,6 +201,22 @@ where
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
     execute_command_tree(name, commands, inputs, globals, services, version, args)
+}
+
+pub(crate) async fn execute_application_async<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let inputs = globals.map_or(&[][..], |group| group.inputs);
+    execute_command_tree_async(name, commands, inputs, globals, services, version, args).await
 }
 
 fn execute_command_tree<I, T>(
@@ -192,4 +275,61 @@ fn invoke(
     })?;
     let bound = globals.map(|group| (group.bind)(input)).transpose()?;
     adapter(input, bound, services).map(SyncOutcome::Returned)
+}
+
+async fn execute_command_tree_async<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    inputs: &'static [PublicInput<'static>],
+    globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match parse(Parser::nested(name, commands, inputs)?, version, args)? {
+        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
+        ParseOutcome::Invoke(input) => {
+            let command = commands
+                .leaf(input.path(), |_| {})
+                .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
+            invoke_async(
+                command.async_adapter,
+                command.adapter,
+                &input,
+                globals,
+                services,
+            )
+            .await
+        }
+    }
+}
+
+/// Invoke the selected leaf on the asynchronous path.
+///
+/// An async adapter is polled (through the caller's executor, never here);
+/// a sync-only leaf runs inline. A leaf with neither adapter is rejected
+/// rather than silently switching modes.
+async fn invoke_async(
+    async_adapter: Option<AsyncAdapter>,
+    sync_adapter: Option<SyncAdapter>,
+    input: &Invocation,
+    globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
+) -> Result<SyncOutcome, CommandError> {
+    let bound = globals.map(|group| (group.bind)(input)).transpose()?;
+    if let Some(adapter) = async_adapter {
+        return adapter(input, bound, services)
+            .await
+            .map(SyncOutcome::Returned);
+    }
+    if let Some(adapter) = sync_adapter {
+        return adapter(input, bound, services).map(SyncOutcome::Returned);
+    }
+    Err(CommandError::general(
+        "command requires an execution path beyond the minimal async executor",
+    ))
 }

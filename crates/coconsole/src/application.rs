@@ -1,4 +1,5 @@
-//! Declarative application composition and the minimal synchronous entry point.
+//! Declarative application composition with synchronous and asynchronous
+//! entry points.
 
 use std::process::ExitCode;
 
@@ -8,7 +9,7 @@ use coconsole_core::{ApplicationIdentity, metadata::CommandName};
 use crate::{
     CommandSet,
     commands::{CommandDescriptor, RegistrationError, validate_single_command},
-    execution::{execute_application, execute_root},
+    execution::{execute_application, execute_application_async, execute_root, execute_root_async},
     text_output::write_process_result,
 };
 
@@ -71,12 +72,13 @@ impl Application {
     ///
     /// Declaration does not change: command, CLI-argument, and global
     /// metadata stay in `#[command]` signatures, and an unannotated parameter
-    /// names its service. Only the selected synchronous handler's parameters
-    /// resolve, after CLI binding and before the handler runs; help, version,
-    /// and parser or input-binding errors construct nothing. An
+    /// names its service. Only the selected handler's parameters resolve,
+    /// after CLI binding and before the handler runs; help, version, and
+    /// parser or input-binding errors construct nothing. An
     /// `invalid_usage` error returned by the handler itself occurs after
-    /// construction. Asynchronous handlers are not executed by the minimal
-    /// sync executor.
+    /// construction. Asynchronous handlers run only through the `run_async`
+    /// entry points; the synchronous `run` rejects them without polling
+    /// instead of blocking or switching execution modes.
     pub fn services(mut self, services: FrozenServices) -> Self {
         self.services = Some(services);
         self
@@ -163,12 +165,45 @@ impl<D> RootApplication<D> {
     }
 
     /// Run one synchronous command from process arguments and return its status.
+    ///
+    /// This entry point owns no executor and needs none. If the selected
+    /// leaf is an asynchronous command, `run` returns a general failure
+    /// without polling it — it never blocks on a hidden runtime and never
+    /// silently switches to asynchronous execution. Use
+    /// [`run_async`](Self::run_async) for asynchronous leaves.
     pub fn run(self) -> ExitCode {
         write_process_result(execute_root(
             &self,
             self.application.version.as_deref(),
             std::env::args_os(),
         ))
+    }
+
+    /// Run one command from process arguments through the asynchronous
+    /// path and return its status when polled.
+    ///
+    /// The framework owns no runtime and never polls or blocks on behalf of
+    /// the caller, so `run_async` only builds the execution future: the
+    /// caller's own executor drives it (for example, an application blocks
+    /// on this future with the runtime it already owns). Nothing runs until
+    /// the future is first polled, and dropping the future cancels the
+    /// execution cooperatively. Asynchronous leaves poll through their
+    /// generated adapters and may resolve synchronous and asynchronous
+    /// dependencies: async singleton waits park on wakers instead of
+    /// blocking the executor. Synchronous leaves (and synchronous
+    /// constructors) still run inline on the polling thread and may block
+    /// it; the framework itself only guarantees it starts no runtime and
+    /// calls no `block_on`. Help and version stay display-only and start
+    /// neither a handler nor a runtime. An application whose commands are
+    /// all synchronous should use [`run`](Self::run) instead and needs no
+    /// executor at all; no Tokio dependency is required by either path.
+    pub async fn run_async(self) -> ExitCode {
+        // Materialize argv first: `ArgsOs` is not `Send`, and holding it
+        // across the await would make this future unspawnable.
+        let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        write_process_result(
+            execute_root_async(&self, self.application.version.as_deref(), args).await,
+        )
     }
 }
 
@@ -180,6 +215,10 @@ pub struct CommandApplication {
 
 impl CommandApplication {
     /// Select and run one synchronous leaf from process arguments.
+    ///
+    /// As on the standalone root, an asynchronous leaf is rejected here
+    /// without being polled; [`run_async`](Self::run_async) is the entry
+    /// point for trees containing asynchronous leaves.
     pub fn run(self) -> ExitCode {
         write_process_result(execute_application(
             self.application.identity.name(),
@@ -189,6 +228,30 @@ impl CommandApplication {
             self.application.version.as_deref(),
             std::env::args_os(),
         ))
+    }
+
+    /// Select and run one leaf from process arguments through the
+    /// asynchronous path and return its status when polled.
+    ///
+    /// Like the standalone root's `run_async`, this builds the execution
+    /// future without polling or blocking: dropping it before completion
+    /// cancels cooperatively, asynchronous leaves resolve sync and async
+    /// dependencies (async singleton waits park on wakers; synchronous
+    /// constructors run inline and may block the polling thread), and no
+    /// runtime is required by the framework itself.
+    pub async fn run_async(self) -> ExitCode {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+        write_process_result(
+            execute_application_async(
+                self.application.identity.name(),
+                &self.commands,
+                self.commands.global_flags(),
+                self.application.services.as_ref(),
+                self.application.version.as_deref(),
+                args,
+            )
+            .await,
+        )
     }
 }
 
@@ -224,6 +287,7 @@ mod tests {
                     INPUTS,
                 )
             },
+            None,
             None,
         );
         assert!(matches!(

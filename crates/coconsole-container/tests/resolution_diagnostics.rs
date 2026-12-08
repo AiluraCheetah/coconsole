@@ -521,7 +521,7 @@ fn resolution_mode_lifetime_and_type_mismatches_name_service_and_found_shape() {
     );
     assert_eq!(
         format!("{mode}"),
-        "service 'async_svc' has constructor mode Async, not sync"
+        "service 'async_svc' has constructor mode Async, which does not match the requested invocation"
     );
     assert!(mode.source().is_none());
 

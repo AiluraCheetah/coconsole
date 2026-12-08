@@ -1,7 +1,5 @@
 //! Generate metadata and typed binders from the same analyzed input list.
 
-use std::collections::HashSet;
-
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::{
@@ -33,104 +31,9 @@ enum Kind {
     },
 }
 
-pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec<Input<'a>>> {
-    let mut names = HashSet::new();
-    let mut shorts = HashSet::new();
-    let mut inputs = Vec::new();
-    for parameter in parameters {
-        let Some(marker) = parameter.marker else {
-            continue;
-        };
-        let raw = parameter.name.to_string();
-        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
-        let (spelling, kind, duplicate) = match parameter.source {
-            signature::Source::Positional => {
-                if !matches!(marker.meta, Meta::Path(_)) {
-                    return Err(support::unsupported(
-                        marker,
-                        "use bare #[arg] for a required positional",
-                    ));
-                }
-                (
-                    declared.to_owned(),
-                    Kind::Positional,
-                    "duplicate positional argument name",
-                )
-            }
-            signature::Source::Flag => {
-                let spelling = declared.replace('_', "-");
-                if !valid_long_flag(&spelling) {
-                    return Err(support::unsupported(
-                        parameter.name,
-                        "use lowercase snake_case for the named option",
-                    ));
-                }
-                let FlagSpellings {
-                    short,
-                    aliases,
-                    conflicts,
-                    requires,
-                    default,
-                } = flag_spellings(marker)?;
-                if is_bool(parameter.ty)
-                    && let Some(default) = &default
-                {
-                    return Err(support::unsupported(
-                        default,
-                        "switch option cannot declare a default",
-                    ));
-                }
-                if let Some(short) = &short
-                    && !shorts.insert(short.value())
-                {
-                    return Err(support::unsupported(
-                        short,
-                        &format!("duplicate short option '-{}'", short.value()),
-                    ));
-                }
-                for (targets, relation) in [(&conflicts, "conflict with"), (&requires, "require")] {
-                    if let Some(target) = targets.iter().find(|target| target.value() == spelling) {
-                        return Err(support::unsupported(
-                            target,
-                            &format!("option '--{spelling}' cannot {relation} itself"),
-                        ));
-                    }
-                }
-                (
-                    spelling,
-                    Kind::Flag {
-                        short,
-                        aliases,
-                        conflicts,
-                        requires,
-                        default,
-                        switch: is_bool(parameter.ty),
-                    },
-                    "duplicate effective option name",
-                )
-            }
-            signature::Source::Grouped => {
-                if !matches!(marker.meta, Meta::Path(_)) {
-                    return Err(support::unsupported(
-                        marker,
-                        "use bare #[args] for an explicit argument group",
-                    ));
-                }
-                (declared.to_owned(), Kind::Group, "")
-            }
-            signature::Source::Injected | signature::Source::Globals => continue,
-        };
-        if !matches!(kind, Kind::Group) && !names.insert(spelling.clone()) {
-            return Err(support::unsupported(parameter.name, duplicate));
-        }
-        inputs.push(Input {
-            name: LitStr::new(&spelling, parameter.name.span()),
-            ty: parameter.ty,
-            kind,
-        });
-    }
-    Ok(inputs)
-}
+mod collect_impl;
+
+pub(crate) use collect_impl::collect;
 
 fn valid_long_flag(name: &str) -> bool {
     name.split('-').all(|part| {
@@ -598,14 +501,10 @@ pub(crate) fn strip_markers(function: &mut ItemFn) {
     }
 }
 
-/// Generate only the approved minimal execution path; other signatures remain
-/// valid declarations and retain their typed companion.
-///
-/// Unannotated parameters resolve from the frozen registry after CLI inputs
-/// (and the global group) bind and before the handler runs: owned values are
-/// transients, `Arc<T>` values are shared singletons, `Arc<dyn Trait>` values
-/// are trait bindings, and `Option<...>` wrappers make any of them optional.
-/// Asynchronous handlers keep no sync adapter until stage 05.
+/// Generate the approved execution path; other signatures remain valid
+/// declarations. Unannotated params resolve from the frozen registry
+/// (owned=transient, `Arc`=singleton, `Arc<dyn>`=binding, `Option`=optional);
+/// async handlers resolve through the async paths when polled.
 pub(crate) fn sync_adapter(
     inputs: &[Input<'_>],
     analysis: &signature::Analysis<'_>,
@@ -615,7 +514,48 @@ pub(crate) fn sync_adapter(
     if analysis.mode != signature::Mode::Sync {
         return Ok(TokenStream::new());
     }
+    adapter_impl(inputs, analysis, facade, handler, false)
+}
 
+pub(crate) fn async_adapter(
+    inputs: &[Input<'_>],
+    analysis: &signature::Analysis<'_>,
+    facade: &Path,
+    handler: &Ident,
+) -> Result<TokenStream> {
+    if analysis.mode != signature::Mode::Async {
+        return Ok(TokenStream::new());
+    }
+    adapter_impl(inputs, analysis, facade, handler, true)
+}
+
+/// Base resolution method and trait-generic flag for one dependency shape.
+fn dependency_base(
+    kind: DepKind,
+    ownership: DepOwnership,
+    dyn_trait: bool,
+) -> (&'static str, bool) {
+    match (kind, ownership, dyn_trait) {
+        (DepKind::Required, DepOwnership::Owned, _) => ("resolve_transient_erased", false),
+        (DepKind::Required, DepOwnership::Shared, false) => ("resolve_singleton_erased", false),
+        (DepKind::Required, DepOwnership::Shared, true) => ("resolve_singleton_trait", true),
+        (DepKind::Optional, DepOwnership::Owned, _) => ("resolve_optional_transient_erased", false),
+        (DepKind::Optional, DepOwnership::Shared, false) => {
+            ("resolve_optional_singleton_erased", false)
+        }
+        (DepKind::Optional, DepOwnership::Shared, true) => {
+            ("resolve_optional_singleton_trait", true)
+        }
+    }
+}
+
+fn adapter_impl(
+    inputs: &[Input<'_>],
+    analysis: &signature::Analysis<'_>,
+    facade: &Path,
+    handler: &Ident,
+    asynchronous: bool,
+) -> Result<TokenStream> {
     let services = fresh_local("services");
     let found = fresh_local("services_found");
     let mut assertions = Vec::new();
@@ -638,11 +578,7 @@ pub(crate) fn sync_adapter(
         let identity = quote! {
             #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
         };
-        // Trait-binding failures carry ConstructorFailure, which is not
-        // necessarily `Send + Sync`; erase them first so the command
-        // source keeps the error where its type supports it and falls
-        // back to the message otherwise. Erased failures already carry
-        // ErasedConstructorError and map directly.
+        // Erase trait failures first (not necessarily Send + Sync).
         let map_err = if is_dyn_trait(&service_ty) {
             quote! {
                 |error| #facade::__internal::resolve_service_error(
@@ -655,45 +591,41 @@ pub(crate) fn sync_adapter(
             }
         };
         let full_ty = parameter.ty;
-        let resolve = match (kind, ownership, is_dyn_trait(&service_ty)) {
-            (DepKind::Required, DepOwnership::Owned, _) => quote! {
+        // Async dispatch is by the binding's registered resolver (see
+        // `resolve_singleton_trait_async`), never by the trait object's
+        // written bounds: supertrait-inherited `Send + Sync` and plain
+        // `dyn Trait` under a sync constructor both resolve correctly.
+        let use_async = asynchronous;
+        let await_suffix = if use_async {
+            quote!(.await)
+        } else {
+            TokenStream::new()
+        };
+        // One call shape serves every dependency kind: the mode only
+        // selects the `_async` method suffix and the trailing `.await`.
+        let (base, trait_bound) = dependency_base(kind, ownership, is_dyn_trait(&service_ty));
+        let method = if use_async {
+            format_ident!("{base}_async")
+        } else {
+            format_ident!("{base}")
+        };
+        let args = if trait_bound {
+            quote!(::<#service_ty>(#dep_name))
+        } else {
+            quote!((#identity))
+        };
+        let call = quote!(.#method #args #await_suffix);
+        let resolve = match kind {
+            DepKind::Required => quote! {
                 let #local: #full_ty = #services
                     .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
-                    .resolve_transient_erased(#identity)
+                    #call
                     .map_err(#map_err)?;
             },
-            (DepKind::Required, DepOwnership::Shared, false) => quote! {
-                let #local: #full_ty = #services
-                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
-                    .resolve_singleton_erased(#identity)
-                    .map_err(#map_err)?;
-            },
-            (DepKind::Required, DepOwnership::Shared, true) => quote! {
-                let #local: #full_ty = #services
-                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
-                    .resolve_singleton_trait::<#service_ty>(#dep_name)
-                    .map_err(#map_err)?;
-            },
-            (DepKind::Optional, DepOwnership::Owned, _) => quote! {
+            DepKind::Optional => quote! {
                 let #local: #full_ty = match #services {
                     ::core::option::Option::Some(#found) => #found
-                        .resolve_optional_transient_erased(#identity)
-                        .map_err(#map_err)?,
-                    ::core::option::Option::None => ::core::option::Option::None,
-                };
-            },
-            (DepKind::Optional, DepOwnership::Shared, false) => quote! {
-                let #local: #full_ty = match #services {
-                    ::core::option::Option::Some(#found) => #found
-                        .resolve_optional_singleton_erased(#identity)
-                        .map_err(#map_err)?,
-                    ::core::option::Option::None => ::core::option::Option::None,
-                };
-            },
-            (DepKind::Optional, DepOwnership::Shared, true) => quote! {
-                let #local: #full_ty = match #services {
-                    ::core::option::Option::Some(#found) => #found
-                        .resolve_optional_singleton_trait::<#service_ty>(#dep_name)
+                        #call
                         .map_err(#map_err)?,
                     ::core::option::Option::None => ::core::option::Option::None,
                 };
@@ -748,11 +680,13 @@ pub(crate) fn sync_adapter(
         .any(|p| p.source == signature::Source::Globals);
     let globals = fresh_local(if wants_globals { "globals" } else { "_globals" });
     let globals_value = fresh_local("globals_value");
-    let globals_stmt = match analysis
+    let globals_result = fresh_local("globals_result");
+    let globals_opt = fresh_local("globals_opt");
+    let globals_param = analysis
         .parameters
         .iter()
-        .find(|p| p.source == signature::Source::Globals)
-    {
+        .find(|p| p.source == signature::Source::Globals);
+    let globals_stmt = match globals_param {
         Some(parameter) => {
             let ty = parameter.ty;
             quote! {
@@ -778,7 +712,52 @@ pub(crate) fn sync_adapter(
                 let local = locals.next().expect("local CLI input");
                 quote!(#local)
             }
+        })
+        .collect::<Vec<_>>();
+
+    if asynchronous {
+        // Bind opted-in globals before the `Send` future captures them: the
+        // boxed value is not `Send`. A failed downcast reports at binding.
+        let globals_prebound = if wants_globals {
+            let ty = globals_param.expect("globals parameter").ty;
+            quote! {
+                let #globals_result =
+                    #facade::__internal::take_globals::<#ty>(::core::mem::take(&mut #globals_opt));
+            }
+        } else {
+            TokenStream::new()
+        };
+        let globals_unpack = if wants_globals {
+            quote! {
+                let #globals_value = match #globals_result {
+                    ::core::result::Result::Ok(value) => value,
+                    ::core::result::Result::Err(error) => return ::core::result::Result::Err(error),
+                };
+            }
+        } else {
+            TokenStream::new()
+        };
+        return Ok(quote! {
+            #[doc(hidden)]
+            fn __invoke_async<'a>(
+                #input: &'a #facade::__internal::Invocation,
+                #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
+                #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
+            ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<::std::boxed::Box<dyn ::core::any::Any>, #facade::__internal::CommandError>> + ::core::marker::Send + 'a>> {
+                let mut #globals_opt = #globals;
+                #globals_prebound
+                ::std::boxed::Box::pin(async move {
+                    #(#assertions)*
+                    #facade::__internal::invoke_native_async(|| async move {
+                        #(#bind)*
+                        #globals_unpack
+                        #(#resolutions)*
+                        ::core::result::Result::Ok(#handler(#(#handler_arguments),*).await)
+                    }).await
+                })
+            }
         });
+    }
 
     Ok(quote! {
         #[doc(hidden)]
