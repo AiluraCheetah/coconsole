@@ -46,6 +46,7 @@ See [approved decisions](../references/decisions.md), [execution architecture](.
 | 05.18 | Persistent applications | Support consumer-owned worker/daemon loops through primitives; do not implement a supervisor |
 | 05.19 | Lifecycle integration | Integrate execution, DI, hooks, cancellation, output/finalization and process status |
 | 05.20 | Stage consolidation and architectural audit | Audit the integrated stage, verify all preceding issues and create separate remediation issues for every actionable finding ([#195](https://github.com/ailuracollective/coconsole/issues/195)) |
+| 05.21 | Planned execution | Planned-command contract: prepare an immutable plan, authorize under runtime-owned dry-run/confirmation/force policy, then apply or simulate with the same serializable outcome and no side effects ([#224](https://github.com/ailuracollective/coconsole/issues/224)) |
 
 ## Existing implementation files in scope
 
@@ -64,6 +65,7 @@ The following repository files already exist and MUST be inspected as part of th
 | 05.16–05.18 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/application.rs`; `experiments/01-15-platform-features/README.md`; `experiments/01-15-platform-features/src/main.rs`; `experiments/01-15-platform-features/run-matrix.py`; `references/api-examples.md` |
 | 05.19 | All source files listed above, plus `crates/coconsole-core/src/outcome.rs`, `docs/specifications/runtime-and-io.md`, and the Stage 06 output/finalization files identified by 06.18 |
 | 05.20 | All Stage 05 source, test, fixture, manifest, documentation and experiment files; `Cargo.toml`; `scripts/check_architecture.py`; `docs/quality.md`; `plan/work-management.md` |
+| 05.21 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole/src/application.rs`; `docs/specifications/runtime-and-io.md` |
 
 These are existing files to inspect, not a mandate to preserve every current implementation detail. If work moves or consolidates a responsibility, update this table and retain traceability to the replacement. Files not yet present must be identified as new deliverables in their implementation issue rather than presented as existing references.
 

@@ -33,6 +33,8 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 03.15 | Built-in commands and options | Help, version and reserved conventions |
 | 03.16 | Compile-time diagnostics | Actionable compilation errors |
 | 03.17 | Declarative facade | First working declarative application |
+| 03.20 | Repeatable value flags | Repeated occurrences for `Vec<T>` or equivalent repeated-occurrence flags, with metadata cardinality and consistent parser/help behavior ([#219](https://github.com/ailuracollective/coconsole/issues/219) remainder) |
+| 03.21 | Boolean negation pairs | First-class `--flag`/`--no-flag` declarations with both-present conflict handling and explicit-vs-absent provenance for later configuration precedence ([#226](https://github.com/ailuracollective/coconsole/issues/226)) |
 
 ## Completion gate
 
