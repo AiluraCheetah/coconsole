@@ -170,11 +170,36 @@ impl Commands {
     /// The name is one CLI token, not an option or a path. The group's children
     /// share a scope distinct from their parent's scope.
     pub fn group(&mut self, name: &'static str, register: impl FnOnce(&mut Self)) {
+        self.group_with_aliases(name, &[], register);
+    }
+
+    /// Compose a named group that also answers to explicit aliases.
+    ///
+    /// Aliases are single CLI tokens in the parent scope, validated against
+    /// every sibling spelling at composition. Registration is process-lifetime
+    /// composition, so the aliases are retained for the resulting command set.
+    pub fn group_with_aliases(
+        &mut self,
+        name: &'static str,
+        aliases: &'static [&'static str],
+        register: impl FnOnce(&mut Self),
+    ) {
         let mut children = Self::empty();
         register(&mut children);
         let name = CommandName::new(name);
+        let aliases: &'static [CommandName<'static>] = if aliases.is_empty() {
+            &[]
+        } else {
+            Box::leak(
+                aliases
+                    .iter()
+                    .map(|alias| CommandName::new(alias))
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+            )
+        };
         self.scope.entries.push(Entry::Group {
-            identity: CommandIdentity::new(name, name, &[]),
+            identity: CommandIdentity::new(name, name, aliases),
             children: children.scope,
         });
     }
@@ -326,9 +351,16 @@ impl CommandSet {
             let name = entry.identity().effective_name().as_str();
             match entry {
                 Entry::Command(command) => validate_command(&command.metadata)?,
-                Entry::Group { children, .. } => {
+                Entry::Group { identity, children } => {
                     if !CommandName::new(name).is_cli_token() {
                         return Err(RegistrationError::InvalidGroupName { name });
+                    }
+                    for alias in identity.aliases() {
+                        if !alias.is_cli_token() {
+                            return Err(RegistrationError::InvalidGroupName {
+                                name: alias.as_str(),
+                            });
+                        }
                     }
                     children
                         .validate(false)

@@ -126,3 +126,58 @@ fn rejects_group_names_that_are_not_single_non_option_tokens() {
         assert_eq!(error, RegistrationError::InvalidGroupName { name });
     }
 }
+
+#[test]
+fn group_alias_resolves_to_the_canonical_route() {
+    let scope = Commands::compose(|commands| {
+        commands.group_with_aliases("standards", &["s"], |commands| {
+            commands.register(build::COMMAND);
+        });
+    })
+    .unwrap();
+    assert_eq!(scope.names().collect::<Vec<_>>(), ["standards"]);
+    assert_eq!(
+        scope.resolve_path(&["s", "build"]).as_deref(),
+        Some(&["standards", "build"][..])
+    );
+    assert_eq!(
+        scope.resolve_path(&["standards", "build"]).as_deref(),
+        Some(&["standards", "build"][..])
+    );
+    assert!(scope.subcommands("s").is_some());
+}
+
+#[test]
+fn group_alias_colliding_with_a_sibling_spelling_is_rejected() {
+    let error = Commands::compose(|commands| {
+        commands.group_with_aliases("standards", &["s"], |commands| {
+            commands.register(build::COMMAND);
+        });
+        commands.group("s", |commands| commands.register(deploy::COMMAND));
+    })
+    .unwrap_err();
+    assert_eq!(
+        error,
+        RegistrationError::DuplicateSpelling {
+            spelling: "s",
+            first: "standards",
+            second: "s"
+        }
+    );
+}
+
+#[test]
+fn group_aliases_must_be_single_non_option_tokens() {
+    for aliases in [&[""][..], &["s t"][..], &["--s"][..]] {
+        let error = Commands::compose(|commands| {
+            commands.group_with_aliases("standards", aliases, |commands| {
+                commands.register(build::COMMAND);
+            });
+        })
+        .unwrap_err();
+        assert_eq!(
+            error,
+            RegistrationError::InvalidGroupName { name: aliases[0] }
+        );
+    }
+}
