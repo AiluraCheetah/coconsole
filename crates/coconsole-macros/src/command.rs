@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Attribute, Error, Expr, ItemFn, ItemStruct, Lit, LitStr, Meta, Path, Result};
+use syn::{Error, Expr, ItemFn, ItemStruct, Lit, LitStr, Meta, Path, Result};
 
 use crate::{descriptor, inputs, signature, support};
 
@@ -93,7 +93,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
         &metadata_type,
         &metadata,
     );
-    let gates = conditional_attrs(&function.attrs)?;
+    let gates = support::conditional_attrs(&function.attrs)?;
     let name = name.clone();
     let vis = vis.clone();
     inputs::strip_markers(&mut function);
@@ -185,7 +185,7 @@ pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result
     let ident = &item.ident;
     let visibility = &item.vis;
     let facade = support::facade_path(ident.span())?;
-    let gates = conditional_attrs(&item.attrs)?;
+    let gates = support::conditional_attrs(&item.attrs)?;
     Ok(quote! {
         #item
         #(#gates)*
@@ -285,33 +285,4 @@ fn activates_command(path: &Path, facade: &Path) -> bool {
             .last()
             .is_some_and(|alias| alias.ident == namespace.ident)
         && command.ident == "command"
-}
-
-fn conditional_attrs(attrs: &[Attribute]) -> Result<Vec<TokenStream>> {
-    attrs
-        .iter()
-        .filter_map(|attr| conditional_meta(&attr.meta).transpose())
-        .map(|meta| meta.map(|meta| quote!(#[#meta])))
-        .collect()
-}
-
-fn conditional_meta(meta: &Meta) -> Result<Option<TokenStream>> {
-    if meta.path().is_ident("cfg") {
-        return Ok(Some(quote!(#meta)));
-    }
-    let Meta::List(list) = meta else {
-        return Ok(None);
-    };
-    if !list.path.is_ident("cfg_attr") {
-        return Ok(None);
-    }
-    let items = support::parse_options(list.tokens.clone())?;
-    let mut items = items.iter();
-    let Some(condition) = items.next() else {
-        return Ok(None);
-    };
-    let nested: Vec<_> = items
-        .filter_map(|item| conditional_meta(item).transpose())
-        .collect::<Result<_>>()?;
-    Ok((!nested.is_empty()).then(|| quote!(cfg_attr(#condition, #(#nested),*))))
 }

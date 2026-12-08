@@ -2,7 +2,7 @@
 
 use syn::{Attribute, FnArg, Ident, Pat, Result, ReturnType, Signature, Type};
 
-use crate::support::unsupported;
+use crate::support::{ungroup, unsupported};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -170,16 +170,6 @@ pub(crate) fn input_marker<'a>(
     }
 
     Ok((source, marker))
-}
-
-fn ungroup(mut ty: &Type) -> &Type {
-    loop {
-        ty = match ty {
-            Type::Paren(value) => &value.elem,
-            Type::Group(value) => &value.elem,
-            _ => return ty,
-        };
-    }
 }
 
 pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {

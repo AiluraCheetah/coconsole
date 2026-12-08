@@ -1,5 +1,7 @@
 use syn::{Result, ReturnType, Type};
 
+use crate::support::ungroup;
+
 pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {
     match ungroup(ty) {
         Type::ImplTrait(_) | Type::Infer(_) | Type::Macro(_) | Type::Verbatim(_) => {
@@ -69,16 +71,6 @@ pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {
         _ => {}
     }
     Ok(())
-}
-
-pub(crate) fn ungroup(mut ty: &Type) -> &Type {
-    loop {
-        ty = match ty {
-            Type::Paren(value) => &value.elem,
-            Type::Group(value) => &value.elem,
-            _ => return ty,
-        };
-    }
 }
 
 pub(crate) fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {

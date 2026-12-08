@@ -2,8 +2,10 @@
 
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream};
-use quote::{ToTokens, quote_spanned};
-use syn::{Error, Ident, Meta, Path, Result, Token, parse::Parser, punctuated::Punctuated};
+use quote::{ToTokens, quote, quote_spanned};
+use syn::{
+    Attribute, Error, Ident, Meta, Path, Result, Token, Type, parse::Parser, punctuated::Punctuated,
+};
 
 /// Parse comma-separated Rust metadata without assigning command semantics.
 pub(crate) fn parse_options(input: TokenStream) -> Result<Punctuated<Meta, Token![,]>> {
@@ -13,6 +15,48 @@ pub(crate) fn parse_options(input: TokenStream) -> Result<Punctuated<Meta, Token
 /// Point to the input node rather than to the generated adapter.
 pub(crate) fn unsupported(input: &impl ToTokens, message: &str) -> Error {
     Error::new_spanned(input, message)
+}
+
+/// Forward only `cfg` and nested `cfg_attr` gates to a generated companion,
+/// so a gated declaration removes its companion with it.
+pub(crate) fn conditional_attrs(attrs: &[Attribute]) -> Result<Vec<TokenStream>> {
+    attrs
+        .iter()
+        .filter_map(|attr| conditional_meta(&attr.meta).transpose())
+        .map(|meta| meta.map(|meta| quote!(#[#meta])))
+        .collect()
+}
+
+fn conditional_meta(meta: &Meta) -> Result<Option<TokenStream>> {
+    if meta.path().is_ident("cfg") {
+        return Ok(Some(quote!(#meta)));
+    }
+    let Meta::List(list) = meta else {
+        return Ok(None);
+    };
+    if !list.path.is_ident("cfg_attr") {
+        return Ok(None);
+    }
+    let items = parse_options(list.tokens.clone())?;
+    let mut items = items.iter();
+    let Some(condition) = items.next() else {
+        return Ok(None);
+    };
+    let nested: Vec<_> = items
+        .filter_map(|item| conditional_meta(item).transpose())
+        .collect::<Result<_>>()?;
+    Ok((!nested.is_empty()).then(|| quote!(cfg_attr(#condition, #(#nested),*))))
+}
+
+/// Strip top-level parentheses and macro token groups from a type.
+pub(crate) fn ungroup(mut ty: &Type) -> &Type {
+    loop {
+        ty = match ty {
+            Type::Paren(value) => &value.elem,
+            Type::Group(value) => &value.elem,
+            _ => return ty,
+        };
+    }
 }
 
 /// Resolve the consumer's Cargo alias and generate an absolute extern path.
@@ -35,5 +79,86 @@ pub(crate) fn facade_path(span: Span) -> Result<Path> {
             alias.set_span(span);
             syn::parse2(quote_spanned!(span=> ::#alias))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proc_macro2::TokenStream;
+    use quote::ToTokens;
+    use syn::{ItemFn, Type};
+
+    use super::{conditional_attrs, ungroup};
+
+    fn attrs(source: &str) -> Vec<syn::Attribute> {
+        syn::parse_str::<ItemFn>(source)
+            .expect("fixture function")
+            .attrs
+    }
+
+    fn compact(tokens: &TokenStream) -> String {
+        tokens
+            .to_string()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect()
+    }
+
+    fn gates(source: &str) -> Vec<String> {
+        conditional_attrs(&attrs(source))
+            .expect("conditional attrs")
+            .iter()
+            .map(compact)
+            .collect()
+    }
+
+    #[test]
+    fn ordinary_cfg_is_forwarded() {
+        assert_eq!(gates("#[cfg(any())] fn f() {}"), ["#[cfg(any())]"]);
+    }
+
+    #[test]
+    fn nested_cfg_attr_is_forwarded() {
+        assert_eq!(
+            gates("#[cfg_attr(all(), cfg_attr(all(), cfg(any())))] fn f() {}"),
+            ["#[cfg_attr(all(),cfg_attr(all(),cfg(any())))]"]
+        );
+    }
+
+    #[test]
+    fn non_conditional_attributes_are_not_forwarded() {
+        assert!(gates("#[allow(dead_code)] fn f() {}").is_empty());
+        assert!(gates("#[cfg_attr(all(), allow(dead_code))] fn f() {}").is_empty());
+        assert!(gates("#[cfg_attr(all())] fn f() {}").is_empty());
+        assert_eq!(
+            gates("#[allow(dead_code)] #[cfg(any(unix))] fn f() {}"),
+            ["#[cfg(any(unix))]"]
+        );
+    }
+
+    #[test]
+    fn malformed_conditional_metadata_is_an_error() {
+        assert!(conditional_attrs(&attrs("#[cfg_attr(all(), %%)] fn f() {}")).is_err());
+    }
+
+    #[test]
+    fn ungroup_collapses_grouped_types() {
+        let grouped = Type::Group(syn::TypeGroup {
+            attrs: Vec::new(),
+            group_token: syn::token::Group {
+                span: proc_macro2::Span::call_site(),
+            },
+            elem: Box::new(syn::parse_str("bool").expect("inner type")),
+        });
+        assert_eq!(ungroup(&grouped).to_token_stream().to_string(), "bool");
+
+        let parenthesized: Type = syn::parse_str("((bool))").expect("parenthesized type");
+        assert_eq!(
+            ungroup(&parenthesized).to_token_stream().to_string(),
+            "bool"
+        );
+
+        let reference: Type = syn::parse_str("&bool").expect("reference type");
+        assert_eq!(ungroup(&reference).to_token_stream().to_string(), "& bool");
     }
 }

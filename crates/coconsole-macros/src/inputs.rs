@@ -212,9 +212,7 @@ fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
 }
 
 fn is_bool(ty: &Type) -> bool {
-    match ty {
-        Type::Group(ty) => is_bool(&ty.elem),
-        Type::Paren(ty) => is_bool(&ty.elem),
+    match support::ungroup(ty) {
         Type::Path(path) if path.qself.is_none() => {
             path.path.is_ident("bool")
                 || path.path.segments.len() == 3
@@ -612,4 +610,21 @@ pub(crate) fn sync_adapter(
             })
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::Type;
+
+    use super::is_bool;
+
+    #[test]
+    fn grouped_bool_stays_bool() {
+        for source in ["bool", "(bool)", "((bool))", "std::primitive::bool"] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert!(is_bool(&ty), "{source}");
+        }
+        let other: Type = syn::parse_str("u32").expect("fixture type");
+        assert!(!is_bool(&other));
+    }
 }

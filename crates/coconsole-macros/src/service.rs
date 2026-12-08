@@ -9,7 +9,7 @@ use syn::{
 };
 
 use crate::support;
-use crate::type_check::{require_explicit_type, ungroup, validate_signature};
+use crate::type_check::{require_explicit_type, validate_signature};
 
 pub(crate) fn expand(
     args: TokenStream,
@@ -77,7 +77,7 @@ pub(crate) fn expand(
         }
 
         require_explicit_type(&input.ty)?;
-        if matches!(ungroup(&input.ty), Type::Reference(_)) {
+        if matches!(support::ungroup(&input.ty), Type::Reference(_)) {
             return Err(support::unsupported(
                 &input.ty,
                 "borrowed service dependencies are unsupported; use an owned dependency type",
@@ -111,7 +111,7 @@ pub(crate) fn expand(
     let raw = name.to_string();
     let declared = raw.strip_prefix("r#").unwrap_or(&raw);
     let service_name = syn::LitStr::new(declared, name.span());
-    let gates = conditional_attrs(&function.attrs)?;
+    let gates = support::conditional_attrs(&function.attrs)?;
 
     let dep_entries = deps.iter().map(|dep| {
         let dep_name = &dep.name;
@@ -516,7 +516,7 @@ pub(crate) fn shared_assertion(full_ty: &Type, kind: DepKind, inner: &Type) -> T
 
 /// Whether the (unwrapped) type is a `dyn Trait` trait object.
 pub(crate) fn is_dyn_trait(ty: &Type) -> bool {
-    matches!(ungroup(ty), Type::TraitObject(object) if object.dyn_token.is_some())
+    matches!(support::ungroup(ty), Type::TraitObject(object) if object.dyn_token.is_some())
 }
 
 struct Binding {
@@ -625,7 +625,7 @@ enum ArcClassification<'a> {
 }
 
 fn arc_inner(ty: &Type) -> ArcClassification<'_> {
-    let Type::Path(path) = ungroup(ty) else {
+    let Type::Path(path) = support::ungroup(ty) else {
         return ArcClassification::NotArc;
     };
     if path.qself.is_some() {
@@ -672,7 +672,7 @@ fn arc_inner(ty: &Type) -> ArcClassification<'_> {
 }
 
 fn option_inner(ty: &Type) -> Option<&Type> {
-    let Type::Path(path) = ungroup(ty) else {
+    let Type::Path(path) = support::ungroup(ty) else {
         return None;
     };
     if path.qself.is_some() {
@@ -715,7 +715,7 @@ fn result_error_type(ty: &Type) -> Option<Type> {
 }
 
 fn result_parts(ty: &Type) -> Option<(Type, Type)> {
-    let Type::Path(path) = ungroup(ty) else {
+    let Type::Path(path) = support::ungroup(ty) else {
         return None;
     };
     if path.qself.is_some() {
@@ -755,35 +755,6 @@ fn is_input_marker(path: &syn::Path) -> bool {
         || path.is_ident("flag")
         || path.is_ident("args")
         || path.is_ident("globals")
-}
-
-fn conditional_attrs(attrs: &[syn::Attribute]) -> Result<Vec<TokenStream>> {
-    attrs
-        .iter()
-        .filter_map(|attr| conditional_meta(&attr.meta).transpose())
-        .map(|meta| meta.map(|meta| quote!(#[#meta])))
-        .collect()
-}
-
-fn conditional_meta(meta: &syn::Meta) -> Result<Option<TokenStream>> {
-    if meta.path().is_ident("cfg") {
-        return Ok(Some(quote!(#meta)));
-    }
-    let syn::Meta::List(list) = meta else {
-        return Ok(None);
-    };
-    if !list.path.is_ident("cfg_attr") {
-        return Ok(None);
-    }
-    let items = support::parse_options(list.tokens.clone())?;
-    let mut items = items.iter();
-    let Some(condition) = items.next() else {
-        return Ok(None);
-    };
-    let nested: Vec<_> = items
-        .filter_map(|item| conditional_meta(item).transpose())
-        .collect::<Result<_>>()?;
-    Ok((!nested.is_empty()).then(|| quote!(cfg_attr(#condition, #(#nested),*))))
 }
 
 fn strip_markers(function: &mut ItemFn) {

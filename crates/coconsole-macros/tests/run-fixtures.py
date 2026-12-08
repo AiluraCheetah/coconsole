@@ -147,6 +147,15 @@ def main():
             },
         )
         run_case(
+            work / "service-gates", work / "target", "renamed_facade", "service-gates.rs",
+            errors={
+                ("cannot find function `disabled` in this scope", 21, b"disabled"),
+                ("cannot find module or crate `disabled` in this scope", 22, b"disabled"),
+                ("cannot find function `disabled_nested` in this scope", 24, b"disabled_nested"),
+                ("cannot find module or crate `disabled_nested` in this scope", 25, b"disabled_nested"),
+            },
+        )
+        run_case(
             work / "command-options", work / "target", "renamed_facade", "command-options.rs",
             errors={
                 ("unknown command option; use name or aliases", 4, b'rename = "custom"'),
