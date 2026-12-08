@@ -29,7 +29,7 @@ jobs:
       issues: read
       contents: read
     steps:
-      - uses: ailuracollective/actions/pull-request@60b3342d12b971a7148a4fe0baa7165cdaf445d8 # Includes the local preflight
+      - uses: ailuracollective/actions/pull-request@36055eec48b7f5d6e81c238b8899508de0064d5a # Includes the local preflight
         with:
           type-labels: type:feature,type:bug,type:documentation,type:improvement,type:task
           # Also the filenames of the body-structure templates.
@@ -40,7 +40,9 @@ jobs:
           # The action's default template path is beside the directory, which does not exist here.
           template-dir: .github/PULL_REQUEST_TEMPLATE
           default-template: .github/PULL_REQUEST_TEMPLATE/PULL_REQUEST_TEMPLATE.md
-          skip-actors: ''
+          # Dependabot PRs cannot carry template metadata (Dependabot
+          # rewrites the body on rebase); exempt its actor from the checks.
+          skip-actors: 'dependabot[bot]'
           # Use the check summary; no comment credential is required.
           enable-status-comment: false
 
