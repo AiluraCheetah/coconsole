@@ -19,6 +19,7 @@ const fn option(
             mode,
             short: None,
             aliases: &[],
+            required: matches!(mode, FlagMode::Value),
         },
         validation,
     )

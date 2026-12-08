@@ -77,11 +77,14 @@ Stage 03.06 supports typed named options and explicit short spellings:
   gives `false`. A short spelling is never inferred.
 
 Long names come from lowercase parameter names, with underscores mapped to
-hyphens. Non-switch options take one required value parsed by `FromStr`. This
-slice recognizes primitive `bool` syntax for switches, not type aliases.
-The parser fixture resolves spellings from canonical metadata and exercises
-the typed bridge; production Clap integration, defaults, counts, negation and
-extra aliases are deferred.
+hyphens. Non-switch options take one value parsed by `FromStr`: `Option<T>`
+binds `None` when omitted, and `#[flag(default = ...)]` supplies the value
+when omitted (an explicit value wins). `#[flag(conflicts = [...])]` and
+`#[flag(requires = [...])]` project option relations into metadata and are
+validated before binding. This slice recognizes primitive `bool` syntax for
+switches, not type aliases. The parser fixture resolves spellings from
+canonical metadata and exercises the typed bridge; counts, negation and
+repeatable value flags are deferred.
 
 Stage 03.07 supports explicit groups made of named fields:
 

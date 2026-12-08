@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::{
-    Attribute, Error, Expr, Ident, ItemFn, Lit, LitChar, LitStr, Meta, Path, Result, Type,
-    spanned::Spanned,
+    Attribute, Error, Expr, GenericArgument, Ident, ItemFn, Lit, LitChar, LitStr, Meta, Path,
+    PathArguments, Result, Type, spanned::Spanned,
 };
 
 use crate::{
@@ -28,6 +28,7 @@ enum Kind {
         aliases: Vec<LitStr>,
         conflicts: Vec<LitStr>,
         requires: Vec<LitStr>,
+        default: Option<LitStr>,
         switch: bool,
     },
 }
@@ -69,7 +70,16 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                     aliases,
                     conflicts,
                     requires,
+                    default,
                 } = flag_spellings(marker)?;
+                if is_bool(parameter.ty)
+                    && let Some(default) = &default
+                {
+                    return Err(support::unsupported(
+                        default,
+                        "switch option cannot declare a default",
+                    ));
+                }
                 if let Some(short) = &short
                     && !shorts.insert(short.value())
                 {
@@ -93,6 +103,7 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                         aliases,
                         conflicts,
                         requires,
+                        default,
                         switch: is_bool(parameter.ty),
                     },
                     "duplicate effective option name",
@@ -136,6 +147,7 @@ struct FlagSpellings {
     aliases: Vec<LitStr>,
     conflicts: Vec<LitStr>,
     requires: Vec<LitStr>,
+    default: Option<LitStr>,
 }
 
 fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
@@ -158,6 +170,7 @@ fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
     let mut aliases_seen = false;
     let mut conflicts_seen = false;
     let mut requires_seen = false;
+    let mut default_seen = false;
     for option in options {
         let Meta::NameValue(pair) = &option else {
             return Err(support::unsupported(
@@ -216,14 +229,71 @@ fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
             }
             requires_seen = true;
             spellings.requires = lit_string_list(pair, "requirement", "requirements")?;
+        } else if pair.path.is_ident("default") {
+            if default_seen {
+                return Err(support::unsupported(
+                    &pair.path,
+                    "flag default declared more than once",
+                ));
+            }
+            default_seen = true;
+            spellings.default = Some(default_literal(pair)?);
         } else {
             return Err(support::unsupported(
                 &pair.path,
-                "only 'short', 'aliases', 'conflicts' and 'requires' are supported on #[flag]",
+                "only 'short', 'aliases', 'conflicts', 'requires' and 'default' are supported on #[flag]",
             ));
         }
     }
     Ok(spellings)
+}
+
+fn default_literal(pair: &syn::MetaNameValue) -> Result<LitStr> {
+    let Expr::Lit(syn::ExprLit { lit, .. }) = &pair.value else {
+        return Err(support::unsupported(
+            &pair.value,
+            "flag default must be a string, integer, float or boolean literal",
+        ));
+    };
+    let raw = match lit {
+        Lit::Str(value) => value.value(),
+        Lit::Int(value) => value.base10_digits().to_owned(),
+        Lit::Float(value) => value.base10_digits().to_owned(),
+        Lit::Bool(value) => value.value.to_string(),
+        _ => {
+            return Err(support::unsupported(
+                &pair.value,
+                "flag default must be a string, integer, float or boolean literal",
+            ));
+        }
+    };
+    Ok(LitStr::new(&raw, pair.value.span()))
+}
+
+/// The binding type inside `Option<T>`, when the whole type is that path.
+fn option_argument(ty: &Type) -> Option<&Type> {
+    let Type::Path(path) = support::ungroup(ty) else {
+        return None;
+    };
+    if path.qself.is_some() {
+        return None;
+    }
+    let segments = &path.path.segments;
+    let is_option = (segments.len() == 1 && segments[0].ident == "Option")
+        || (segments.len() == 3
+            && (segments[0].ident == "core" || segments[0].ident == "std")
+            && segments[1].ident == "option"
+            && segments[2].ident == "Option");
+    if !is_option {
+        return None;
+    }
+    let PathArguments::AngleBracketed(arguments) = &segments.last()?.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        GenericArgument::Type(inner) if arguments.args.len() == 1 => Some(inner),
+        _ => None,
+    }
 }
 
 fn lit_string_list(pair: &syn::MetaNameValue, singular: &str, plural: &str) -> Result<Vec<LitStr>> {
@@ -291,6 +361,7 @@ fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
             aliases,
             conflicts,
             requires,
+            default,
             switch,
         } => {
             let short = short.as_ref().map_or_else(
@@ -302,9 +373,14 @@ fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
             } else {
                 quote!(Value)
             };
-            if !conflicts.is_empty() || !requires.is_empty() {
+            let required = !*switch && option_argument(input.ty).is_none() && default.is_none();
+            if !conflicts.is_empty() || !requires.is_empty() || default.is_some() {
+                let default = default.as_ref().map_or_else(
+                    || quote!(::core::option::Option::None),
+                    |default| quote!(::core::option::Option::Some(#default)),
+                );
                 rules = quote!(.with_flag_rules(#facade::__internal::FlagRules::new(
-                    ::core::option::Option::None,
+                    #default,
                     &[#(#facade::__internal::CommandName::new(#requires)),*],
                     &[#(#facade::__internal::CommandName::new(#conflicts)),*],
                 )));
@@ -313,6 +389,7 @@ fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
                 short: #short,
                 aliases: &[#(#facade::__internal::CommandName::new(#aliases)),*],
                 mode: #facade::__internal::FlagMode::#mode,
+                required: #required,
             })
         }
     };
@@ -423,9 +500,26 @@ pub(crate) fn bind_value(
         Kind::Flag { switch: true, .. } => {
             quote_spanned!(span=> #facade::__internal::flag_switch(#name, #flags(#name))?)
         }
-        Kind::Flag { switch: false, .. } => {
-            quote_spanned!(span=> #facade::__internal::required_flag::<#ty>(#name, #flags(#name))?)
-        }
+        Kind::Flag {
+            switch: false,
+            default,
+            ..
+        } => match (option_argument(ty), default) {
+            (Some(inner), Some(default)) => quote_spanned!(span=>
+                ::core::result::Result::Ok(::core::option::Option::Some(
+                    #facade::__internal::defaulted_flag::<#inner>(#name, #default, #flags(#name))?
+                ))
+            ),
+            (Some(inner), None) => quote_spanned!(span=>
+                #facade::__internal::optional_flag::<#inner>(#name, #flags(#name))?
+            ),
+            (None, Some(default)) => quote_spanned!(span=>
+                #facade::__internal::defaulted_flag::<#ty>(#name, #default, #flags(#name))?
+            ),
+            (None, None) => quote_spanned!(span=>
+                #facade::__internal::required_flag::<#ty>(#name, #flags(#name))?
+            ),
+        },
         Kind::Group => {
             quote_spanned!(span=> #facade::__internal::ArgumentGroup::<#ty>::bind(
                 &<#ty>::__COCONSOLE_ARGS, &mut #pos, &mut #flags

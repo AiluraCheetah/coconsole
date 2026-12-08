@@ -23,6 +23,7 @@ const fn option(
                 None => None,
             },
             aliases,
+            required: false,
         },
         Validation::None,
     )

@@ -203,6 +203,10 @@ pub enum InputKind<'a> {
         short: Option<ShortFlag>,
         /// Optional aliases for the named option.
         aliases: &'a [CommandName<'a>],
+        /// Whether an invocation must supply this option explicitly.
+        /// Switches and options with a declared default are not required;
+        /// an absent optional value binds as `None`.
+        required: bool,
     },
     /// An explicit grouped-input declaration (`#[args]`).
     Group {

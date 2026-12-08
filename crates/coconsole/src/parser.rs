@@ -368,6 +368,7 @@ fn needs_value(input: &PublicInput<'_>) -> bool {
         input.kind(),
         InputKind::Flag {
             mode: FlagMode::Value,
+            required: true,
             ..
         }
     ) && input
@@ -385,6 +386,7 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
             mode,
             short,
             aliases,
+            required,
         } => {
             // Project each global on each node without Clap's global propagation:
             // that propagation discards the earlier explicit occurrence during a descent.
@@ -403,7 +405,8 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
                         None if global => {
                             arg.help("Required when invoking a command; may appear at any level")
                         }
-                        None => arg.required(true),
+                        None if required => arg.required(true),
+                        None => arg,
                     }
                 }
             }

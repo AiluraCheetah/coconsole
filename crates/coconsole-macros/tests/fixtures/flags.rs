@@ -53,6 +53,7 @@ fn main() {
                 short,
                 mode,
                 aliases,
+                ..
             } = input.kind()
             else {
                 panic!("unexpected input");

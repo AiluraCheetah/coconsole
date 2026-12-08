@@ -55,6 +55,7 @@ const fn option(
             mode,
             short,
             aliases,
+            required: matches!(mode, FlagMode::Value),
         },
         Validation::None,
     )

@@ -218,8 +218,12 @@ resolved to those names. A default neither activates nor fulfills a
 requirement and does not cause a conflict. Validate the relations before
 invocation. Validate typed defaults and reject direct require/conflict
 contradictions before consulting invocation values. Custom validation remains marked as not representable when
-machine metadata cannot express it. Attribute syntax for these rules and
-production Clap wiring are outside this slice.
+machine metadata cannot express it. The attribute syntax is
+`#[flag(conflicts = ["format"], requires = ["target"], default = "text")]`;
+an `Option<T>` value flag is optional and binds `None` when absent. Production
+Clap wiring consumes the same metadata, including declared defaults.
+Repeatable value flags are planned Stage 03 work (03.20); counts and negation
+remain undefined by this slice.
 
 **Illustrative Rust (uncompiled; not a finalized signature or API):**
 

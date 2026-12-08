@@ -108,10 +108,15 @@ cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project c
 
 ## Defaults and services (future)
 
-Do not use the proposed `#[flag(default = 4)]` form, or assume that `b` aliases
-`build` without an explicit command alias. Bare `#[flag(short)]`
-is not supported; use an explicit character as shown above. Service
-declarations and injection below illustrate the target design only.
+`#[flag(default = 4)]` on a value flag declares its default literal: omission
+binds the parsed default, and an explicit value overrides it. `Option<T>`
+value flags are optional and bind `None` when omitted. Flag relations are
+declared with `#[flag(conflicts = ["format"], requires = ["target"])]` and
+validated before the handler runs. Do not assume that `b` aliases `build`
+without an explicit command or group alias (`group_with_aliases` for manual
+registration). Bare `#[flag(short)]` is not supported; use an explicit
+character as shown above. Service declarations and injection below illustrate
+the target design only.
 
 ~~~rust
 #[singleton]

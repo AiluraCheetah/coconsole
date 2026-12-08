@@ -161,6 +161,39 @@ pub mod __internal {
         parse_required(name, value, "option", "--")
     }
 
+    /// Binds one optional value-bearing flag for generated adapters.
+    ///
+    /// Absence binds `None`; a supplied value must parse for `T`.
+    pub fn optional_flag<T: core::str::FromStr>(
+        name: &str,
+        input: Option<FlagInput<'_>>,
+    ) -> Result<Option<T>, CommandError> {
+        match input {
+            Some(FlagInput::Value(value)) => value.parse().map(Some).map_err(|_| {
+                CommandError::invalid_usage(format!("invalid value for option '--{name}'"))
+            }),
+            Some(FlagInput::Present) => parse_required::<T>(name, None, "option", "--").map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Binds one value-bearing flag with a declared default.
+    ///
+    /// Absence parses the default literal; a supplied value must parse for `T`.
+    pub fn defaulted_flag<T: core::str::FromStr>(
+        name: &str,
+        default: &str,
+        input: Option<FlagInput<'_>>,
+    ) -> Result<T, CommandError> {
+        match input {
+            Some(FlagInput::Value(value)) => parse_required(name, Some(value), "option", "--"),
+            Some(FlagInput::Present) => parse_required(name, None, "option", "--"),
+            None => default.parse().map_err(|_| {
+                CommandError::general(format!("invalid default for option '--{name}'"))
+            }),
+        }
+    }
+
     pub(crate) fn parse_required<T: core::str::FromStr>(
         name: &str,
         input: Option<&str>,
