@@ -22,9 +22,15 @@ mkdir -p target/rust-code-analysis
 rust-code-analysis-cli -m -O json --pr \
   -p crates \
   -X '**/target/**' \
+  -X '**/tests/**' \
+  -X '**/tests.rs' \
   -X '**/tests/fixtures/**' \
   -o target/rust-code-analysis
 ```
+
+The Rust code analysis workflow enforces these metrics as a quality gate
+with per-file thresholds calibrated from the measured distribution;
+see the calibration note in that workflow before changing a value.
 
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are
@@ -62,4 +68,8 @@ Review unusually large files, complex branching and repeated logic in PRs;
 record examples and evaluate existing rustfmt, Clippy, Cargo and review
 signals first. Do not introduce numerical limits or external complexity,
 duplication or dependency-pruning tools until representative evidence shows a
-useful threshold or gap. No such threshold or mandatory tool is selected.
+useful threshold or gap. The one exception is the code-metrics gate in
+`.github/workflows/rust-code-analysis.yml`: its per-file thresholds were set
+from the measured distribution of this codebase (2026-12-08) and act as a
+ratchet — tighten them as files shrink, and split a file rather than raise
+a threshold to let it grow.

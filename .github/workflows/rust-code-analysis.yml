@@ -11,12 +11,14 @@ name: Rust code analysis
       - "**/*.rs"
       - "**/Cargo.toml"
       - "**/Cargo.lock"
+      - ".github/workflows/rust-code-analysis.yml"
   push:
     branches: [main]
     paths:
       - "**/*.rs"
       - "**/Cargo.toml"
       - "**/Cargo.lock"
+      - ".github/workflows/rust-code-analysis.yml"
 
 permissions:
   contents: read
@@ -45,11 +47,11 @@ jobs:
         uses: ailuracollective/actions/rust-code-analysis@cc49c262aa2059fefcf25872eaee1cd7e2c53cce
         with:
           paths: crates
-          excludes: "**/target/** **/tests/** **/tests/fixtures/**"
-          cognitive-threshold: "150"
-          cyclomatic-threshold: "200"
-          sloc-threshold: "900"
-          maintainability-threshold: "-40"
+          excludes: "**/target/** **/tests/** **/tests.rs **/tests/fixtures/**"
+          cognitive-threshold: "140"
+          cyclomatic-threshold: "180"
+          sloc-threshold: "850"
+          maintainability-threshold: "-35"
           output-dir: target/rust-code-analysis
           enable-status-comment: "true"
           comment-author: AiluraKitty
