@@ -52,8 +52,9 @@ jobs:
             runner: ubuntu-latest
           - platform: windows
             runner: windows-latest
-          - platform: macos
-            runner: macos-latest
+          # macOS disabled — GitHub is having problems with it (2026-12-08, #235)
+          # - platform: macos
+          #   runner: macos-latest
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -83,4 +84,4 @@ jobs:
         if: ${{ needs.quality.result != 'success' || needs.build.result != 'success' }}
         run: exit 1
       - name: Record passing checks
-        run: echo "Rust quality and all three build/test jobs passed."
+        run: echo "Rust quality and all enabled build/test jobs passed."
