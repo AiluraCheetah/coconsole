@@ -69,17 +69,19 @@ pub fn bind_value_flag<T: core::str::FromStr>(
 /// inserted into that source. Malformed rules are rejected before consulting it.
 pub fn validate_flag_rules(
     inputs: &[PublicInput<'_>],
-    supplied: impl Fn(&str) -> bool,
+    mut supplied: impl FnMut(&str) -> bool,
 ) -> Result<(), CommandError> {
     validate_flag_definitions(inputs)?;
-    validate_flag_presence(inputs, supplied)
+    validate_flag_presence(inputs, &mut supplied)
 }
 
 pub(crate) fn validate_flag_presence(
     inputs: &[PublicInput<'_>],
-    supplied: impl Fn(&str) -> bool,
+    supplied: &mut impl FnMut(&str) -> bool,
 ) -> Result<(), CommandError> {
-    visit_inputs(inputs, &mut |input| validate_presence(input, &supplied))
+    visit_inputs(inputs, &mut |input| {
+        validate_presence(input, &mut *supplied)
+    })
 }
 
 pub(crate) fn validate_flag_definitions(inputs: &[PublicInput<'_>]) -> Result<(), CommandError> {
@@ -142,7 +144,7 @@ fn validate_definition(
 
 fn validate_presence(
     input: PublicInput<'_>,
-    supplied: &impl Fn(&str) -> bool,
+    supplied: &mut impl FnMut(&str) -> bool,
 ) -> Result<(), CommandError> {
     let Some(rules) = input.flag_rules() else {
         return Ok(());

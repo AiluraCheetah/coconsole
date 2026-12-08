@@ -306,7 +306,9 @@ impl Scope {
             invocation.path.push(name.to_owned());
             child.collect(matches, invocation)?;
         } else {
-            validate_flag_presence(&self.inputs, |name| invocation.options.contains_key(name))?;
+            validate_flag_presence(&self.inputs, &mut |name| {
+                invocation.options.contains_key(name)
+            })?;
             for input in &self.inputs {
                 let name = input.name().as_str();
                 if needs_value(input) && !invocation.options.contains_key(name) {

@@ -26,6 +26,8 @@ enum Kind {
     Flag {
         short: Option<LitChar>,
         aliases: Vec<LitStr>,
+        conflicts: Vec<LitStr>,
+        requires: Vec<LitStr>,
         switch: bool,
     },
 }
@@ -62,7 +64,12 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                         "use lowercase snake_case for the named option",
                     ));
                 }
-                let FlagSpellings { short, aliases } = flag_spellings(marker)?;
+                let FlagSpellings {
+                    short,
+                    aliases,
+                    conflicts,
+                    requires,
+                } = flag_spellings(marker)?;
                 if let Some(short) = &short
                     && !shorts.insert(short.value())
                 {
@@ -71,11 +78,21 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                         &format!("duplicate short option '-{}'", short.value()),
                     ));
                 }
+                for (targets, relation) in [(&conflicts, "conflict with"), (&requires, "require")] {
+                    if let Some(target) = targets.iter().find(|target| target.value() == spelling) {
+                        return Err(support::unsupported(
+                            target,
+                            &format!("option '--{spelling}' cannot {relation} itself"),
+                        ));
+                    }
+                }
                 (
                     spelling,
                     Kind::Flag {
                         short,
                         aliases,
+                        conflicts,
+                        requires,
                         switch: is_bool(parameter.ty),
                     },
                     "duplicate effective option name",
@@ -117,6 +134,8 @@ fn valid_long_flag(name: &str) -> bool {
 struct FlagSpellings {
     short: Option<LitChar>,
     aliases: Vec<LitStr>,
+    conflicts: Vec<LitStr>,
+    requires: Vec<LitStr>,
 }
 
 fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
@@ -137,6 +156,8 @@ fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
         }
     };
     let mut aliases_seen = false;
+    let mut conflicts_seen = false;
+    let mut requires_seen = false;
     for option in options {
         let Meta::NameValue(pair) = &option else {
             return Err(support::unsupported(
@@ -176,39 +197,63 @@ fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
                 ));
             }
             aliases_seen = true;
-            let Expr::Array(aliases) = &pair.value else {
+            spellings.aliases = lit_string_list(pair, "alias", "aliases")?;
+        } else if pair.path.is_ident("conflicts") {
+            if conflicts_seen {
                 return Err(support::unsupported(
-                    &pair.value,
-                    "flag aliases must be an array of strings",
+                    &pair.path,
+                    "flag conflicts declared more than once",
                 ));
-            };
-            for alias in &aliases.elems {
-                let Expr::Lit(syn::ExprLit {
-                    lit: Lit::Str(alias),
-                    ..
-                }) = alias
-                else {
-                    return Err(support::unsupported(
-                        alias,
-                        "flag alias must be a string literal",
-                    ));
-                };
-                if !valid_long_flag(&alias.value()) {
-                    return Err(support::unsupported(
-                        alias,
-                        "flag alias must be lowercase kebab-case without leading dashes",
-                    ));
-                }
-                spellings.aliases.push(alias.clone());
             }
+            conflicts_seen = true;
+            spellings.conflicts = lit_string_list(pair, "conflict", "conflicts")?;
+        } else if pair.path.is_ident("requires") {
+            if requires_seen {
+                return Err(support::unsupported(
+                    &pair.path,
+                    "flag requirements declared more than once",
+                ));
+            }
+            requires_seen = true;
+            spellings.requires = lit_string_list(pair, "requirement", "requirements")?;
         } else {
             return Err(support::unsupported(
                 &pair.path,
-                "only 'short' and 'aliases' are supported on #[flag]",
+                "only 'short', 'aliases', 'conflicts' and 'requires' are supported on #[flag]",
             ));
         }
     }
     Ok(spellings)
+}
+
+fn lit_string_list(pair: &syn::MetaNameValue, singular: &str, plural: &str) -> Result<Vec<LitStr>> {
+    let Expr::Array(items) = &pair.value else {
+        return Err(support::unsupported(
+            &pair.value,
+            &format!("flag {plural} must be an array of strings"),
+        ));
+    };
+    let mut values = Vec::new();
+    for item in &items.elems {
+        let Expr::Lit(syn::ExprLit {
+            lit: Lit::Str(value),
+            ..
+        }) = item
+        else {
+            return Err(support::unsupported(
+                item,
+                &format!("flag {singular} must be a string literal"),
+            ));
+        };
+        if !valid_long_flag(&value.value()) {
+            return Err(support::unsupported(
+                value,
+                &format!("flag {singular} must be lowercase kebab-case without leading dashes"),
+            ));
+        }
+        values.push(value.clone());
+    }
+    Ok(values)
 }
 
 fn is_bool(ty: &Type) -> bool {
@@ -226,40 +271,82 @@ fn is_bool(ty: &Type) -> bool {
 }
 
 pub(crate) fn metadata(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
-    let entries = inputs.iter().map(|input| {
-        let name = &input.name;
-        let kind = match &input.kind {
-            Kind::Positional => quote!(#facade::__internal::InputKind::Positional),
-            Kind::Group => {
-                let ty = input.ty;
-                quote_spanned!(ty.span()=> #facade::__internal::InputKind::Group {
-                    members: #facade::__internal::ArgumentGroup::<#ty>::inputs(&<#ty>::__COCONSOLE_ARGS),
-                })
-            }
-            Kind::Flag { short, aliases, switch } => {
-                let short = short.as_ref().map_or_else(
-                    || quote!(::core::option::Option::None),
-                    |short| quote!(#facade::__internal::ShortFlag::new(#short)),
-                );
-                let mode = if *switch {
-                    quote!(Switch)
-                } else {
-                    quote!(Value)
-                };
-                quote!(#facade::__internal::InputKind::Flag {
-                    short: #short,
-                    aliases: &[#(#facade::__internal::CommandName::new(#aliases)),*],
-                    mode: #facade::__internal::FlagMode::#mode,
-                })
-            }
-        };
-        quote!(#facade::__internal::PublicInput::new(
-            #facade::__internal::CommandName::new(#name),
-            #kind,
-            #facade::__internal::Validation::None,
-        ))
-    });
+    let entries = inputs.iter().map(|input| metadata_entry(input, facade));
     quote!(&[#(#entries),*])
+}
+
+fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
+    let name = &input.name;
+    let mut rules = TokenStream::new();
+    let kind = match &input.kind {
+        Kind::Positional => quote!(#facade::__internal::InputKind::Positional),
+        Kind::Group => {
+            let ty = input.ty;
+            quote_spanned!(ty.span()=> #facade::__internal::InputKind::Group {
+                members: #facade::__internal::ArgumentGroup::<#ty>::inputs(&<#ty>::__COCONSOLE_ARGS),
+            })
+        }
+        Kind::Flag {
+            short,
+            aliases,
+            conflicts,
+            requires,
+            switch,
+        } => {
+            let short = short.as_ref().map_or_else(
+                || quote!(::core::option::Option::None),
+                |short| quote!(#facade::__internal::ShortFlag::new(#short)),
+            );
+            let mode = if *switch {
+                quote!(Switch)
+            } else {
+                quote!(Value)
+            };
+            if !conflicts.is_empty() || !requires.is_empty() {
+                rules = quote!(.with_flag_rules(#facade::__internal::FlagRules::new(
+                    ::core::option::Option::None,
+                    &[#(#facade::__internal::CommandName::new(#requires)),*],
+                    &[#(#facade::__internal::CommandName::new(#conflicts)),*],
+                )));
+            }
+            quote!(#facade::__internal::InputKind::Flag {
+                short: #short,
+                aliases: &[#(#facade::__internal::CommandName::new(#aliases)),*],
+                mode: #facade::__internal::FlagMode::#mode,
+            })
+        }
+    };
+    quote!(#facade::__internal::PublicInput::new(
+        #facade::__internal::CommandName::new(#name),
+        #kind,
+        #facade::__internal::Validation::None,
+    ) #rules)
+}
+
+/// Validate declared flag rules before any parameter is bound.
+fn flag_rules_check(flags: &[&Input<'_>], lookup: &Ident, facade: &Path) -> TokenStream {
+    let declared = flags.iter().any(|input| {
+        matches!(
+            &input.kind,
+            Kind::Flag { conflicts, requires, .. }
+                if !conflicts.is_empty() || !requires.is_empty()
+        )
+    });
+    if !declared {
+        return TokenStream::new();
+    }
+    let entries: Vec<_> = flags
+        .iter()
+        .map(|input| metadata_entry(input, facade))
+        .collect();
+    quote! {
+        const __COCONSOLE_FLAG_RULES: &[#facade::__internal::PublicInput<'static>] =
+            &[#(#entries),*];
+        #facade::__internal::validate_flag_rules(
+            __COCONSOLE_FLAG_RULES,
+            |name| #lookup(name).is_some(),
+        )?;
+    }
 }
 
 pub(crate) fn positional_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
@@ -303,6 +390,7 @@ pub(crate) fn flag_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
         return TokenStream::new();
     }
     let lookup = format_ident!("__coconsole_flag", span = Span::mixed_site());
+    let check = flag_rules_check(&inputs, &lookup, facade);
     let types = inputs.iter().map(|input| input.ty);
     let values = inputs
         .iter()
@@ -314,6 +402,7 @@ pub(crate) fn flag_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
             mut #lookup: impl ::core::ops::FnMut(&str)
                 -> ::core::option::Option<#facade::__internal::FlagInput<'__coconsole>>,
         ) -> ::core::result::Result<(#(#types,)*), #facade::__internal::CommandError> {
+            #check
             ::core::result::Result::Ok((#(#values,)*))
         }
     }
@@ -368,6 +457,11 @@ pub(crate) fn check_group_scope(inputs: &[Input<'_>], facade: &Path) -> TokenStr
 pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     let pos = fresh_local("pos");
     let flags = fresh_local("flags");
+    let member_flags: Vec<&Input<'_>> = inputs
+        .iter()
+        .filter(|input| matches!(input.kind, Kind::Flag { .. }))
+        .collect();
+    let check = flag_rules_check(&member_flags, &flags, facade);
     let types = inputs.iter().map(|input| input.ty);
     let read = inputs
         .iter()
@@ -381,6 +475,7 @@ pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
                 -> ::core::option::Option<#facade::__internal::FlagInput<'__coconsole>>,
         ) -> ::core::result::Result<(#(#types,)*), #facade::__internal::CommandError> {
             let mut #pos = ::core::iter::IntoIterator::into_iter(#pos);
+            #check
             let parsed = (#(#read,)*);
             if #pos.next().is_some() {
                 return ::core::result::Result::Err(
