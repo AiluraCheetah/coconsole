@@ -6,6 +6,7 @@
 //! or freeze, and the mutable composition has no resolution path.
 mod binding;
 mod graph;
+mod invocation;
 mod optional;
 mod singleton_slot;
 mod wait_edges;
@@ -16,6 +17,7 @@ pub use binding::{ConstructorFailure, TraitResolveError};
 #[doc(hidden)]
 pub use binding::{GeneratedBinding, erase_binding, generated_binding, resolve_binding_target};
 pub use graph::{DependencyGraph, DependencyGraphError, DependencyNode};
+pub use invocation::{TypedInvokeError, TypedServiceInvoker, erase_trait_resolution_error};
 
 /// Erased synchronous invocation emitted by a service declaration.
 ///

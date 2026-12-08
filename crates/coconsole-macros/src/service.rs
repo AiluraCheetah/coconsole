@@ -236,16 +236,39 @@ pub(crate) fn expand(
                 }
             }
         };
+        // The typed adapter propagates dependency failures instead of
+        // panicking: resolution errors return as TypedInvokeError::Dependency
+        // with the resolution failure erased the same way erased invocation
+        // reports it, so optional dependencies keep absence-only `None`
+        // semantics while registered failures propagate.
         let dep_resolves: Vec<TokenStream> = deps
             .iter()
             .zip(dep_arg_names.iter())
             .map(|(dep, arg_name)| {
                 let call = resolve_call(dep);
-                let message = match dep.kind {
-                    DepKind::Required => "required dependency",
-                    DepKind::Optional => "optional dependency",
+                // Erased resolutions already carry ErasedConstructorError;
+                // trait-binding resolutions carry ConstructorFailure and are
+                // erased through the concrete helper. Neither path imposes
+                // a Display bound on a dependency's constructor error type.
+                let carried = if is_dyn_trait(&dep.service_ty) {
+                    quote!(#facade::__internal::erase_trait_resolution_error(error))
+                } else {
+                    quote!(error)
                 };
-                quote! { let #arg_name = #call.expect(#message); }
+                let dep_name = &dep.name;
+                quote! {
+                    let #arg_name = match #call {
+                        ::core::result::Result::Ok(value) => value,
+                        ::core::result::Result::Err(error) => {
+                            return ::core::result::Result::Err(
+                                #facade::__internal::TypedInvokeError::Dependency(
+                                    #dep_name,
+                                    #carried,
+                                ),
+                            );
+                        }
+                    };
+                }
             })
             .collect();
         // The erased invoker propagates dependency failures as its boxed
@@ -256,13 +279,18 @@ pub(crate) fn expand(
             .zip(dep_arg_names.iter())
             .map(|(dep, arg_name)| {
                 let call = resolve_call(dep);
+                // Carry the failing dependency key in the erased message
+                // too, matching the typed adapter's attributable failure.
+                let dep_name = &dep.name;
                 quote! {
                     let #arg_name = match #call {
                         ::core::result::Result::Ok(value) => value,
                         ::core::result::Result::Err(error) => {
                             return ::core::result::Result::Err(
                                 #facade::__internal::ErasedInvokeError::Dependency(
-                                    #facade::__internal::erase_error(error),
+                                    #facade::__internal::erase_error(
+                                        ::std::format!("dependency '{}': {}", #dep_name, error),
+                                    ),
                                 ),
                             );
                         }
@@ -271,8 +299,32 @@ pub(crate) fn expand(
             })
             .collect();
 
-        let ty = quote!(fn(&#facade::FrozenServices) -> #output);
-        let value = quote!(#wrapper as fn(&#facade::FrozenServices) -> #output);
+        let error_ty = result_error_type(&output)
+            .unwrap_or_else(|| syn::parse_quote!(::core::convert::Infallible));
+        let constructor_call = quote!(#name(#(#dep_arg_names),*));
+        let body = if result_success_type(&output).is_some() {
+            quote! {
+                match #constructor_call {
+                    ::core::result::Result::Ok(value) => ::core::result::Result::Ok(value),
+                    ::core::result::Result::Err(error) => ::core::result::Result::Err(
+                        #facade::__internal::TypedInvokeError::Constructor(error),
+                    ),
+                }
+            }
+        } else {
+            quote! { ::core::result::Result::Ok(#constructor_call) }
+        };
+        let ty = quote!(
+            #facade::__internal::TypedServiceInvoker<#service_identity_ty, #error_ty>
+        );
+        let value = quote!(
+            #facade::__internal::TypedServiceInvoker(
+                #wrapper as fn(&#facade::FrozenServices) -> ::core::result::Result<
+                    #service_identity_ty,
+                    #facade::__internal::TypedInvokeError<#error_ty>,
+                >
+            )
+        );
         let erased_wrapper = erased_wrapper_name(&name);
         let erased_helper = erased_invoker(
             &erased_wrapper,
@@ -287,9 +339,12 @@ pub(crate) fn expand(
             #(#gates)*
             #[doc(hidden)]
             #[allow(non_snake_case)]
-            fn #wrapper(#registry: &#facade::FrozenServices) -> #output {
+            fn #wrapper(#registry: &#facade::FrozenServices) -> ::core::result::Result<
+                #service_identity_ty,
+                #facade::__internal::TypedInvokeError<#error_ty>,
+            > {
                 #(#dep_resolves)*
-                #name(#(#dep_arg_names),*)
+                #body
             }
             #erased_helper
         };
@@ -630,6 +685,15 @@ fn option_inner(ty: &Type) -> Option<&Type> {
 /// A fallible constructor returns `Result<T, E>` but the service identity is
 /// the successful output `T`; resolution propagates the constructor error.
 fn result_success_type(ty: &Type) -> Option<Type> {
+    result_parts(ty).map(|(ok, _)| ok)
+}
+
+/// Extracts `E` from `Result<T, E>` (or std/core qualified), if present.
+fn result_error_type(ty: &Type) -> Option<Type> {
+    result_parts(ty).map(|(_, error)| error)
+}
+
+fn result_parts(ty: &Type) -> Option<(Type, Type)> {
     let Type::Path(path) = ungroup(ty) else {
         return None;
     };
@@ -649,10 +713,10 @@ fn result_success_type(ty: &Type) -> Option<Type> {
         _ => return None,
     };
     // Require an explicit error type argument.
-    match iter.next()? {
-        syn::GenericArgument::Type(_) => {}
+    let error = match iter.next()? {
+        syn::GenericArgument::Type(ty) => ty.clone(),
         _ => return None,
-    }
+    };
     if iter.next().is_some() {
         return None;
     }
@@ -662,7 +726,7 @@ fn result_success_type(ty: &Type) -> Option<Type> {
             && (segments[0].ident == "std" || segments[0].ident == "core")
             && segments[1].ident == "result"
             && segments[2].ident == "Result");
-    is_result.then_some(ok)
+    is_result.then_some((ok, error))
 }
 
 fn is_input_marker(path: &syn::Path) -> bool {

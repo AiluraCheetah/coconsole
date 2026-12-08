@@ -32,7 +32,7 @@ pub use commands::{CommandSet, Commands, RegistrationError};
 pub use application::{Application, CommandApplication, RootApplication};
 pub use coconsole_container::{
     ConstructorFailure, FrozenServices, ResolveError, ServiceRegistrationError, Services,
-    SyncTransientConstructor, TraitResolveError,
+    SyncTransientConstructor, TraitResolveError, TypedInvokeError,
 };
 pub use coconsole_macros::console;
 
@@ -80,8 +80,9 @@ pub mod __internal {
     pub use coconsole_container::{
         ConstructorMode, DependencyKind, DependencyOwnership, DependencyRequest, EraseErrorMessage,
         ErasedErrorValue, ErasedInvokeError, ErasedServiceInvoker, FrozenServices,
-        ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, erase_binding,
-        erase_error, generated_binding, resolve_binding_target,
+        ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, TypedInvokeError,
+        TypedServiceInvoker, erase_binding, erase_error, erase_trait_resolution_error,
+        generated_binding, resolve_binding_target,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 

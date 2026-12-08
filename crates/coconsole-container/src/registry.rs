@@ -311,9 +311,9 @@ pub enum ResolveError<E> {
     Graph { error: graph::DependencyGraphError },
     /// A dependency of the requested service failed to resolve.
     ///
-    /// Only erased resolution produces this variant: the carried error is
-    /// the dependency's resolution failure, kept distinct from errors
-    /// returned by the requested constructor itself.
+    /// Typed and erased resolution both produce this variant: the carried
+    /// error is the dependency's resolution failure, kept distinct from
+    /// errors returned by the requested constructor itself.
     Dependency(E),
     /// The constructor ran and returned an error; no fallback instance exists.
     Constructor(E),
@@ -391,6 +391,7 @@ impl<E: std::error::Error + 'static> std::error::Error for ResolveError<E> {
 /// Keeping only the message makes this error `Send + Sync`, so erased
 /// resolution results can cross threads like the typed ones. Typed
 /// resolution preserves the concrete error type unchanged.
+#[derive(Clone, Eq, PartialEq)]
 pub struct ErasedConstructorError(String);
 
 impl core::fmt::Debug for ErasedConstructorError {
@@ -402,6 +403,10 @@ impl core::fmt::Debug for ErasedConstructorError {
 impl ErasedConstructorError {
     pub(crate) fn new(payload: Box<dyn core::any::Any>) -> Self {
         Self(message_from_payload(payload))
+    }
+
+    pub(crate) fn from_message(message: String) -> Self {
+        Self(message)
     }
 }
 
@@ -471,17 +476,29 @@ impl<E> EraseErrorMessage for ErasedErrorValue<E> {
     }
 }
 
-/// Calls a synchronous no-dependency constructor and returns its owned output.
+/// Calls a synchronous constructor and returns its owned output.
 ///
 /// The trait is implemented for infallible (`fn() -> T`) and fallible
-/// (`fn() -> Result<T, E>`) function pointers. It is a resolution mechanism,
-/// not a registration or manual-factory API.
+/// (`fn() -> Result<T, E>`) function pointers, with or without a registry
+/// parameter, and for [`crate::TypedServiceInvoker`] emitted for dependent
+/// constructors. It is a resolution mechanism, not a registration or
+/// manual-factory API.
 pub trait SyncTransientConstructor<T> {
     /// The constructor failure type.
     type Error;
 
     /// Invokes the constructor, resolving declared dependencies through `services`.
     fn call(&self, services: &FrozenServices) -> Result<T, Self::Error>;
+
+    /// Maps an invocation failure to the resolution error reported to callers.
+    ///
+    /// The default mapping preserves the failure as
+    /// [`ResolveError::Constructor`]; generated dependent invocations
+    /// override it so dependency failures stay
+    /// [`ResolveError::Dependency`], matching erased resolution.
+    fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
+        ResolveError::Constructor(error)
+    }
 }
 
 impl<T> SyncTransientConstructor<T> for fn() -> T {
@@ -653,7 +670,7 @@ impl FrozenServices {
             .invocation()
             .as_inner()
             .call(self)
-            .map_err(ResolveError::Constructor)
+            .map_err(I::into_resolve_error)
     }
 
     /// Resolves a synchronous singleton service, returning a shared `Arc<T>`.
@@ -703,7 +720,7 @@ impl FrozenServices {
                 .invocation()
                 .as_inner()
                 .call(self)
-                .map_err(ResolveError::Constructor)
+                .map_err(I::into_resolve_error)
         })
     }
 

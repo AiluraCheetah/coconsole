@@ -224,3 +224,566 @@ fn resolves_typed_service_whose_error_type_has_no_display() {
         .expect("unit_config resolves erased");
     assert_eq!(erased.0, 5);
 }
+
+mod transitive_failure {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::service;
+
+    pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
+    pub static MIDDLE_BUILDS: AtomicUsize = AtomicUsize::new(0);
+    pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct BuildError(pub &'static str);
+
+    impl core::fmt::Display for BuildError {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for BuildError {}
+
+    #[derive(Debug)]
+    pub struct Leaf;
+    #[derive(Debug)]
+    pub struct Middle;
+    #[derive(Debug)]
+    pub struct Top;
+
+    #[service]
+    pub fn broken_leaf() -> Result<Leaf, BuildError> {
+        LEAF_BUILDS.fetch_add(1, Ordering::SeqCst);
+        Err(BuildError("leaf boom"))
+    }
+
+    #[service]
+    pub fn middle(broken_leaf: Leaf) -> Middle {
+        MIDDLE_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = broken_leaf;
+        Middle
+    }
+
+    #[service]
+    pub fn top(middle: Middle) -> Result<Top, BuildError> {
+        TOP_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = middle;
+        Ok(Top)
+    }
+}
+
+#[test]
+fn typed_transitive_dependency_failure_propagates_without_panic() {
+    transitive_failure::LEAF_BUILDS.store(0, Ordering::SeqCst);
+    transitive_failure::MIDDLE_BUILDS.store(0, Ordering::SeqCst);
+    transitive_failure::TOP_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services
+        .register(transitive_failure::broken_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(transitive_failure::middle::SERVICE)
+        .unwrap();
+    services.register(transitive_failure::top::SERVICE).unwrap();
+    let registry = services.freeze();
+
+    let result = registry
+        .resolve_transient::<transitive_failure::Top, coconsole::__internal::TypedServiceInvoker<
+            transitive_failure::Top,
+            transitive_failure::BuildError,
+        >>(transitive_failure::top::SERVICE.identity());
+    assert!(
+        matches!(
+            &result,
+            Err(coconsole::ResolveError::Dependency(
+                coconsole::TypedInvokeError::Dependency(
+                    "middle",
+                    coconsole::ResolveError::Dependency(_)
+                )
+            ))
+        ),
+        "typed resolution must propagate the transitive dependency failure, got {result:?}"
+    );
+    let message = format!("{}", result.unwrap_err());
+    assert!(
+        message.contains("leaf boom"),
+        "the failure must attribute the failing dependency, got {message}"
+    );
+    assert_eq!(transitive_failure::LEAF_BUILDS.load(Ordering::SeqCst), 1);
+    assert_eq!(transitive_failure::MIDDLE_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(transitive_failure::TOP_BUILDS.load(Ordering::SeqCst), 0);
+
+    // The erased path reports the same failure through its Dependency variant.
+    let erased = registry.resolve_transient_erased(transitive_failure::top::SERVICE.identity());
+    assert!(matches!(
+        erased,
+        Err(coconsole::ResolveError::Dependency(_))
+    ));
+}
+
+mod optional_failure {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::service;
+
+    pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct BuildError(pub &'static str);
+
+    impl core::fmt::Display for BuildError {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for BuildError {}
+
+    #[derive(Debug)]
+    pub struct Leaf;
+    #[derive(Debug)]
+    pub struct NeedsOptional(#[allow(dead_code)] pub Option<Leaf>);
+
+    #[service]
+    pub fn broken_leaf() -> Result<Leaf, BuildError> {
+        Err(BuildError("optional leaf boom"))
+    }
+
+    #[service]
+    pub fn needs_optional(broken_leaf: Option<Leaf>) -> NeedsOptional {
+        DEPENDENT_BUILDS.fetch_add(1, Ordering::SeqCst);
+        NeedsOptional(broken_leaf)
+    }
+}
+
+#[test]
+fn typed_present_optional_dependency_failure_propagates_without_panic() {
+    optional_failure::DEPENDENT_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services
+        .register(optional_failure::broken_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(optional_failure::needs_optional::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    let result = registry.resolve_transient::<
+        optional_failure::NeedsOptional,
+        coconsole::__internal::TypedServiceInvoker<
+            optional_failure::NeedsOptional,
+            std::convert::Infallible,
+        >,
+    >(optional_failure::needs_optional::SERVICE.identity());
+    assert!(
+        matches!(
+            &result,
+            Err(coconsole::ResolveError::Dependency(
+                coconsole::TypedInvokeError::Dependency(
+                    "broken_leaf",
+                    coconsole::ResolveError::Constructor(_)
+                )
+            ))
+        ),
+        "a registered optional dependency whose constructor fails is an error, got {result:?}"
+    );
+    let message = format!("{}", result.unwrap_err());
+    assert!(
+        message.contains("optional leaf boom"),
+        "the failure must attribute the failing dependency, got {message}"
+    );
+    assert_eq!(
+        optional_failure::DEPENDENT_BUILDS.load(Ordering::SeqCst),
+        0,
+        "the dependent constructor must not run after dependency resolution fails"
+    );
+}
+
+mod optional_absent {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::service;
+
+    pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Debug)]
+    pub struct Absent;
+    #[derive(Debug)]
+    pub struct WithAbsent(pub Option<Absent>);
+
+    #[service]
+    pub fn with_absent(absent: Option<Absent>) -> WithAbsent {
+        DEPENDENT_BUILDS.fetch_add(1, Ordering::SeqCst);
+        WithAbsent(absent)
+    }
+}
+
+#[test]
+fn typed_absent_optional_dependency_resolves_to_none() {
+    optional_absent::DEPENDENT_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services
+        .register(optional_absent::with_absent::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    let resolved = registry
+        .resolve_transient::<
+            optional_absent::WithAbsent,
+            coconsole::__internal::TypedServiceInvoker<
+                optional_absent::WithAbsent,
+                std::convert::Infallible,
+            >,
+        >(optional_absent::with_absent::SERVICE.identity())
+        .expect("an absent optional dependency resolves to None");
+    assert!(resolved.0.is_none());
+    assert_eq!(optional_absent::DEPENDENT_BUILDS.load(Ordering::SeqCst), 1);
+}
+
+mod dependent_constructor_error {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::service;
+
+    pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct BuildError(pub &'static str);
+
+    impl core::fmt::Display for BuildError {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for BuildError {}
+
+    #[derive(Debug)]
+    pub struct Leaf;
+    #[derive(Debug)]
+    pub struct Top;
+
+    #[service]
+    pub fn good_leaf() -> Result<Leaf, BuildError> {
+        Ok(Leaf)
+    }
+
+    #[service]
+    pub fn failing_top(good_leaf: Leaf) -> Result<Top, BuildError> {
+        DEPENDENT_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = good_leaf;
+        Err(BuildError("top boom"))
+    }
+}
+
+#[test]
+fn typed_dependent_constructor_error_stays_a_constructor_failure() {
+    dependent_constructor_error::DEPENDENT_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services
+        .register(dependent_constructor_error::good_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(dependent_constructor_error::failing_top::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    let result = registry.resolve_transient::<
+        dependent_constructor_error::Top,
+        coconsole::__internal::TypedServiceInvoker<
+            dependent_constructor_error::Top,
+            dependent_constructor_error::BuildError,
+        >,
+    >(dependent_constructor_error::failing_top::SERVICE.identity());
+    assert!(
+        matches!(
+            &result,
+            Err(coconsole::ResolveError::Constructor(
+                coconsole::TypedInvokeError::Constructor(dependent_constructor_error::BuildError(
+                    "top boom"
+                ))
+            ))
+        ),
+        "the dependent constructor's own error stays a constructor failure, got {result:?}"
+    );
+    assert_eq!(
+        dependent_constructor_error::DEPENDENT_BUILDS.load(Ordering::SeqCst),
+        1
+    );
+}
+
+mod singleton_failure {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::{service, singleton};
+
+    pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
+    pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct BuildError(pub &'static str);
+
+    impl core::fmt::Display for BuildError {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for BuildError {}
+
+    #[derive(Debug)]
+    pub struct Leaf;
+    #[derive(Debug)]
+    pub struct SharedTop;
+
+    #[service]
+    pub fn broken_leaf() -> Result<Leaf, BuildError> {
+        LEAF_BUILDS.fetch_add(1, Ordering::SeqCst);
+        Err(BuildError("singleton leaf boom"))
+    }
+
+    #[singleton]
+    pub fn shared_top(broken_leaf: Leaf) -> SharedTop {
+        DEPENDENT_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = broken_leaf;
+        SharedTop
+    }
+}
+
+#[test]
+fn typed_singleton_dependency_failure_propagates_without_panic() {
+    singleton_failure::LEAF_BUILDS.store(0, Ordering::SeqCst);
+    singleton_failure::DEPENDENT_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services
+        .register(singleton_failure::broken_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(singleton_failure::shared_top::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    let result = registry.resolve_singleton::<
+        singleton_failure::SharedTop,
+        coconsole::__internal::TypedServiceInvoker<
+            singleton_failure::SharedTop,
+            std::convert::Infallible,
+        >,
+    >(singleton_failure::shared_top::SERVICE.identity());
+    assert!(
+        matches!(
+            &result,
+            Err(coconsole::ResolveError::Dependency(
+                coconsole::TypedInvokeError::Dependency(
+                    "broken_leaf",
+                    coconsole::ResolveError::Constructor(_)
+                )
+            ))
+        ),
+        "a singleton whose dependency fails must propagate a Dependency error, got {result:?}"
+    );
+    let message = format!("{}", result.unwrap_err());
+    assert!(
+        message.contains("singleton leaf boom"),
+        "the failure must attribute the failing dependency, got {message}"
+    );
+    assert_eq!(
+        singleton_failure::DEPENDENT_BUILDS.load(Ordering::SeqCst),
+        0,
+        "the singleton constructor must not run after dependency resolution fails"
+    );
+    assert_eq!(singleton_failure::LEAF_BUILDS.load(Ordering::SeqCst), 1);
+
+    // A failed singleton initialization is not cached: resolving again
+    // retries the dependency (and fails the same way) instead of serving
+    // or remembering the failed attempt.
+    let retry = registry.resolve_singleton::<
+        singleton_failure::SharedTop,
+        coconsole::__internal::TypedServiceInvoker<
+            singleton_failure::SharedTop,
+            std::convert::Infallible,
+        >,
+    >(singleton_failure::shared_top::SERVICE.identity());
+    assert!(
+        matches!(
+            &retry,
+            Err(coconsole::ResolveError::Dependency(
+                coconsole::TypedInvokeError::Dependency(
+                    "broken_leaf",
+                    coconsole::ResolveError::Constructor(_)
+                )
+            ))
+        ),
+        "retrying the singleton must propagate the dependency failure again, got {retry:?}"
+    );
+    assert_eq!(singleton_failure::LEAF_BUILDS.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        singleton_failure::DEPENDENT_BUILDS.load(Ordering::SeqCst),
+        0,
+        "the singleton constructor must still not run on retry"
+    );
+}
+
+mod dependent_no_display {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::service;
+
+    pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
+    pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    /// Deliberately implements neither `Display` nor `Error`.
+    pub struct NoDisplayError;
+
+    #[derive(Debug)]
+    pub struct Leaf;
+    #[derive(Debug)]
+    pub struct Top;
+
+    #[service]
+    pub fn silent_leaf() -> Result<Leaf, NoDisplayError> {
+        LEAF_BUILDS.fetch_add(1, Ordering::SeqCst);
+        Err(NoDisplayError)
+    }
+
+    #[service]
+    pub fn after_silent(silent_leaf: Leaf) -> Top {
+        DEPENDENT_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = silent_leaf;
+        Top
+    }
+}
+
+#[test]
+fn typed_dependent_accepts_dependency_error_without_display() {
+    dependent_no_display::LEAF_BUILDS.store(0, Ordering::SeqCst);
+    dependent_no_display::DEPENDENT_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services
+        .register(dependent_no_display::silent_leaf::SERVICE)
+        .unwrap();
+    services
+        .register(dependent_no_display::after_silent::SERVICE)
+        .unwrap();
+    let registry = services.freeze();
+
+    let result = registry
+        .resolve_transient::<dependent_no_display::Top, coconsole::__internal::TypedServiceInvoker<
+            dependent_no_display::Top,
+            std::convert::Infallible,
+        >>(dependent_no_display::after_silent::SERVICE.identity());
+    assert!(
+        matches!(
+            &result,
+            Err(coconsole::ResolveError::Dependency(
+                coconsole::TypedInvokeError::Dependency(
+                    "silent_leaf",
+                    coconsole::ResolveError::Constructor(_)
+                )
+            ))
+        ),
+        "a dependency error without Display still propagates as a Dependency failure, got {result:?}"
+    );
+    let message = format!("{}", result.unwrap_err());
+    assert!(
+        message.contains("constructor returned an error"),
+        "errors without Display keep the generic erased message, got {message}"
+    );
+    assert_eq!(dependent_no_display::LEAF_BUILDS.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        dependent_no_display::DEPENDENT_BUILDS.load(Ordering::SeqCst),
+        0,
+        "the dependent constructor must not run after dependency resolution fails"
+    );
+}
+
+mod two_dependencies {
+    use super::{AtomicUsize, Ordering};
+    use coconsole::service;
+
+    pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct BuildError(pub &'static str);
+
+    impl core::fmt::Display for BuildError {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for BuildError {}
+
+    #[derive(Debug)]
+    pub struct Leaf;
+    #[derive(Debug)]
+    pub struct Top;
+
+    #[service]
+    pub fn first() -> Result<Leaf, BuildError> {
+        Ok(Leaf)
+    }
+
+    #[service]
+    pub fn second() -> Result<Leaf, BuildError> {
+        Err(BuildError("second boom"))
+    }
+
+    #[service]
+    pub fn both(first: Leaf, second: Leaf) -> Top {
+        TOP_BUILDS.fetch_add(1, Ordering::SeqCst);
+        let _ = (first, second);
+        Top
+    }
+}
+
+#[test]
+fn typed_failure_attributes_the_failing_dependency_key() {
+    two_dependencies::TOP_BUILDS.store(0, Ordering::SeqCst);
+
+    let mut services = Services::new();
+    services.register(two_dependencies::first::SERVICE).unwrap();
+    services
+        .register(two_dependencies::second::SERVICE)
+        .unwrap();
+    services.register(two_dependencies::both::SERVICE).unwrap();
+    let registry = services.freeze();
+
+    let typed =
+        registry
+            .resolve_transient::<two_dependencies::Top, coconsole::__internal::TypedServiceInvoker<
+                two_dependencies::Top,
+                std::convert::Infallible,
+            >>(two_dependencies::both::SERVICE.identity());
+    assert!(
+        matches!(
+            &typed,
+            Err(coconsole::ResolveError::Dependency(
+                coconsole::TypedInvokeError::Dependency(
+                    "second",
+                    coconsole::ResolveError::Constructor(_)
+                )
+            ))
+        ),
+        "the failure must name the failing dependency key, got {typed:?}"
+    );
+    let typed_message = format!("{}", typed.unwrap_err());
+    assert!(
+        typed_message.contains("dependency 'second'") && typed_message.contains("second boom"),
+        "typed message must attribute the failing dependency, got {typed_message}"
+    );
+    assert_eq!(two_dependencies::TOP_BUILDS.load(Ordering::SeqCst), 0);
+
+    // Erased resolution attributes the same key with the same rendered message.
+    let erased = registry.resolve_transient_erased(two_dependencies::both::SERVICE.identity());
+    assert!(matches!(
+        &erased,
+        Err(coconsole::ResolveError::Dependency(_))
+    ));
+    let erased_message = format!("{}", erased.unwrap_err());
+    assert_eq!(
+        erased_message, typed_message,
+        "typed and erased dependency failures render identically"
+    );
+}

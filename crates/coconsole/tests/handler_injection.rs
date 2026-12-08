@@ -402,10 +402,10 @@ fn dependency_named_services_does_not_shadow_the_registry() {
     let registry = services.freeze();
 
     let typed = registry
-        .resolve_transient::<
+        .resolve_transient::<declarations::UsesRegistry, coconsole::__internal::TypedServiceInvoker<
             declarations::UsesRegistry,
-            fn(&coconsole::FrozenServices) -> declarations::UsesRegistry,
-        >(declarations::uses_registry::SERVICE.identity())
+            std::convert::Infallible,
+        >>(declarations::uses_registry::SERVICE.identity())
         .expect("typed wrapper resolves a dependency named services");
     assert_eq!(typed.0, 5);
 
