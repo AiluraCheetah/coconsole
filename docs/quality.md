@@ -14,7 +14,9 @@ python -m unittest discover -s scripts -p "test_*.py"
 python scripts/check_architecture.py
 ```
 
-Optional code metrics (requires `cargo install rust-code-analysis-cli`):
+Optional code metrics (requires `rust-code-analysis-cli` at the version
+pinned by `crates/coconsole-internal-tools`; install it with
+`cargo install --locked rust-code-analysis-cli --version <pinned version>`):
 
 ```sh
 rm -rf target/rust-code-analysis
@@ -27,6 +29,14 @@ rust-code-analysis-cli -m -O json --pr \
   -X '**/tests/fixtures/**' \
   -o target/rust-code-analysis
 ```
+
+The same gate runs locally through `python3 scripts/run_code_analysis.py`,
+which reads its paths, excludes, and thresholds from
+[`rust-code-analysis.toml`](../rust-code-analysis.toml). The CLI does not
+read that file itself; the runner translates it into CLI flags and
+enforces the thresholds, exiting nonzero on any violation. The TOML
+values deliberately duplicate the workflow inputs, and
+`scripts/test_code_analysis_gate.py` fails if the two sides drift apart.
 
 The Rust code analysis workflow enforces these metrics as a quality gate
 with per-file thresholds calibrated from the measured distribution;

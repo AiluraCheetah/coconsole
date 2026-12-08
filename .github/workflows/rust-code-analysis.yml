@@ -41,7 +41,10 @@ jobs:
           persist-credentials: false
 
       - name: Install rust-code-analysis-cli
-        run: cargo install rust-code-analysis-cli --version 0.0.25 --locked
+        run: |
+          version=$(cargo tree --locked --quiet --manifest-path crates/coconsole-internal-tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
+          test -n "$version"
+          cargo install --locked rust-code-analysis-cli --version "$version"
 
       - name: Run rust-code-analysis
         uses: ailuracollective/actions/rust-code-analysis@cc49c262aa2059fefcf25872eaee1cd7e2c53cce
