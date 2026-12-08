@@ -134,6 +134,6 @@ fn main() -> Result<ExitCode, RegistrationError> {
     Ok(Application::new("fixture-di")
         .version(env!("CARGO_PKG_VERSION"))
         .services(registry())
-        .commands(commands)
+        .commands(commands)?
         .run())
 }

@@ -40,6 +40,6 @@ fn main() -> Result<ExitCode, RegistrationError> {
     let commands = Commands::compose(console::register)?;
     Ok(Application::new("fixture-nested")
         .version(env!("CARGO_PKG_VERSION"))
-        .commands(commands)
+        .commands(commands)?
         .run())
 }

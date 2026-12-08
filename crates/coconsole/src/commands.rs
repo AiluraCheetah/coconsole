@@ -49,6 +49,46 @@ pub(crate) fn validate_inputs(
     Ok(())
 }
 
+/// Validate one declaration's spellings and inputs, without scope context.
+///
+/// This is the per-command part of [`CommandSet::validate`], shared with the
+/// standalone root path so a generated declaration is held to the same rules
+/// whether it is registered in a tree or selected as the root.
+pub(crate) fn validate_command(
+    metadata: &CommandMetadata<'static>,
+) -> Result<(), RegistrationError> {
+    let identity = metadata.identity();
+    for spelling in
+        core::iter::once(identity.effective_name()).chain(identity.aliases().iter().copied())
+    {
+        if !spelling.is_cli_token() {
+            return Err(RegistrationError::InvalidCommandSpelling {
+                command: identity.declared_name().as_str(),
+                spelling: spelling.as_str(),
+            });
+        }
+    }
+    validate_inputs(metadata)
+}
+
+/// Validate a single declaration selected as the standalone root.
+///
+/// Mirrors the scope checks of [`CommandSet::validate`] for a one-command
+/// scope: spellings within the declaration must not collide, every spelling
+/// must be a CLI token, and inputs must not conflict.
+pub(crate) fn validate_single_command(
+    metadata: &CommandMetadata<'static>,
+) -> Result<(), RegistrationError> {
+    validate_command_identities(core::iter::once(metadata.identity())).map_err(|collision| {
+        RegistrationError::DuplicateSpelling {
+            spelling: collision.spelling.as_str(),
+            first: collision.first.as_str(),
+            second: collision.second.as_str(),
+        }
+    })?;
+    validate_command(metadata)
+}
+
 impl<D> core::ops::Deref for CommandDescriptor<D> {
     type Target = D;
 
@@ -285,20 +325,7 @@ impl CommandSet {
         for entry in &self.entries {
             let name = entry.identity().effective_name().as_str();
             match entry {
-                Entry::Command(command) => {
-                    let identity = command.metadata.identity();
-                    for spelling in core::iter::once(identity.effective_name())
-                        .chain(identity.aliases().iter().copied())
-                    {
-                        if !spelling.is_cli_token() {
-                            return Err(RegistrationError::InvalidCommandSpelling {
-                                command: identity.declared_name().as_str(),
-                                spelling: spelling.as_str(),
-                            });
-                        }
-                    }
-                    validate_inputs(&command.metadata)?;
-                }
+                Entry::Command(command) => validate_command(&command.metadata)?,
                 Entry::Group { children, .. } => {
                     if !CommandName::new(name).is_cli_token() {
                         return Err(RegistrationError::InvalidGroupName { name });
@@ -440,6 +467,11 @@ pub enum RegistrationError {
         /// The disputed spelling or the input that introduced it.
         input: &'static str,
     },
+    /// The application invocation name was not a single non-option token.
+    InvalidApplicationName {
+        /// The rejected application name supplied at the composition root.
+        name: String,
+    },
 }
 
 impl fmt::Display for RegistrationError {
@@ -488,6 +520,10 @@ impl fmt::Display for RegistrationError {
             Self::DuplicateInput { command, input } => write!(
                 f,
                 "command '{command}' has conflicting CLI input metadata at '{input}'",
+            ),
+            Self::InvalidApplicationName { name } => write!(
+                f,
+                "invalid application name {name:?}: expected a single non-option token"
             ),
         }
     }

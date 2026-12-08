@@ -81,7 +81,7 @@ def source(mode, scale, change="original"):
         " let commands = Commands::compose(|commands| {",
         *(f"   commands.register(command_{i:03}::COMMAND);" for i in range(scale)),
         " }).expect(\"valid command registry\");",
-        ' Application::new("macro-cost").commands(commands).run()',
+        ' Application::new("macro-cost").commands(commands).expect("valid composition").run()',
         "}",
     ]
     return "\n".join(text) + "\n"

@@ -61,7 +61,7 @@ pub fn register(commands: &mut coconsole::Commands) {
 
 // src/main.rs
 let commands = coconsole::Commands::compose(console::register)?;
-let status = coconsole::Application::new("app").commands(commands).run();
+let status = coconsole::Application::new("app").commands(commands)?.run();
 ~~~
 
 Groups use ordinary Rust composition functions. There is no discovery or

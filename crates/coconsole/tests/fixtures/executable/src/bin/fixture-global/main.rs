@@ -44,6 +44,6 @@ fn plain() -> String {
 fn main() -> Result<ExitCode, RegistrationError> {
     Ok(Application::new("fixture-global")
         .version(env!("CARGO_PKG_VERSION"))
-        .commands(Commands::compose(console::register)?)
+        .commands(Commands::compose(console::register)?)?
         .run())
 }

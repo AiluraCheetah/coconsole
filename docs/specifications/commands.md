@@ -91,6 +91,20 @@ metadata before publishing the root. The standalone application name is the
 invocation identity; the handler's name does not become an argv prefix. The
 validated root cannot acquire a second root or a command set.
 
+Application composition (05.01) has one explicit root entrypoint,
+`Application::new`, completed by exactly one terminal selection: `root`
+for a standalone command or `commands` for a tree validated by
+`Commands::compose`. Both selections validate the application name as a
+single non-option token and report `RegistrationError` before execution;
+`root` additionally applies the SPEC-03 spelling, collision, and input
+rules to the selected declaration, so invalid declarations fail identically
+on both paths. Composition invokes no handler and constructs no service.
+An empty command tree is valid: help displays the root and, when version
+display is enabled, `--version`/`-V` displays the version; every other
+invocation is a usage error, because no leaf exists to invoke. Frozen
+service declarations supplied through `.services(..)` resolve only for the
+selected leaf, after CLI binding.
+
 Reproduce direct typed binding, help without input, and missing, malformed
 and excess inputs with `cargo test -p coconsole --test standalone_root --locked`.
 This fixture feeds normalized positional tokens to the generated binder and

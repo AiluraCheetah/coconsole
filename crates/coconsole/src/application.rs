@@ -3,16 +3,54 @@
 use std::process::ExitCode;
 
 use coconsole_container::FrozenServices;
-use coconsole_core::ApplicationIdentity;
+use coconsole_core::{ApplicationIdentity, metadata::CommandName};
 
 use crate::{
     CommandSet,
-    commands::{CommandDescriptor, RegistrationError, validate_inputs},
+    commands::{CommandDescriptor, RegistrationError, validate_single_command},
     execution::{execute_application, execute_root},
     text_output::write_process_result,
 };
 
+/// The invocation name supplied at the root must be one CLI token, exactly
+/// like a command spelling: composition fails before any parser or handler
+/// sees the application when it is empty, an option, or contains whitespace.
+fn validate_application_name(name: &str) -> Result<(), RegistrationError> {
+    if CommandName::new(name).is_cli_token() {
+        Ok(())
+    } else {
+        Err(RegistrationError::InvalidApplicationName {
+            name: name.to_owned(),
+        })
+    }
+}
+
 /// Starts composing a declarative root or explicitly registered command tree.
+///
+/// This is the one explicit entrypoint for application composition.
+/// `Application::new` receives the invocation name; optional `.version(..)`
+/// and `.services(..)` supply root metadata and the frozen service registry;
+/// exactly one terminal selection completes the composition:
+///
+/// - [`root`](Self::root) selects one generated command declaration as a
+///   standalone root without subcommands.
+/// - [`commands`](Self::commands) selects a tree already validated by
+///   [`Commands::compose`](crate::Commands::compose).
+///
+/// Both selections validate before publishing: the application name must be
+/// a single non-option token, a root declaration must satisfy the same
+/// spelling, collision, and input rules as explicit registration, and a
+/// command tree arrives validated by `Commands::compose`. Those checks
+/// report [`RegistrationError`] at selection time. Parser-specific checks
+/// (such as rejecting reserved option spellings) still run when the parser
+/// is built at the start of execution, before any handler runs. Composition
+/// runs no handler and constructs no service; injected parameters resolve
+/// only for the selected leaf, after CLI binding.
+///
+/// An empty command tree is a valid composition with no leaf to invoke:
+/// `--help` displays the root, and when `.version(..)` is supplied
+/// `--version`/`-V` displays the version; any other invocation is a usage
+/// error.
 pub struct Application {
     identity: ApplicationIdentity,
     version: Option<String>,
@@ -51,17 +89,29 @@ impl Application {
     }
 
     /// Select the command tree validated by `Commands::compose`.
-    pub fn commands(self, commands: CommandSet) -> CommandApplication {
-        CommandApplication {
+    ///
+    /// The set is already validated by `Commands::compose`; this root checks
+    /// the application name supplied through `Application::new`, so an
+    /// invalid composed application is reported here, before execution,
+    /// rather than when the parser is built. An empty set is a valid
+    /// composition with no leaf to invoke: `--help` displays the root and,
+    /// when `.version(..)` is supplied, `--version`/`-V` displays the
+    /// version; any other invocation is a usage error.
+    pub fn commands(self, commands: CommandSet) -> Result<CommandApplication, RegistrationError> {
+        validate_application_name(self.identity.name())?;
+        Ok(CommandApplication {
             application: self,
             commands,
-        }
+        })
     }
 
     /// Select one `#[command]` companion as the root, without a subcommand.
     ///
-    /// This consumes the draft and validates the command's effective inputs
-    /// without parsing any arguments or invoking the handler.
+    /// This consumes the draft and validates the application name and the
+    /// declaration — effective name and alias spellings, collisions within
+    /// the declaration, and CLI inputs, under the same rules
+    /// [`Commands::compose`](crate::Commands::compose) applies — without
+    /// parsing any arguments or invoking the handler.
     ///
     /// A raw handler cannot replace the generated declaration:
     ///
@@ -75,7 +125,8 @@ impl Application {
         self,
         descriptor: CommandDescriptor<D>,
     ) -> Result<RootApplication<D>, RegistrationError> {
-        validate_inputs(&descriptor.metadata())?;
+        validate_application_name(self.identity.name())?;
+        validate_single_command(&descriptor.metadata())?;
         Ok(RootApplication {
             application: self,
             descriptor,
