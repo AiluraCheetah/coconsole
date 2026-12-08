@@ -13,6 +13,7 @@ name: Rust CI
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - ".github/workflows/rust-ci.yml"
+      - ".github/workflows/**"
       - "scripts/**"
   push:
     branches: [main]
@@ -22,6 +23,7 @@ name: Rust CI
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - ".github/workflows/rust-ci.yml"
+      - ".github/workflows/**"
       - "scripts/**"
 
 permissions:
