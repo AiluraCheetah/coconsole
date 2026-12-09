@@ -271,6 +271,7 @@ pub struct PublicInput<'a> {
     kind: InputKind<'a>,
     validation: Validation,
     rules: Option<FlagRules<'a>>,
+    help: Option<&'a str>,
 }
 
 impl<'a> PublicInput<'a> {
@@ -281,6 +282,7 @@ impl<'a> PublicInput<'a> {
             kind,
             validation,
             rules: None,
+            help: None,
         }
     }
 
@@ -288,6 +290,17 @@ impl<'a> PublicInput<'a> {
     pub const fn with_flag_rules(mut self, rules: FlagRules<'a>) -> Self {
         self.rules = Some(rules);
         self
+    }
+
+    /// Attach author-declared help text for this input.
+    pub const fn with_help(mut self, help: &'a str) -> Self {
+        self.help = Some(help);
+        self
+    }
+
+    /// Author-declared help text for this input, if any.
+    pub const fn help(&self) -> Option<&'a str> {
+        self.help
     }
 
     /// Rules authored for this option, if any.

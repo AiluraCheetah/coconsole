@@ -225,6 +225,24 @@ Clap wiring consumes the same metadata, including declared defaults.
 Repeatable value flags are planned Stage 03 work (03.20); counts and negation
 remain undefined by this slice.
 
+Per-argument help text (#253, specified under plan 09.09) is declarative
+metadata, not extracted documentation and not post-processing of rendered
+help. A positional MAY declare it with `#[arg(help = "...")]` and a named
+option with `#[flag(help = "...")]`, combinable with the existing flag
+options; the same syntax applies to `#[derive(Args)]` fields. No other
+`#[arg(...)]` options are defined by this slice, and unsupported options
+remain compile errors. The value MUST be a string literal and MAY be
+declared at most once per input. It is carried as optional canonical
+metadata (ADR-21) so the parser, help and future introspection consume the
+same source. When declared, generated help MUST render it for that
+positional or flag; when absent, help MUST render exactly as without this
+syntax, with no placeholder text invented. Declared text takes precedence
+over framework-synthesized help for the same input (for example the
+global-option note), which applies only when no text is declared. This does
+not specify extraction of documentation from declarations (09.01), help
+layout beyond rendering declared text (09.09), localization, shell
+completion (09.10), or JSON disclosure of the text (09.04 / POC-06).
+
 **Illustrative Rust (uncompiled; not a finalized signature or API):**
 
 ```rust

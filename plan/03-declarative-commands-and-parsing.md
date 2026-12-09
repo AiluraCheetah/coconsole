@@ -30,7 +30,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 03.12 | Root commands | Applications without subcommands |
 | 03.13 | Global options | Global flags and collision detection |
 | 03.14 | Clap adapter | Metadata-to-parser transformation |
-| 03.15 | Built-in commands and options | Help, version and reserved conventions |
+| 03.15 | Built-in commands and options | Help, version and reserved conventions; per-argument help-text source is specified under 09.09 (#253) |
 | 03.16 | Compile-time diagnostics | Actionable compilation errors |
 | 03.17 | Declarative facade | First working declarative application |
 | 03.20 | Repeatable value flags | Repeated occurrences for `Vec<T>` or equivalent repeated-occurrence flags, with metadata cardinality and consistent parser/help behavior ([#219](https://github.com/ailuracollective/coconsole/issues/219) remainder) |

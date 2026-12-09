@@ -380,7 +380,7 @@ fn needs_value(input: &PublicInput<'_>) -> bool {
 fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
     let name = input.name().as_str();
     let arg = Arg::new(name);
-    match input.kind() {
+    let mut arg = match input.kind() {
         InputKind::Positional => arg.value_name(name).required(true),
         InputKind::Flag {
             mode,
@@ -412,5 +412,11 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
             }
         }
         InputKind::Group { .. } => unreachable!("scope inputs are flattened"),
+    };
+    // Declared help text replaces any synthesized note for this input; inputs
+    // without declared text keep today's rendering exactly.
+    if let Some(help) = input.help() {
+        arg = arg.help(help);
     }
+    arg
 }

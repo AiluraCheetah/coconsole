@@ -34,6 +34,20 @@ fn build(#[args] inputs: BuildInputs) {
     assert!(inputs.release);
 }
 
+#[command]
+fn greet(
+    #[arg(help = "Name to greet")] name: String,
+    #[flag(short = 's', help = "Shout the greeting")] shout: bool,
+    #[flag] quiet: bool,
+) -> String {
+    let _ = quiet;
+    if shout {
+        format!("HELLO {name}")
+    } else {
+        format!("Hello {name}")
+    }
+}
+
 fn tree() -> coconsole::CommandSet {
     Commands::compose(|commands| {
         commands.group("project", |commands| {
@@ -274,4 +288,47 @@ fn rejects_invalid_metadata_before_clap_builds_any_scope() {
         assert_eq!(error.exit_code(), 1);
         assert!(error.message().contains(message), "{error}");
     }
+}
+
+#[test]
+fn declared_help_text_renders_for_positional_and_flag() {
+    let root = Application::new("tool").root(greet::COMMAND).unwrap();
+    let parser = Parser::root(&root).unwrap();
+    let help = parser.help(&[]).unwrap();
+    for text in ["<name>", "Name to greet", "--shout", "Shout the greeting"] {
+        assert!(help.contains(text), "{help}");
+    }
+
+    // Declared help is metadata: arguments without it carry none.
+    let declaration = greet::COMMAND.__typed();
+    let inputs = declaration.declaration().meta().inputs();
+    let declared: Vec<Option<&str>> = inputs.iter().map(|input| input.help()).collect();
+    assert_eq!(
+        declared,
+        [Some("Name to greet"), Some("Shout the greeting"), None]
+    );
+
+    // Binding is unchanged by the extra metadata.
+    let inputs = invocation(parser.parse(["tool", "-s", "Ada"]).unwrap());
+    let (name,) = greet::COMMAND
+        .__parse_positionals(inputs.positionals())
+        .unwrap();
+    let (shout, quiet) = greet::COMMAND
+        .__parse_flags(|name| inputs.option(name))
+        .unwrap();
+    assert_eq!(greet(name, shout, quiet), "HELLO Ada");
+}
+
+#[test]
+fn declared_help_text_takes_precedence_over_synthesized_global_note() {
+    const TOKEN: PublicInput<'static> =
+        option("token", FlagMode::Value, None, &[]).with_help("Access token");
+    let parser = Parser::nested("app", &tree(), &[TOKEN]).unwrap();
+    let leaf_help = parser.help(&["project", "ci", "build"]).unwrap();
+    assert!(leaf_help.contains("--token"), "{leaf_help}");
+    assert!(leaf_help.contains("Access token"), "{leaf_help}");
+    assert!(
+        !leaf_help.contains("Required when invoking a command"),
+        "{leaf_help}"
+    );
 }

@@ -16,6 +16,7 @@ pub(crate) struct Input<'a> {
     name: LitStr,
     ty: &'a Type,
     kind: Kind,
+    help: Option<LitStr>,
 }
 
 enum Kind {
@@ -51,6 +52,7 @@ struct FlagSpellings {
     conflicts: Vec<LitStr>,
     requires: Vec<LitStr>,
     default: Option<LitStr>,
+    help: Option<LitStr>,
 }
 
 fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
@@ -74,6 +76,7 @@ fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
     let mut conflicts_seen = false;
     let mut requires_seen = false;
     let mut default_seen = false;
+    let mut help_seen = false;
     for option in options {
         let Meta::NameValue(pair) = &option else {
             return Err(support::unsupported(
@@ -141,10 +144,29 @@ fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
             }
             default_seen = true;
             spellings.default = Some(default_literal(pair)?);
+        } else if pair.path.is_ident("help") {
+            if help_seen {
+                return Err(support::unsupported(
+                    &pair.path,
+                    "help option declared more than once",
+                ));
+            }
+            help_seen = true;
+            let Expr::Lit(syn::ExprLit {
+                lit: Lit::Str(value),
+                ..
+            }) = &pair.value
+            else {
+                return Err(support::unsupported(
+                    &pair.value,
+                    "help text must be a string literal",
+                ));
+            };
+            spellings.help = Some(value.clone());
         } else {
             return Err(support::unsupported(
                 &pair.path,
-                "only 'short', 'aliases', 'conflicts', 'requires' and 'default' are supported on #[flag]",
+                "only 'short', 'aliases', 'conflicts', 'requires', 'default' and 'help' are supported on #[flag]",
             ));
         }
     }
@@ -296,11 +318,15 @@ fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
             })
         }
     };
+    let help = input
+        .help
+        .as_ref()
+        .map_or_else(TokenStream::new, |help| quote!(.with_help(#help)));
     quote!(#facade::__internal::PublicInput::new(
         #facade::__internal::CommandName::new(#name),
         #kind,
         #facade::__internal::Validation::None,
-    ) #rules)
+    ) #rules #help)
 }
 
 /// Validate declared flag rules before any parameter is bound.
@@ -394,7 +420,12 @@ pub(crate) fn bind_value(
     pos: &Ident,
     flags: &Ident,
 ) -> TokenStream {
-    let Input { name, ty, kind } = input;
+    let Input {
+        name,
+        ty,
+        kind,
+        help: _,
+    } = input;
     let span = ty.span();
     match kind {
         Kind::Positional => {

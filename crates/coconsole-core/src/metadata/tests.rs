@@ -282,3 +282,17 @@ fn metadata_can_be_carried_as_command_declaration() {
         Validation::CustomUnrepresentable
     );
 }
+
+#[test]
+fn public_input_help_text_is_optional_metadata() {
+    const PLAIN: PublicInput<'static> = PublicInput::new(
+        CommandName::new("name"),
+        InputKind::Positional,
+        Validation::None,
+    );
+    const DOCUMENTED: PublicInput<'static> = PLAIN.with_help("Name to greet");
+
+    assert_eq!(PLAIN.help(), None);
+    assert_eq!(DOCUMENTED.help(), Some("Name to greet"));
+    assert_eq!(DOCUMENTED.name().as_str(), "name");
+}

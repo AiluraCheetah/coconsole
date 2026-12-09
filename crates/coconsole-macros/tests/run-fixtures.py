@@ -179,10 +179,20 @@ def main():
             errors={
                 ("use only one input marker per command parameter", 7, b"#[flag]"),
                 ("duplicate positional argument name", 14, b"r#value"),
-                ("use bare #[arg] for a required positional", 18, b'#[arg(default = "value")]'),
+                ("only 'help' is supported on #[arg]", 18, b'default'),
             },
         )
         run_case(work / "flags", work / "target", "renamed_facade", "flags.rs")
+        run_case(work / "help-text", work / "target", "renamed_facade", "help-text.rs")
+        run_case(
+            work / "invalid-help", work / "target", "renamed_facade", "invalid-help.rs",
+            errors={
+                ("help text must be a string literal", 4, b"42"),
+                ("only 'help' is supported on #[arg]", 7, b"short"),
+                ("help option declared more than once", 10, b"help"),
+                ("help text must be a string literal", 13, b"42"),
+            },
+        )
         run_case(
             work / "flag-conflicts", work / "target", "renamed_facade", "flag-conflicts.rs",
             errors={

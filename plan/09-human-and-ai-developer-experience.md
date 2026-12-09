@@ -16,7 +16,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 | ID | Substage | Deliverable / responsibility |
 | --- | --- | --- |
-| 09.01 | Documentation metadata | Extract documentation from declarations |
+| 09.01 | Documentation metadata | Extract documentation from declarations (per-argument help text is author-declared metadata under 09.09, not extracted documentation) |
 | 09.02 | Effective command metadata | Metadata after composition |
 | 09.03 | Command introspection | Discover available commands |
 | 09.04 | JSON introspection | Basic machine metadata |
@@ -24,7 +24,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 09.06 | JSON Schema integration | Optional schemas |
 | 09.07 | Custom validation representation | Mark nonrepresentable constraints |
 | 09.08 | Metadata consistency | Clap behavior parity |
-| 09.09 | Human-readable help | Consistent help |
+| 09.09 | Human-readable help | Consistent help, including rendering author-declared per-argument help text from `#[arg(help = "...")]` / `#[flag(help = "...")]` (#253) |
 | 09.10 | Shell completion | Metadata-based completion |
 | 09.11 | Agent execution conventions | Automation contracts |
 | 09.12 | Diagnostic improvements | Actionable diagnostics |
