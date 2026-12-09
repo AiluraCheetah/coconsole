@@ -1,0 +1,200 @@
+//! Explicit lifecycle hook registration, separate from dispatch.
+//!
+//! The `#[before]`, `#[after]`, and `#[finally]` attributes emit one
+//! [`HookDescriptor`] companion per annotated function. Registering those
+//! companions through [`Hooks`] preserves registration order in a validated
+//! [`HookSet`]; adapters and dispatch semantics land in later issues (#205
+//! onward) and are not decided by this descriptor contract.
+
+use core::fmt;
+
+use coconsole_core::command::ExecutionMode;
+use coconsole_core::lifecycle::{HookKind, HookMetadata};
+
+/// Opaque companion emitted by a lifecycle hook attribute.
+///
+/// Its fields are not available to consumer code.
+///
+/// ```compile_fail,E0451
+/// use coconsole::__internal::{ExecutionMode, HookDescriptor, HookMetadata};
+///
+/// fn read(_: &()) -> HookMetadata<'static> { unreachable!() }
+/// let _ = HookDescriptor { declaration: (), read_metadata: read, mode: ExecutionMode::Sync };
+/// ```
+#[doc(hidden)]
+pub struct HookDescriptor<D> {
+    declaration: D,
+    read_metadata: fn(&D) -> HookMetadata<'static>,
+    mode: ExecutionMode,
+}
+
+impl<D> HookDescriptor<D> {
+    pub(crate) fn metadata(&self) -> HookMetadata<'static> {
+        (self.read_metadata)(&self.declaration)
+    }
+
+    /// The execution mode represented by the annotated hook function.
+    pub const fn execution_mode(&self) -> ExecutionMode {
+        self.mode
+    }
+}
+
+impl<D> core::ops::Deref for HookDescriptor<D> {
+    type Target = D;
+
+    fn deref(&self) -> &D {
+        &self.declaration
+    }
+}
+
+/// Constructor for macro expansions; not a supported manual registration API.
+#[doc(hidden)]
+pub const fn generated_hook<D>(
+    declaration: D,
+    read_metadata: fn(&D) -> HookMetadata<'static>,
+    mode: ExecutionMode,
+) -> HookDescriptor<D> {
+    HookDescriptor {
+        declaration,
+        read_metadata,
+        mode,
+    }
+}
+
+/// One registered hook's erased metadata, in registration order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HookEntry {
+    declared_name: &'static str,
+    kind: HookKind,
+    mode: ExecutionMode,
+}
+
+impl HookEntry {
+    /// The Rust name of the annotated hook function.
+    pub const fn declared_name(&self) -> &'static str {
+        self.declared_name
+    }
+
+    /// The lifecycle kind declared for this hook.
+    pub const fn kind(&self) -> HookKind {
+        self.kind
+    }
+
+    /// The execution mode of the annotated hook function.
+    pub const fn mode(&self) -> ExecutionMode {
+        self.mode
+    }
+}
+
+/// Collects hook declarations explicitly during application composition.
+#[derive(Debug, Default)]
+pub struct Hooks {
+    entries: Vec<HookEntry>,
+}
+
+impl Hooks {
+    /// Run an explicit registration function and publish only a valid set.
+    pub fn compose(register: impl FnOnce(&mut Self)) -> Result<HookSet, HookRegistrationError> {
+        let mut hooks = Self::default();
+        register(&mut hooks);
+        hooks.validate()?;
+        Ok(HookSet {
+            entries: hooks.entries,
+        })
+    }
+
+    /// Include the companion declaration emitted by a hook attribute.
+    ///
+    /// An ordinary function is not a registration descriptor:
+    ///
+    /// ```compile_fail
+    /// use coconsole::Hooks;
+    ///
+    /// fn raw_hook() -> Result<(), coconsole::CommandError> { Ok(()) }
+    /// let _ = Hooks::compose(|hooks| hooks.register(raw_hook));
+    /// ```
+    pub fn register<D>(&mut self, descriptor: HookDescriptor<D>) {
+        let metadata = descriptor.metadata();
+        self.entries.push(HookEntry {
+            declared_name: metadata.declared_name(),
+            kind: metadata.kind(),
+            mode: descriptor.execution_mode(),
+        });
+    }
+
+    fn validate(&self) -> Result<(), HookRegistrationError> {
+        for (index, entry) in self.entries.iter().enumerate() {
+            if self.entries[..index].iter().any(|earlier| {
+                earlier.kind == entry.kind && earlier.declared_name == entry.declared_name
+            }) {
+                return Err(HookRegistrationError::DuplicateRegistration {
+                    kind: entry.kind,
+                    name: entry.declared_name,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A validated set of lifecycle hooks in explicit registration order.
+#[derive(Debug)]
+pub struct HookSet {
+    entries: Vec<HookEntry>,
+}
+
+impl HookSet {
+    /// Registered hooks in registration order.
+    pub fn entries(&self) -> &[HookEntry] {
+        &self.entries
+    }
+
+    /// Number of registered hooks.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether no hooks were registered.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Hooks of one kind, preserving registration order.
+    pub fn for_kind(&self, kind: HookKind) -> impl Iterator<Item = &HookEntry> + '_ {
+        self.entries.iter().filter(move |entry| entry.kind == kind)
+    }
+}
+
+/// Invalid hook registrations prevented the hook set from being published.
+#[derive(Debug, PartialEq, Eq)]
+pub enum HookRegistrationError {
+    /// Two declarations claimed the same hook kind and declared name.
+    DuplicateRegistration {
+        /// The disputed lifecycle kind.
+        kind: HookKind,
+        /// The disputed Rust function name.
+        name: &'static str,
+    },
+}
+
+fn kind_name(kind: HookKind) -> &'static str {
+    match kind {
+        HookKind::Before => "before",
+        HookKind::After => "after",
+        HookKind::Finally => "finally",
+    }
+}
+
+impl fmt::Display for HookRegistrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DuplicateRegistration { kind, name } => write!(
+                f,
+                "duplicate lifecycle hook registration: {} hook '{name}' is already registered",
+                kind_name(*kind),
+            ),
+        }
+    }
+}
+
+impl std::error::Error for HookRegistrationError {}

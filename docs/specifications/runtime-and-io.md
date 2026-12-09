@@ -112,6 +112,20 @@ Exact hook pairing/eligibility, adapter inputs, cancellation points, and
 the effect of after/finalization failures without an existing primary error
 need evidence. Output timing relative to finalization is not decided.
 
+**Hook descriptors (implemented).** `#[before]`, `#[after]`, and `#[finally]`
+on a sync or async function preserve the function and emit a typed
+`HookDescriptor` companion (`<name>::HOOK`) carrying `HookMetadata` (declared
+name, kind) and the execution mode. Supported parameters are none or owned
+dependency parameters (the command injection classification, without CLI
+markers or borrowed parameters); the return must be
+`Result<(), CommandError>`, and unsupported shapes are rejected by the macro
+with spanned diagnostics. Register companions through
+`Hooks::register`/`Hooks::compose` to obtain an ordered `HookSet`;
+registering the same (kind, name) twice is rejected at compose. Adapter
+inputs — including how an execution context would reach a hook — remain
+`[⚠️ UNVERIFIED]` and open per SPEC-15, to be decided in #205 (generated
+adapters) and #206–#208 (dispatch), not by these descriptors.
+
 ### SPEC-16
 
 **Stream roles.** Expose a composed `Console` facade. Use stdin for input,

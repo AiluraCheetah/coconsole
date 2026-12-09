@@ -98,6 +98,45 @@ def main():
             "descriptor-collision.rs",
             errors={("the name `descriptor` is defined multiple times", 7, b"fn descriptor()")},
         )
+        run_case(work / "descriptor-hooks", work / "target", "renamed_facade", "descriptor-hooks.rs")
+        run_case(
+            work / "invalid-hooks", work / "target", "renamed_facade", "invalid-hooks.rs",
+            errors={
+                ("lifecycle hooks cannot declare generic parameters", 4, b"<T>"),
+                ("borrowed hook parameters are unsupported; use an owned parameter type", 9, b"&u32"),
+                ("lifecycle hooks cannot be unsafe", 14, b"unsafe"),
+                ("lifecycle hooks do not accept command input markers; declare only owned hook parameters", 19, b"#[flag]"),
+                ("lifecycle hooks must return Result<(), CommandError>", 24, b"no_return"),
+                ("lifecycle hooks must return Result<(), CommandError>", 27, b"String"),
+                ("lifecycle hooks cannot declare an explicit ABI", 32, b'extern "C"'),
+                ("#[before] does not accept options", 36, b"extra"),
+                ("lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation", 42, b"#[after]"),
+                ("use a named hook parameter without destructuring", 48, b"(a, b)"),
+                ("lifecycle hooks cannot take a self receiver", 54, b"self"),
+                ("#[finally] requires a hook function", 59, b"pub struct NotAFunction;"),
+                ("a command handler may have only one #[command], #[before], #[after], or #[finally] activation", 62, b"#[before]"),
+                ("borrowed hook parameters are unsupported; use an owned parameter type", 68, b"&renamed_facade::ExecutionContext"),
+                ("lifecycle hooks must return Result<(), CommandError>", 74, b"Result<(), String>"),
+                ("lifecycle hooks must return Result<(), CommandError>", 79, b"Result<u8, CommandError>"),
+                ("lifecycle hooks must return Result<(), CommandError>", 85, b"Result<(), Alias>"),
+                ("lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported", 90, b"_"),
+                ("lifecycle hooks cannot have a where clause", 97, b"where\n    u32: Sized,"),
+                ("lifecycle hooks cannot be const functions", 104, b"const"),
+                ("conditional hook parameters are not supported", 109, b"#[cfg(any())]"),
+                ("lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation", 115, b"#[before]"),
+                ("lifecycle hooks cannot be variadic", 121, b"values: ..."),
+            },
+        )
+        run_case(
+            work / "hook-gates", work / "target", "renamed_facade", "hook-gates.rs",
+            errors={
+                ("cannot find function `disabled` in this scope", 28, b"disabled"),
+                ("cannot find module or crate `disabled` in this scope", 29, b"disabled"),
+                ("cannot find function `disabled_nested` in this scope", 30, b"disabled_nested"),
+                ("cannot find module or crate `disabled_nested` in this scope", 31, b"disabled_nested"),
+                ("module `private` is private", 32, b"private"),
+            },
+        )
         run_case(work / "command", work / "target", "renamed_facade", "command.rs")
         run_case(work / "service", work / "target", "renamed_facade", "service.rs")
         run_case(work / "singleton", work / "target", "renamed_facade", "singleton.rs")

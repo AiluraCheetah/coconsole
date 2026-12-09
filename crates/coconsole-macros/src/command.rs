@@ -50,6 +50,16 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             "duplicate #[command] activation; keep only one command attribute",
         ));
     }
+    if let Some(attribute) = function
+        .attrs
+        .iter()
+        .find(|attr| activates_hook(attr.path(), &facade))
+    {
+        return Err(support::unsupported(
+            attribute,
+            "a command handler may have only one #[command], #[before], #[after], or #[finally] activation",
+        ));
+    }
     let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
     let metadata_inputs = inputs::metadata(&public_inputs, &facade);
     let checks = inputs::check_group_scope(&public_inputs, &facade);
@@ -277,6 +287,25 @@ fn string_literal(expr: &Expr, message: &str) -> Result<LitStr> {
     } else {
         Err(support::unsupported(expr, message))
     }
+}
+
+fn activates_hook(path: &Path, facade: &Path) -> bool {
+    fn is_hook(ident: &syn::Ident) -> bool {
+        ident == "before" || ident == "after" || ident == "finally"
+    }
+    if path.is_ident("before") || path.is_ident("after") || path.is_ident("finally") {
+        return true;
+    }
+    let mut segments = path.segments.iter();
+    let Some((namespace, hook)) = segments.next().zip(segments.next()) else {
+        return false;
+    };
+    segments.next().is_none()
+        && facade
+            .segments
+            .last()
+            .is_some_and(|alias| alias.ident == namespace.ident)
+        && is_hook(&hook.ident)
 }
 
 fn activates_command(path: &Path, facade: &Path) -> bool {

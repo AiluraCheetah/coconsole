@@ -7,6 +7,7 @@ use syn::{Item, parse_macro_input};
 mod command;
 mod derive_args;
 mod descriptor;
+mod hook;
 mod inputs;
 mod service;
 mod signature;
@@ -82,6 +83,42 @@ pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
         )),
     };
     expanded
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
+/// Declare a before lifecycle hook on a function and emit its typed descriptor.
+///
+/// The function takes no parameters or owned dependency parameters only and
+/// returns `Result<(), CommandError>`. Register the generated
+/// `<name>::HOOK` companion through `Hooks::register`; dispatch order and
+/// adapters are later lifecycle stages, not part of this descriptor.
+#[proc_macro_attribute]
+pub fn before(args: TokenStream, item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as Item);
+    hook::expand_item(args.into(), item, "before")
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
+/// Declare an after lifecycle hook on a function and emit its typed descriptor.
+///
+/// See [`before`] for the supported signature and registration contract.
+#[proc_macro_attribute]
+pub fn after(args: TokenStream, item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as Item);
+    hook::expand_item(args.into(), item, "after")
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
+/// Declare a finally lifecycle hook on a function and emit its typed descriptor.
+///
+/// See [`before`] for the supported signature and registration contract.
+#[proc_macro_attribute]
+pub fn finally(args: TokenStream, item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as Item);
+    hook::expand_item(args.into(), item, "finally")
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }

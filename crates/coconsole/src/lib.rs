@@ -1,6 +1,6 @@
 //! Public declarative facade for Coconsole.
 
-pub use coconsole_macros::{Args, command, service};
+pub use coconsole_macros::{Args, after, before, command, finally, service};
 
 /// Declare a singleton constructor. Named trait views use
 /// `#[singleton(bind(key = dyn Trait))]`.
@@ -28,6 +28,10 @@ pub use coconsole_macros::{Args, command, service};
 /// ```
 pub use coconsole_macros::singleton;
 pub use commands::{CommandSet, Commands, RegistrationError};
+pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
+
+pub use coconsole_core::error::CommandError;
+pub use coconsole_core::lifecycle::{ExecutionContext, HookKind, LifecyclePhase};
 
 pub use application::{Application, CommandApplication, RootApplication};
 pub use coconsole_container::{
@@ -40,6 +44,7 @@ mod application;
 mod commands;
 mod execution;
 mod flag_rules;
+mod hooks;
 mod parser;
 mod text_output;
 
@@ -68,6 +73,7 @@ pub mod __internal {
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };
+    pub use crate::hooks::{HookDescriptor, generated_hook};
     pub use crate::parser::{Invocation, ParseOutcome, Parser};
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
@@ -92,7 +98,10 @@ pub mod __internal {
         erase_error, erase_trait_resolution_error, generated_binding, generated_binding_with_async,
     };
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
-    pub use coconsole_core::lifecycle::{ExecutionContext, LifecyclePhase};
+    pub use coconsole_core::lifecycle::{
+        AsyncHook, ExecutionContext, HookDeclaration, HookKind, HookMetadata, LifecyclePhase,
+        SyncHook,
+    };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 
     type GroupBinder<T> = for<'a> fn(
