@@ -7,8 +7,9 @@
 //! through [`Hooks`] preserves registration order in a validated
 //! [`HookSet`], which applications supply through
 //! [`Application::hooks`](crate::Application::hooks). Before hooks are
-//! dispatched in registration order before the handler (#206); after and
-//! finally dispatch follow in #207/#208.
+//! dispatched in registration order before the handler (#206); after hooks
+//! are dispatched in reverse registration order once the handler outcome
+//! exists (#207); finally dispatch follows in #208.
 
 use core::fmt;
 use std::future::Future;

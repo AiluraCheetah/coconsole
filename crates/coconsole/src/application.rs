@@ -107,9 +107,14 @@ impl Application {
     /// do not run. An asynchronous before hook on the synchronous path is
     /// rejected without being polled — use [`run_async`](RootApplication::run_async)
     /// there — while synchronous hooks run inline on the asynchronous path.
-    /// Help and version run no hooks. After and finally hooks are stored in
-    /// the set but their dispatch lands separately (#207/#208). Calling this
-    /// twice replaces the previously supplied set.
+    /// Help and version run no hooks. Once the handler outcome exists,
+    /// after hooks run in reverse registration order on every entry point
+    /// and leave that outcome unchanged; hooks receive only the frozen
+    /// service registry, never the outcome itself. An asynchronous after
+    /// hook never runs on the synchronous path, while synchronous after
+    /// hooks still run. Finally hooks are stored in the set but their
+    /// dispatch lands separately (#208). Calling this twice replaces the
+    /// previously supplied set.
     pub fn hooks(mut self, hooks: HookSet) -> Self {
         self.hooks = Some(hooks);
         self

@@ -149,11 +149,30 @@ dispatch — later before hooks and the handler never run — and the hook's
 version invocations run no hooks. The invocation context stays
 dispatcher-owned: it starts at `Before`, advances to `Handler` only once
 every before hook has succeeded, and to `After` once the handler outcome
-exists; it is not delivered to hook adapters. After/finally dispatch
-(#207/#208) and secondary-failure reporting (#209) are still pending:
-those kinds can be registered in the set, but dispatch does not run them
-yet. Verify with `cargo test -p coconsole --test before_hook_dispatch --locked`
-and, with the Tokio feature, `--test before_hook_tokio`.
+exists; it is not delivered to hook adapters. Finally dispatch (#208) and
+secondary-failure reporting (#209) are still pending: finally hooks can be
+registered in the set, but dispatch does not run them yet. Verify with
+`cargo test -p coconsole --test before_hook_dispatch --locked` and, with
+the Tokio feature, `--test before_hook_tokio`.
+
+**After-hook dispatch (implemented, #207).** Once the handler outcome
+exists — successful, a boxed command-result failure, or an adapter
+failure — dispatch runs the registered after hooks in reverse
+registration order at the `After` phase boundary, on the synchronous,
+asynchronous, and Tokio paths alike (root and nested). After hooks
+receive the frozen registry only, like before hooks; the outcome is not
+passed to them and they cannot mutate it. Every registered after hook
+runs: an individual after-hook failure never replaces the primary result
+or error and never skips the remaining hooks, for both successful and
+failed handlers. On the synchronous path an asynchronous after hook is
+never polled and does not run (polling would switch modes; rejecting it
+would replace the primary outcome), while synchronous after hooks still
+run in reverse order. A failed before hook, a globals-binding failure,
+and help/version produce no handler outcome, so no after hooks run there.
+After-hook failures are not yet exposed to callers: retaining them as
+secondary failures is #209. Verify with
+`cargo test -p coconsole --test after_hook_dispatch --locked` and, with
+the Tokio feature, `--test after_hook_tokio`.
 
 ### SPEC-16
 
