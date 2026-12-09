@@ -690,4 +690,53 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn declared_globals_install_once_and_validate_duplicates_and_nesting() {
+        fn flags() -> GlobalFlags {
+            crate::execution::generated_globals(&[], |_| Ok(Box::new(())))
+        }
+
+        let mut commands = Commands::empty();
+        assert!(commands.scope.global_flags().is_none());
+        declare_console_globals(&mut commands, flags());
+        let installed = commands
+            .scope
+            .global_flags()
+            .expect("one declared global group");
+        assert!(installed.inputs.is_empty());
+        assert!(commands.scope.validate(true).is_ok());
+
+        declare_console_globals(&mut commands, flags());
+        assert_eq!(
+            commands.scope.validate(true),
+            Err(RegistrationError::DuplicateGlobalGroup)
+        );
+
+        let nested = CommandSet {
+            entries: Vec::new(),
+            globals: DeclaredGlobals::One(flags()),
+        };
+        assert_eq!(
+            nested.validate(false),
+            Err(RegistrationError::NestedGlobalGroup)
+        );
+    }
+
+    #[test]
+    fn registration_error_source_only_exists_for_group_errors() {
+        use std::error::Error as _;
+
+        let grouped = RegistrationError::InGroup {
+            group: "project",
+            source: Box::new(RegistrationError::DuplicateGlobalGroup),
+        };
+        let source = grouped.source().expect("grouped error source");
+        assert_eq!(
+            format!("{source}"),
+            format!("{}", RegistrationError::DuplicateGlobalGroup)
+        );
+
+        assert!(RegistrationError::DuplicateGlobalGroup.source().is_none());
+    }
 }

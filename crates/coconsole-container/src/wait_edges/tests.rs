@@ -362,3 +362,52 @@ fn attempt_scope_clears_the_thread_identity_while_unwinding() {
     assert!(result.is_err());
     assert!(current_attempt().is_none());
 }
+
+#[test]
+fn attempt_and_edge_ids_start_at_one_and_increment() {
+    use super::LeaseKey;
+
+    let c = Coordinator::new();
+    let first = c.attempt();
+    let second = c.attempt();
+    assert_eq!(first.id, 1);
+    assert_eq!(second.id, 2);
+
+    let edge = c
+        .wait_for(
+            &first.identity(),
+            &second.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
+    assert_eq!(edge.edge_id, 1);
+    drop(edge);
+
+    let third = c.attempt();
+    let edge = c
+        .wait_for(
+            &second.identity(),
+            &third.identity(),
+            "svc",
+            LeaseKey { slot: 0, token: 0 },
+        )
+        .unwrap();
+    assert_eq!(third.id, 3);
+    assert_eq!(edge.edge_id, 2);
+}
+
+#[test]
+fn resolution_depth_guard_drop_restores_capacity() {
+    use super::{MAX_RESOLUTION_DEPTH, ResolutionDepthGuard};
+
+    drop(ResolutionDepthGuard::enter().expect("first guard"));
+    let mut guards = Vec::new();
+    for _ in 0..MAX_RESOLUTION_DEPTH {
+        guards.push(ResolutionDepthGuard::enter());
+    }
+    assert!(
+        guards.iter().all(Option::is_some),
+        "a dropped guard must restore the full depth budget"
+    );
+}

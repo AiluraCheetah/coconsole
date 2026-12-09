@@ -832,18 +832,4 @@ fn adapter_impl(
 }
 
 #[cfg(test)]
-mod tests {
-    use syn::Type;
-
-    use super::is_bool;
-
-    #[test]
-    fn grouped_bool_stays_bool() {
-        for source in ["bool", "(bool)", "((bool))", "std::primitive::bool"] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(is_bool(&ty), "{source}");
-        }
-        let other: Type = syn::parse_str("u32").expect("fixture type");
-        assert!(!is_bool(&other));
-    }
-}
+mod tests;

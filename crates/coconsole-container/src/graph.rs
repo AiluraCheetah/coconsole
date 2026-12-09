@@ -467,3 +467,52 @@ fn declared_cycle_path(
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn node(
+        name: &'static str,
+        dependencies: &'static [DependencyRequest],
+        binding_target: Option<&'static str>,
+    ) -> DependencyNode {
+        DependencyNode {
+            name,
+            type_id: TypeId::of::<u32>(),
+            kind: EntryKind::Binding,
+            lifetime: ServiceLifetime::Singleton,
+            constructor_mode: ConstructorMode::Sync,
+            dependencies,
+            binding_target,
+            generated: true,
+        }
+    }
+
+    #[test]
+    fn declared_cycle_through_binding_edges_is_reported() {
+        let a = node("a", &[], Some("b"));
+        let b = node("b", &[], Some("a"));
+        let nodes = BTreeMap::from([("a", &a), ("b", &b)]);
+        assert_eq!(declared_cycle_path(&nodes), Some(vec!["a", "b", "a"]));
+    }
+
+    #[test]
+    fn declared_cycle_through_dependency_edges_is_reported() {
+        const A_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+            crate::ServiceIdentityRef::new("b"),
+            TypeId::of::<u32>(),
+            crate::DependencyOwnership::Shared,
+        )];
+        const B_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+            crate::ServiceIdentityRef::new("a"),
+            TypeId::of::<u32>(),
+            crate::DependencyOwnership::Shared,
+        )];
+        let a = node("a", A_DEPS, None);
+        let b = node("b", B_DEPS, None);
+        let nodes = BTreeMap::from([("a", &a), ("b", &b)]);
+        assert_eq!(declared_cycle_path(&nodes), Some(vec!["a", "b", "a"]));
+    }
+}

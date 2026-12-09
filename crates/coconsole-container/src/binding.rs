@@ -322,3 +322,47 @@ impl FrozenServices {
         resolve(self)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ServiceDescriptorMetadata as _;
+
+    #[test]
+    fn constructor_failure_preserves_message_source_and_send_sync_form() {
+        let send_sync = ConstructorFailure::from_send_sync(Box::new(std::io::Error::other("boom")));
+        assert_eq!(format!("{send_sync}"), "boom");
+        let debug = format!("{send_sync:?}");
+        assert!(debug.contains("ConstructorFailure"), "{debug}");
+        assert!(debug.contains("boom"), "{debug}");
+        let source = <ConstructorFailure as std::error::Error>::source(&send_sync)
+            .expect("send-sync source retained");
+        assert_eq!(format!("{source}"), "boom");
+        let boxed = send_sync
+            .into_send_sync_box()
+            .expect("send-sync form converts");
+        assert_eq!(boxed.to_string(), "boom");
+
+        let plain = ConstructorFailure::from_plain(Box::new(std::io::Error::other("plain")));
+        assert_eq!(format!("{plain}"), "plain");
+        let source = <ConstructorFailure as std::error::Error>::source(&plain)
+            .expect("plain source retained");
+        assert_eq!(format!("{source}"), "plain");
+        assert!(plain.into_send_sync_box().is_none());
+    }
+
+    #[test]
+    fn generated_binding_reports_generated_metadata() {
+        let binding = generated_binding("reader", "svc", TypeId::of::<u32>(), erase_binding_none);
+        assert!(binding.generated());
+        assert!(binding.dependencies().is_empty());
+        assert!(binding.bindings().is_empty());
+        assert_eq!(binding.binding_target(), Some("svc"));
+        assert_eq!(
+            crate::ServiceDescriptorMetadata::type_id(&binding),
+            TypeId::of::<u32>()
+        );
+        assert!(!binding.supports_erased_invoker());
+        assert!(!binding.supports_erased_async_invoker());
+    }
+}

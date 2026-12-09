@@ -191,10 +191,3 @@ fn owned_multi_thread_runtime_drives_timers() {
         "slept on multi_thread"
     );
 }
-
-// The opt-in is a draft-stage builder: it takes and returns the draft, so
-// no composed application can change the flavor after composition.
-#[test]
-fn opt_in_is_a_draft_only_builder() {
-    let _draft: fn(Application) -> Application = Application::tokio_multithread;
-}

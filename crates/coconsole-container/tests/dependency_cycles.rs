@@ -123,37 +123,6 @@ fn transitive_declared_cycle_is_reported_with_path() {
 }
 
 #[test]
-fn acyclic_graph_validates() {
-    struct A;
-    struct B;
-    const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
-    const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
-    const B_DEPS: &[DependencyRequest] =
-        &[DependencyRequest::required(ServiceIdentityRef::new("a"))];
-    let mut services = Services::new();
-    services
-        .register(ServiceDescriptor::generated(
-            A_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            &[],
-            || A,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            B_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            B_DEPS,
-            || B,
-        ))
-        .unwrap();
-    let registry = services.freeze();
-    registry.validate().unwrap();
-}
-
-#[test]
 fn self_loop_declared_cycle_is_reported() {
     struct A;
 

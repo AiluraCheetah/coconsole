@@ -127,3 +127,61 @@ fn builder_errors_remain_distinct_from_a_usable_frozen_registry() {
         Some(&generated)
     );
 }
+
+const NO_DEPS: &[DependencyRequest] = &[];
+
+fn build_one() -> u32 {
+    1
+}
+
+fn descriptor(
+    name: &'static str,
+    lifetime: ServiceLifetime,
+    mode: ConstructorMode,
+    deps: &'static [DependencyRequest],
+    invocation: fn() -> u32,
+    generated: bool,
+) -> ServiceDescriptor<u32, fn() -> u32> {
+    if generated {
+        ServiceDescriptor::generated(ServiceIdentity::new(name), lifetime, mode, deps, invocation)
+    } else {
+        ServiceDescriptor::new(ServiceIdentity::new(name), lifetime, mode, deps, invocation)
+    }
+}
+
+#[test]
+fn registries_report_emptiness_and_names() {
+    let empty = Services::new();
+    assert!(empty.is_empty());
+    let empty_frozen = empty.freeze();
+    assert!(empty_frozen.is_empty());
+    assert!(empty_frozen.dependency_graph().is_empty());
+    assert!(empty_frozen.dependency_graph().nodes().is_empty());
+
+    let mut services = Services::new();
+    services
+        .register(descriptor(
+            "svc",
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            NO_DEPS,
+            build_one,
+            true,
+        ))
+        .unwrap();
+    assert!(!services.is_empty());
+    let frozen = services.freeze();
+    assert!(!frozen.is_empty());
+    let graph = frozen.dependency_graph();
+    assert!(!graph.is_empty());
+    assert_eq!(graph.nodes().len(), 1);
+    assert_eq!(graph.nodes()[0].name, "svc");
+}
+
+#[test]
+fn registry_debug_formats_name_the_registry() {
+    let services = Services::new();
+    assert!(format!("{services:?}").contains("Services"));
+    let frozen = services.freeze();
+    assert!(format!("{frozen:?}").contains("FrozenServices"));
+}

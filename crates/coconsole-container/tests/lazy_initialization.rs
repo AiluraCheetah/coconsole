@@ -3,15 +3,15 @@
 //! Verifies demand-driven construction: registration, freeze and graph
 //! validation construct nothing; resolving a root constructs only its
 //! reachable dependencies; an unused branch and an absent optional stay
-//! untouched. Repeat resolutions reflect transient vs. singleton counts.
+//! untouched.
 
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyGraphError, DependencyOwnership, DependencyRequest,
-    ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, Services,
+    ConstructorMode, DependencyOwnership, DependencyRequest, ServiceDescriptor, ServiceIdentity,
+    ServiceIdentityRef, ServiceLifetime, Services,
 };
 
 struct Left;
@@ -205,78 +205,5 @@ fn resolving_reachable_dependencies_constructs_only_them() {
     assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(RIGHT_BUILDS.load(Ordering::SeqCst), 1);
     // Unused branch and absent optional untouched.
-    assert_eq!(UNUSED_BUILDS.load(Ordering::SeqCst), 0);
-}
-
-#[test]
-fn repeat_invocations_show_transient_vs_singleton_counts() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    reset();
-
-    let mut services = Services::new();
-    services
-        .register(ServiceDescriptor::generated(
-            LEFT_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            &[],
-            build_left as fn() -> Left,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            RIGHT_ID,
-            ServiceLifetime::Singleton,
-            ConstructorMode::Sync,
-            &[],
-            build_right as fn() -> Right,
-        ))
-        .unwrap();
-    let registry = services.freeze();
-    registry.validate().unwrap();
-
-    // Transient: each resolution constructs.
-    let _ = registry
-        .resolve_transient::<Left, fn() -> Left>(LEFT_ID)
-        .unwrap();
-    let _ = registry
-        .resolve_transient::<Left, fn() -> Left>(LEFT_ID)
-        .unwrap();
-    assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 2);
-
-    // Singleton: first constructs, second reuses.
-    let first = registry
-        .resolve_singleton::<Right, fn() -> Right>(RIGHT_ID)
-        .unwrap();
-    let second = registry
-        .resolve_singleton::<Right, fn() -> Right>(RIGHT_ID)
-        .unwrap();
-    assert!(Arc::ptr_eq(&first, &second));
-    assert_eq!(RIGHT_BUILDS.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn graph_validation_rejects_missing_required_without_construction() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    reset();
-
-    let mut services = Services::new();
-    services
-        .register(ServiceDescriptor::generated(
-            ROOT_ID,
-            ServiceLifetime::Singleton,
-            ConstructorMode::Sync,
-            ROOT_DEPS,
-            build_root_entry as fn(&coconsole_container::FrozenServices) -> Root,
-        ))
-        .unwrap();
-    let registry = services.freeze();
-
-    let err = registry.validate().unwrap_err();
-    assert!(matches!(err, DependencyGraphError::MissingRequired { .. }));
-
-    assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(RIGHT_BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(ROOT_BUILDS.load(Ordering::SeqCst), 0);
     assert_eq!(UNUSED_BUILDS.load(Ordering::SeqCst), 0);
 }

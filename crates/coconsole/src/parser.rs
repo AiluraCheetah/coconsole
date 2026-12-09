@@ -420,3 +420,136 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
     }
     arg
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use coconsole_core::metadata::{
+        CommandName, FlagMode, FlagRules, InputKind, PublicInput, Validation,
+    };
+
+    const fn flag(name: &'static str, required: bool) -> PublicInput<'static> {
+        PublicInput::new(
+            CommandName::new(name),
+            InputKind::Flag {
+                mode: FlagMode::Value,
+                short: None,
+                aliases: &[],
+                required,
+            },
+            Validation::None,
+        )
+    }
+
+    #[test]
+    fn scope_with_help_child_is_reserved() {
+        let child = Scope::new("help", &[], &[], &[], None).expect("child scope");
+        let scope = Scope::new("app", &[], &[], &[], Some(vec![child])).expect("root scope");
+
+        let err = scope.validate(true).expect_err("help child reserved");
+        assert!(
+            err.message().contains("reserved subcommand 'help'"),
+            "{}",
+            err.message()
+        );
+    }
+
+    #[test]
+    fn scope_with_help_alias_child_is_reserved() {
+        const HELP_ALIAS: &[CommandName<'static>] = &[CommandName::new("help")];
+        let child = Scope::new("build", HELP_ALIAS, &[], &[], None).expect("child scope");
+        let scope = Scope::new("app", &[], &[], &[], Some(vec![child])).expect("root scope");
+
+        let err = scope.validate(true).expect_err("help alias child reserved");
+        assert!(
+            err.message().contains("reserved subcommand 'help'"),
+            "{}",
+            err.message()
+        );
+    }
+
+    #[test]
+    fn collect_allows_local_option_already_present_as_global() {
+        const GLOBALS: &[PublicInput<'static>] = &[flag("glob", false)];
+        const LOCALS: &[PublicInput<'static>] = &[flag("local", false)];
+        let scope = Scope::new("app", &[], GLOBALS, LOCALS, None).expect("scope");
+        let matches = scope
+            .clap()
+            .try_get_matches_from(["app", "--local", "x"])
+            .expect("matches");
+        let mut invocation = Invocation {
+            path: Vec::new(),
+            positionals: Vec::new(),
+            options: std::collections::BTreeMap::from([("local", Some("pre".to_string()))]),
+        };
+
+        scope
+            .collect(&matches, &mut invocation)
+            .expect("collect ok");
+        assert!(matches!(
+            invocation.option("local"),
+            Some(FlagInput::Value("x"))
+        ));
+    }
+
+    #[test]
+    fn scope_clap_marks_only_the_leading_globals() {
+        const GLOBALS: &[PublicInput<'static>] = &[flag("glob", true)];
+        const LOCALS: &[PublicInput<'static>] = &[flag("local", true)];
+        let scope = Scope::new("app", &[], GLOBALS, LOCALS, None).expect("scope");
+        let command = scope.clap();
+
+        let glob = command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "glob")
+            .expect("global arg");
+        let glob_help = glob
+            .get_help()
+            .map(|help| help.to_string())
+            .unwrap_or_default();
+        assert!(
+            glob_help.contains("Required when invoking a command"),
+            "{glob_help}"
+        );
+        assert!(!glob.is_required_set());
+
+        let local = command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "local")
+            .expect("local arg");
+        assert!(local.is_required_set());
+        let local_help = local
+            .get_help()
+            .map(|help| help.to_string())
+            .unwrap_or_default();
+        assert!(
+            !local_help.contains("Required when invoking a command"),
+            "{local_help}"
+        );
+    }
+
+    #[test]
+    fn check_long_rejects_equals_and_needs_value_tracks_defaults() {
+        assert!(check_long("verbose").is_ok());
+        assert!(check_long("a=b").is_err());
+
+        assert!(needs_value(&flag("count", true)));
+
+        let with_default = flag("count", true).with_flag_rules(FlagRules::new(Some("4"), &[], &[]));
+        assert!(!needs_value(&with_default));
+
+        assert!(!needs_value(&flag("count", false)));
+
+        let switch = PublicInput::new(
+            CommandName::new("loud"),
+            InputKind::Flag {
+                mode: FlagMode::Switch,
+                short: None,
+                aliases: &[],
+                required: true,
+            },
+            Validation::None,
+        );
+        assert!(!needs_value(&switch));
+    }
+}

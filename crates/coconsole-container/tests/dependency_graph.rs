@@ -1,11 +1,15 @@
 //! Static declared dependency graph projection (issue #133).
 
 use std::any::TypeId;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyGraph, DependencyKind, DependencyRequest, ServiceDescriptor,
-    ServiceIdentity, ServiceIdentityRef, ServiceLifetime, Services,
+    ConstructorMode, DependencyGraph, DependencyGraphError, DependencyKind, DependencyNode,
+    DependencyOwnership, DependencyRequest, EntryKind, FrozenServices, GeneratedBinding,
+    ServiceDescriptor, ServiceIdentity, ServiceIdentityRef, ServiceLifetime, Services,
+    TypedAsyncServiceInvoker, TypedInvokeError, erase_binding_none, generated_binding,
 };
 
 struct Db;
@@ -361,4 +365,374 @@ fn successful_mixed_graph_validates() {
     let registry = services.freeze();
     assert!(registry.validate().is_ok());
     // integrated resolution of cache would construct; but validation alone doesn't
+}
+
+const NO_DEPS: &[DependencyRequest] = &[];
+
+const ONE_DEP: &[DependencyRequest] = &[DependencyRequest::required_typed(
+    ServiceIdentityRef::new("db"),
+    TypeId::of::<u32>(),
+    DependencyOwnership::Owned,
+)];
+
+fn build_one() -> u32 {
+    1
+}
+
+fn build_async_one() -> Pin<Box<dyn Future<Output = u32> + Send>> {
+    Box::pin(async move { 1 })
+}
+
+fn invoke_u32_async<'a>(
+    _services: &'a FrozenServices,
+) -> Pin<
+    Box<dyn Future<Output = Result<u32, TypedInvokeError<std::convert::Infallible>>> + Send + 'a>,
+> {
+    Box::pin(async move { Ok(1) })
+}
+
+fn build_sync_root() -> u32 {
+    3
+}
+
+#[allow(dead_code)]
+trait Reader: Send + Sync {
+    fn value(&self) -> u32;
+}
+
+#[allow(dead_code)]
+struct Impl(u32);
+
+impl Reader for Impl {
+    fn value(&self) -> u32 {
+        self.0
+    }
+}
+
+fn invoke_impl_async<'a>(
+    _services: &'a FrozenServices,
+) -> Pin<
+    Box<dyn Future<Output = Result<Impl, TypedInvokeError<std::convert::Infallible>>> + Send + 'a>,
+> {
+    Box::pin(async move { Ok(Impl(9)) })
+}
+
+const IMPL_ASYNC_ID: ServiceIdentity<Impl> = ServiceIdentity::new("implsvc_async");
+
+#[test]
+fn dependency_node_eq_compares_every_field() {
+    let base = DependencyNode {
+        name: "svc",
+        type_id: TypeId::of::<u32>(),
+        kind: EntryKind::Service,
+        lifetime: ServiceLifetime::Transient,
+        constructor_mode: ConstructorMode::Sync,
+        dependencies: NO_DEPS,
+        binding_target: None,
+        generated: true,
+    };
+    assert_eq!(base, base);
+
+    let mut other = base;
+    other.name = "other";
+    assert_ne!(base, other);
+    let mut other = base;
+    other.type_id = TypeId::of::<u64>();
+    assert_ne!(base, other);
+    let mut other = base;
+    other.kind = EntryKind::Binding;
+    assert_ne!(base, other);
+    let mut other = base;
+    other.lifetime = ServiceLifetime::Singleton;
+    assert_ne!(base, other);
+    let mut other = base;
+    other.constructor_mode = ConstructorMode::Async;
+    assert_ne!(base, other);
+    let mut other = base;
+    other.dependencies = ONE_DEP;
+    assert_ne!(base, other);
+    let mut other = base;
+    other.binding_target = Some("target");
+    assert_ne!(base, other);
+    let mut other = base;
+    other.generated = false;
+    assert_ne!(base, other);
+}
+
+#[test]
+fn validate_sync_handler_rejects_async_roots_and_transitive_async() {
+    const ASYNC_SVC: ServiceIdentity<u32> = ServiceIdentity::new("async_svc");
+    const SYNC_ROOT: ServiceIdentity<u32> = ServiceIdentity::new("sync_root");
+    const DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        ASYNC_SVC.as_ref(),
+        TypeId::of::<u32>(),
+        DependencyOwnership::Shared,
+    )];
+
+    let mut services = Services::new();
+    services
+        .register(ServiceDescriptor::generated(
+            ASYNC_SVC,
+            ServiceLifetime::Singleton,
+            ConstructorMode::Async,
+            NO_DEPS,
+            build_async_one as fn() -> Pin<Box<dyn Future<Output = u32> + Send>>,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            SYNC_ROOT,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            DEPS,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+    let registry = services.freeze();
+
+    let err = registry
+        .validate_sync_handler("handler", &["async_svc"])
+        .expect_err("async root rejected");
+    assert_eq!(
+        err,
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["handler", "async_svc"]
+        }
+    );
+
+    let err = registry
+        .validate_sync_handler("handler", &["sync_root"])
+        .expect_err("transitive async rejected");
+    assert_eq!(
+        err,
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["handler", "sync_root", "async_svc"]
+        }
+    );
+
+    assert!(
+        registry
+            .validate_sync_handler("handler", &["missing_root"])
+            .is_ok()
+    );
+}
+
+#[test]
+fn validate_sync_handler_accepts_all_sync_chains() {
+    const LEAF: ServiceIdentity<u32> = ServiceIdentity::new("leaf");
+    const ROOT: ServiceIdentity<u32> = ServiceIdentity::new("root");
+    const DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        LEAF.as_ref(),
+        TypeId::of::<u32>(),
+        DependencyOwnership::Owned,
+    )];
+
+    let mut services = Services::new();
+    services
+        .register(ServiceDescriptor::generated(
+            LEAF,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            NO_DEPS,
+            build_one as fn() -> u32,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            ROOT,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            DEPS,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+    let registry = services.freeze();
+
+    assert!(registry.validate_sync_handler("handler", &["root"]).is_ok());
+    assert!(registry.validate().is_ok());
+}
+
+#[test]
+fn validate_allows_legacy_unknown_dependency_shape() {
+    const DB: ServiceIdentity<u32> = ServiceIdentity::new("db");
+    const SVC: ServiceIdentity<u32> = ServiceIdentity::new("svc");
+    const LEGACY: &[DependencyRequest] =
+        &[DependencyRequest::required(ServiceIdentityRef::new("db"))];
+
+    let mut services = Services::new();
+    services
+        .register(ServiceDescriptor::generated(
+            DB,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            NO_DEPS,
+            build_one as fn() -> u32,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            SVC,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            LEGACY,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+
+    assert!(services.freeze().validate().is_ok());
+}
+
+#[test]
+fn validate_rejects_unknown_ownership_with_mismatched_type() {
+    const DB: ServiceIdentity<u32> = ServiceIdentity::new("db");
+    const SVC: ServiceIdentity<u32> = ServiceIdentity::new("svc");
+    const MIXED: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        ServiceIdentityRef::new("db"),
+        TypeId::of::<u64>(),
+        DependencyOwnership::Unknown,
+    )];
+
+    let mut services = Services::new();
+    services
+        .register(ServiceDescriptor::generated(
+            DB,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            NO_DEPS,
+            build_one as fn() -> u32,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            SVC,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            MIXED,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+
+    let err = services.freeze().validate().expect_err("type mismatch");
+    assert!(
+        matches!(err, DependencyGraphError::TypeMismatch { .. }),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn validate_sync_handler_follows_binding_edge_to_async() {
+    const ROOT: ServiceIdentity<u32> = ServiceIdentity::new("root");
+    const ROOT_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        ServiceIdentityRef::new("reader"),
+        TypeId::of::<dyn Reader>(),
+        DependencyOwnership::Shared,
+    )];
+    let binding = generated_binding(
+        "reader",
+        "implsvc_async",
+        TypeId::of::<dyn Reader>(),
+        erase_binding_none,
+    );
+    let bindings: &'static [GeneratedBinding] = Box::leak(Box::new([binding]));
+
+    let mut services = Services::new();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                IMPL_ASYNC_ID,
+                ServiceLifetime::Singleton,
+                ConstructorMode::Async,
+                NO_DEPS,
+                TypedAsyncServiceInvoker::<Impl, std::convert::Infallible>(invoke_impl_async),
+            )
+            .with_generated_bindings(bindings),
+        )
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            ROOT,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            ROOT_DEPS,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+    let registry = services.freeze();
+
+    let err = registry
+        .validate_sync_handler("handler", &["root"])
+        .expect_err("binding edge reaches async service");
+    assert_eq!(
+        err,
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["handler", "root", "reader", "implsvc_async"]
+        }
+    );
+}
+
+#[test]
+fn validate_sync_handler_follows_binding_to_sync_then_async() {
+    const ASYNC_SVC: ServiceIdentity<u32> = ServiceIdentity::new("async_svc2");
+    const MID: ServiceIdentity<u32> = ServiceIdentity::new("mid");
+    const ROOT: ServiceIdentity<u32> = ServiceIdentity::new("root2");
+    const MID_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        ASYNC_SVC.as_ref(),
+        TypeId::of::<u32>(),
+        DependencyOwnership::Shared,
+    )];
+    const ROOT_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        ServiceIdentityRef::new("reader2"),
+        TypeId::of::<dyn Reader>(),
+        DependencyOwnership::Shared,
+    )];
+    let binding = generated_binding(
+        "reader2",
+        "mid",
+        TypeId::of::<dyn Reader>(),
+        erase_binding_none,
+    );
+    let bindings: &'static [GeneratedBinding] = Box::leak(Box::new([binding]));
+
+    let mut services = Services::new();
+    services
+        .register(ServiceDescriptor::generated(
+            ASYNC_SVC,
+            ServiceLifetime::Singleton,
+            ConstructorMode::Async,
+            NO_DEPS,
+            TypedAsyncServiceInvoker::<u32, std::convert::Infallible>(invoke_u32_async),
+        ))
+        .unwrap();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                MID,
+                ServiceLifetime::Transient,
+                ConstructorMode::Sync,
+                MID_DEPS,
+                build_one as fn() -> u32,
+            )
+            .with_generated_bindings(bindings),
+        )
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            ROOT,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            ROOT_DEPS,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+    let registry = services.freeze();
+
+    let err = registry
+        .validate_sync_handler("handler", &["root2"])
+        .expect_err("binding to sync then async rejected");
+    assert_eq!(
+        err,
+        DependencyGraphError::SyncAsyncIncompatibility {
+            path: vec!["handler", "root2", "reader2", "mid", "async_svc2"]
+        }
+    );
 }

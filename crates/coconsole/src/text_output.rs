@@ -170,3 +170,18 @@ pub(crate) fn write_process_result(result: Result<SyncOutcome, CommandError>) ->
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::execution::SyncOutcome;
+
+    #[test]
+    fn write_process_result_returns_the_native_exit_code() {
+        let returned = SyncOutcome::Returned(Box::new(ExitCode::from(3)) as Box<dyn Any>);
+        assert_eq!(write_process_result(Ok(returned)), ExitCode::from(3));
+
+        let shown = SyncOutcome::Display(String::new());
+        assert_eq!(write_process_result(Ok(shown)), ExitCode::SUCCESS);
+    }
+}

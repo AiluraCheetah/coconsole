@@ -122,3 +122,103 @@ pub(super) fn result_parts(ty: &Type) -> Option<(Type, Type)> {
             && segments[2].ident == "Result");
     is_result.then_some((ok, error))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quote::ToTokens as _;
+
+    fn ty(source: &str) -> Type {
+        syn::parse_str(source).expect("fixture type")
+    }
+
+    #[test]
+    fn arc_inner_classifies_only_arc_spellings() {
+        for source in [
+            "Arc<u32>",
+            "std::sync::Arc<u32>",
+            "alloc::sync::Arc<u32>",
+            "sync::Arc<u32>",
+        ] {
+            match arc_inner(&ty(source)) {
+                ArcClassification::Shared(inner) => {
+                    assert_eq!(inner.to_token_stream().to_string(), "u32", "{source}");
+                }
+                _ => panic!("expected Shared for {source}"),
+            }
+        }
+        for source in ["foo::Arc<u32>", "core::sync::Arc<u32>", "Arc::Arc<u32>"] {
+            assert!(
+                matches!(arc_inner(&ty(source)), ArcClassification::Unsupported(_)),
+                "{source}"
+            );
+        }
+        for source in ["Arc", "Arc<u32, u32>", "Vec<u32>", "u32", "*const u32"] {
+            assert!(
+                matches!(arc_inner(&ty(source)), ArcClassification::NotArc),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn option_inner_accepts_only_option_spellings() {
+        for source in [
+            "Option<u32>",
+            "std::option::Option<u32>",
+            "core::option::Option<u32>",
+        ] {
+            let ty = ty(source);
+            let inner = option_inner(&ty).expect("option inner");
+            assert_eq!(inner.to_token_stream().to_string(), "u32", "{source}");
+        }
+        for source in [
+            "my::Option<u32>",
+            "core::Option<u32>",
+            "alloc::option::Option<u32>",
+            "Option",
+            "Option<u32, u32>",
+            "Vec<u32>",
+            "u32",
+        ] {
+            assert!(option_inner(&ty(source)).is_none(), "{source}");
+        }
+    }
+
+    #[test]
+    fn result_parts_require_exactly_ok_and_error_types() {
+        for source in [
+            "Result<u32, String>",
+            "std::result::Result<u32, String>",
+            "core::result::Result<u32, String>",
+        ] {
+            let (ok, error) = result_parts(&ty(source)).expect("result parts");
+            assert_eq!(ok.to_token_stream().to_string(), "u32", "{source}");
+            assert_eq!(error.to_token_stream().to_string(), "String", "{source}");
+            assert_eq!(
+                result_success_type(&ty(source))
+                    .expect("success")
+                    .to_token_stream()
+                    .to_string(),
+                "u32"
+            );
+            assert_eq!(
+                result_error_type(&ty(source))
+                    .expect("error")
+                    .to_token_stream()
+                    .to_string(),
+                "String"
+            );
+        }
+        for source in [
+            "Result<u32>",
+            "Result<u32, String, u8>",
+            "Vec<u32>",
+            "my::Result<u32, String>",
+            "alloc::result::Result<u32, String>",
+            "std::other::Result<u32, String>",
+        ] {
+            assert!(result_parts(&ty(source)).is_none(), "{source}");
+        }
+    }
+}

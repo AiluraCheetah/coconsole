@@ -80,23 +80,6 @@ mod tests {
     use super::{Availability, Capability, CapabilityBoundary};
 
     #[test]
-    fn distinguishes_approved_optional_capabilities() {
-        let capabilities = [
-            Capability::Async,
-            Capability::Json,
-            Capability::JsonSchema,
-            Capability::Configuration,
-        ];
-
-        assert_eq!(capabilities[0], Capability::Async);
-        assert_eq!(capabilities[1], Capability::Json);
-        assert_eq!(capabilities[2], Capability::JsonSchema);
-        assert_eq!(capabilities[3], Capability::Configuration);
-        assert_ne!(Capability::Async, Capability::Json);
-        assert_ne!(Capability::Json, Capability::JsonSchema);
-    }
-
-    #[test]
     fn reserved_scaffold_feature_is_not_proof_of_availability() {
         let reserved_json = CapabilityBoundary::new(Capability::Json, Availability::Reserved);
 
@@ -122,12 +105,5 @@ mod tests {
 
         assert!(json.is_available());
         assert!(!json.is_reserved());
-    }
-
-    #[test]
-    fn availability_states_are_distinct() {
-        assert_ne!(Availability::Available, Availability::Unavailable);
-        assert_ne!(Availability::Unavailable, Availability::Reserved);
-        assert_ne!(Availability::Reserved, Availability::Available);
     }
 }

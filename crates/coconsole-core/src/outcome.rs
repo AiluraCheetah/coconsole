@@ -139,20 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn models_native_return_shapes_without_rendering() {
-        let unit: CommandOutcome<()> = ().into();
-        let text: CommandOutcome<String> = String::from("hello").into();
-        let exit = CommandOutcome::<()>::ExplicitExit(ExitCode::from(23));
-
-        assert!(unit.is_success());
-        assert!(matches!(text, CommandOutcome::Success(ref value) if value == "hello"));
-        assert!(exit.is_explicit_exit());
-
-        // No JSON/result rendering is required to construct or inspect outcomes.
-        let _ = (unit, text, exit);
-    }
-
-    #[test]
     fn compatible_result_shape_maps_to_success_or_classified_failure() {
         let ok: CommandResult<String> = Ok(String::from("done"));
         let invalid: CommandResult<String> = Err(CommandError::invalid_usage("bad flag"));

@@ -66,8 +66,9 @@ and dispatches `release` and retains `ship` as an explicit alias. Neither
 and aliases are single non-option tokens. The standalone executable name
 still comes from `Application::new`.
 
-Verify registration with `cargo test -p coconsole --test command_naming --locked`
-and dispatch/help with the downstream executable fixture.
+Verify registration naming with
+`cargo test -p coconsole --test command_names --locked` and
+dispatch/help with the hierarchy and clap adapter tests.
 
 ### SPEC-04
 
@@ -108,8 +109,9 @@ selected leaf, after CLI binding.
 Reproduce direct typed binding, help without input, and missing, malformed
 and excess inputs with `cargo test -p coconsole --test standalone_root --locked`.
 This fixture feeds normalized positional tokens to the generated binder and
-uses generated metadata for usage text. The executable integration is covered separately below; root/subcommand
-coexistence remains outside the supported minimum.
+uses generated metadata for usage text. The executable integration is
+not covered by an automated downstream test as of this change;
+root/subcommand coexistence remains outside the supported minimum.
 
 For the minimum executable facade, call `.run()` on either a validated
 root or an application composed with an existing `Commands::compose` tree.
@@ -118,9 +120,9 @@ the process exit status. Use `.version(...)` to supply optional root version
 metadata. Output and diagnostics follow SPEC-16 and SPEC-17. The public
 facade does not register raw callbacks or expose a parallel factory.
 
-Run `cargo test -p coconsole --test executable_facade --locked` to verify
-real process stdout, stderr and exit status in a downstream minimal build.
-The executable slice covers native synchronous commands with and without
+Real process stdout, stderr and exit status in a downstream minimal
+build are not covered by an automated downstream test as of this
+change. The executable slice concerns native synchronous commands with and without
 injected services and the existing boolean default. Tokio, async DI, JSON,
 custom output, and authored default syntax are deferred. See SPEC-07 for
 global declarations and the dependency specification for handler injection.
@@ -183,9 +185,7 @@ registration function in `console.rs`. Use the existing
 group with a single `#[globals] flags: GlobalFlags` parameter; its other inputs
 remain local. A flag can declare long aliases with
 `#[flag(short = 'v', aliases = ["loud"])]`. Aliases do not change the canonical
-identity used to detect repeated occurrences. See the
-[downstream global executable](../../crates/coconsole/tests/fixtures/executable/src/bin/fixture-global)
-for declaration, help, binding, and placement.
+identity used to detect repeated occurrences.
 
 Reserve `--help` and `-h` in every command scope and `help` as a subcommand
 in a hierarchy. The `help` subcommand accepts a path, such as

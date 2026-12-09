@@ -26,25 +26,11 @@ fn main() -> Result<ExitCode, RegistrationError> {
 }
 ~~~
 
-The [downstream executable fixture](../crates/coconsole/tests/fixtures/executable)
-runs both a standalone root and a nested command tree, without Tokio. From
-the workspace root:
-
-~~~sh
-manifest=crates/coconsole/tests/fixtures/executable/Cargo.toml
-cargo run --locked --manifest-path "$manifest" --bin fixture-root -- 19 23
-cargo run --locked --manifest-path "$manifest" --bin fixture-root -- bad 23
-cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project ci build linux
-cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- help project ci build
-cargo test -p coconsole --test executable_facade --locked
-~~~
-
-The valid root prints `42` and exits 0; invalid root input reports a usage
-error only on stderr and exits 2. The nested command defaults to
-`linux:debug` and uses `linux:release` with `--release` or `-r`.
-The executable test also checks version output and explicit exit status.
-No synthetic handler token, separate app macro, or root `console.rs` is
-needed.
+The example above runs a standalone root without Tokio: valid input
+prints the handler result and exits 0; invalid input reports a usage
+error only on stderr and exits 2. No synthetic handler token, separate
+app macro, or root `console.rs` is needed. No downstream executable
+fixture is included in this repository as of this change.
 
 ## Multi-command composition
 
@@ -74,8 +60,7 @@ spellings are not implicit aliases.
 
 ## Grouped arguments and flags (supported)
 
-This is the build handler from the
-[nested executable fixture](../crates/coconsole/tests/fixtures/executable/src/bin/nested/main.rs).
+This is the build handler shape used by nested commands:
 Use `#[derive(Args)]` and `#[args]` together; short flags are opt-in and require
 a single ASCII letter or digit, written as a character literal.
 
@@ -97,14 +82,8 @@ fn build(#[args] input: BuildInputs) -> String {
 }
 ~~~
 
-Run either spelling from the workspace root; both print `linux:release`
-and exit 0:
-
-~~~sh
-manifest=crates/coconsole/tests/fixtures/executable/Cargo.toml
-cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project ci build linux --release
-cargo run --locked --manifest-path "$manifest" --bin fixture-nested -- project ci build linux -r
-~~~
+Both spellings (`--release` and `-r`) select the release mode; the
+handler above prints `linux:release` and exits 0.
 
 ## Defaults and services (future)
 

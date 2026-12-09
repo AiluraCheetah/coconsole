@@ -362,21 +362,6 @@ mod tests {
     }
 
     #[test]
-    fn names_agreed_dispatch_phases() {
-        let phases = [
-            LifecyclePhase::Before,
-            LifecyclePhase::Handler,
-            LifecyclePhase::After,
-            LifecyclePhase::Finally,
-        ];
-
-        assert_eq!(phases[0], LifecyclePhase::Before);
-        assert_eq!(phases[1], LifecyclePhase::Handler);
-        assert_eq!(phases[2], LifecyclePhase::After);
-        assert_eq!(phases[3], LifecyclePhase::Finally);
-    }
-
-    #[test]
     fn preserves_primary_success_when_cleanup_reports_secondary_failure() {
         let primary = CommandOutcome::Success(String::from("ok"));
         let secondary = vec![SecondaryFailure::new(

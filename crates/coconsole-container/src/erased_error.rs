@@ -317,3 +317,64 @@ impl<E: Into<Box<dyn std::error::Error + Send + Sync>>> EraseErrorPayload for Er
         Box::new(boxed)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[derive(Debug)]
+    struct Inner;
+
+    impl core::fmt::Display for Inner {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            formatter.write_str("inner")
+        }
+    }
+
+    impl std::error::Error for Inner {}
+
+    #[derive(Debug)]
+    struct Outer;
+
+    impl core::fmt::Display for Outer {
+        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            formatter.write_str("outer")
+        }
+    }
+
+    impl std::error::Error for Outer {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            static INNER: Inner = Inner;
+            Some(&INNER)
+        }
+    }
+
+    struct NoDisplay;
+
+    #[test]
+    fn source_chain_messages_follow_the_whole_chain() {
+        let source: Option<Arc<dyn std::error::Error + Send + Sync>> = Some(Arc::new(Outer));
+        assert_eq!(
+            source_chain_messages(&source),
+            vec!["outer".to_string(), "inner".to_string()]
+        );
+        assert!(source_chain_messages(&None).is_empty());
+    }
+
+    #[test]
+    fn erased_error_value_message_paths_are_exact() {
+        let displayed = ErasedErrorValue(std::io::Error::other("boom"));
+        assert_eq!(displayed.erase_error_message(), "boom");
+
+        let nondisplayed = ErasedErrorValue(NoDisplay);
+        assert_eq!(
+            nondisplayed.erase_error_message(),
+            "constructor returned an error"
+        );
+
+        let erased = ErasedConstructorError::new(Box::new("boom".to_string()));
+        assert_eq!(format!("{erased}"), "boom");
+        assert_eq!(format!("{erased:?}"), "boom");
+    }
+}

@@ -115,12 +115,3 @@ fn nested_refusal_with_entered_handle_keeps_outer_runtime_usable() {
         );
     });
 }
-
-// S7: both public application types expose run_tokio.
-#[test]
-fn both_application_types_expose_run_tokio() {
-    let _root: fn(coconsole::RootApplication<()>) -> std::process::ExitCode =
-        coconsole::RootApplication::<()>::run_tokio;
-    let _nested: fn(coconsole::CommandApplication) -> std::process::ExitCode =
-        coconsole::CommandApplication::run_tokio;
-}

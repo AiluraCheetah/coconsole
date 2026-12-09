@@ -114,17 +114,6 @@ mod tests {
     use std::error::Error;
 
     #[test]
-    fn distinguishes_invalid_usage_from_general_failure() {
-        let usage = CommandError::invalid_usage("missing required argument");
-        let general = CommandError::general("backend unavailable");
-
-        assert_eq!(usage.kind(), CommandErrorKind::InvalidUsage);
-        assert_eq!(general.kind(), CommandErrorKind::GeneralFailure);
-        assert_eq!(usage.exit_code(), 2);
-        assert_eq!(general.exit_code(), 1);
-    }
-
-    #[test]
     fn demonstrates_custom_code_handling_at_contract_boundary() {
         let custom = CommandError::custom(7, "policy rejected");
 

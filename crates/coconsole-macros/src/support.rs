@@ -146,7 +146,7 @@ mod tests {
     use quote::ToTokens;
     use syn::{ItemFn, Type};
 
-    use super::{conditional_attrs, ungroup};
+    use super::{any_type_mentions_rc, conditional_attrs, trait_object_is_thread_safe, ungroup};
 
     fn attrs(source: &str) -> Vec<syn::Attribute> {
         syn::parse_str::<ItemFn>(source)
@@ -209,6 +209,7 @@ mod tests {
             elem: Box::new(syn::parse_str("bool").expect("inner type")),
         });
         assert_eq!(ungroup(&grouped).to_token_stream().to_string(), "bool");
+        assert!(matches!(ungroup(&grouped), Type::Path(_)));
 
         let parenthesized: Type = syn::parse_str("((bool))").expect("parenthesized type");
         assert_eq!(
@@ -218,5 +219,40 @@ mod tests {
 
         let reference: Type = syn::parse_str("&bool").expect("reference type");
         assert_eq!(ungroup(&reference).to_token_stream().to_string(), "& bool");
+    }
+
+    #[test]
+    fn any_type_mentions_rc_reaches_every_type_position() {
+        for source in [
+            "Rc<u32>",
+            "std::rc::Rc<u32>",
+            "Vec<Rc<u32>>",
+            "&Rc<u32>",
+            "*const Rc<u32>",
+            "[Rc<u32>]",
+            "[Rc<u32>; 3]",
+            "(u32, Rc<u32>)",
+            "dyn Rc",
+        ] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert!(any_type_mentions_rc(&[ty]), "{source}");
+        }
+        for source in ["u32", "Vec<u8>", "Box<u32>", "&u32"] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert!(!any_type_mentions_rc(&[ty]), "{source}");
+        }
+        assert!(!any_type_mentions_rc(&[]));
+    }
+
+    #[test]
+    fn trait_object_thread_safety_requires_both_written_bounds() {
+        for source in ["dyn Send + Sync", "dyn Sync + Send", "(dyn Send + Sync)"] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert!(trait_object_is_thread_safe(&ty), "{source}");
+        }
+        for source in ["dyn Send", "dyn Sync", "dyn Send + Send", "dyn Read", "u32"] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert!(!trait_object_is_thread_safe(&ty), "{source}");
+        }
     }
 }

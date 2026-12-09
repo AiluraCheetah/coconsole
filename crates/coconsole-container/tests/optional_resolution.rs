@@ -1,9 +1,21 @@
 //! Both optional ownership modes distinguish absent keys from registered errors.
 
-use std::{convert::Infallible, error::Error, sync::Arc};
+use std::{
+    any::{Any, TypeId},
+    convert::Infallible,
+    error::Error,
+    future::Future,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll, Waker},
+};
 
 use coconsole_container::{
-    ConstructorMode, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
+    ConstructorMode, DependencyRequest, ErasedAsyncFuture, ErasedAsyncServiceInvoker,
+    ErasedInvokeError, FrozenServices, GeneratedBinding, ResolveError, ServiceDescriptor,
+    ServiceIdentity, ServiceLifetime, Services, TypedAsyncServiceInvoker, TypedInvokeError,
+    erase_binding, erase_binding_async, erase_binding_none, generated_binding,
+    generated_binding_with_async,
 };
 
 #[derive(Debug)]
@@ -210,4 +222,253 @@ fn registered_incompatible_requests_are_not_absence() {
             .unwrap_err(),
         ResolveError::TypeMismatch { name: "shared" }
     );
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = Box::pin(future);
+    loop {
+        match future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(output) => return output,
+            Poll::Pending => std::thread::yield_now(),
+        }
+    }
+}
+
+const NO_DEPS: &[DependencyRequest] = &[];
+
+fn build_async_one() -> Pin<Box<dyn Future<Output = u32> + Send>> {
+    Box::pin(async move { 1 })
+}
+
+fn invoke_u32_async<'a>(
+    _services: &'a FrozenServices,
+) -> Pin<
+    Box<dyn Future<Output = Result<u32, TypedInvokeError<std::convert::Infallible>>> + Send + 'a>,
+> {
+    Box::pin(async move { Ok(1) })
+}
+
+trait Reader: Send + Sync {
+    fn value(&self) -> u32;
+}
+
+struct Impl(u32);
+
+impl Reader for Impl {
+    fn value(&self) -> u32 {
+        self.0
+    }
+}
+
+fn build_impl() -> Impl {
+    Impl(7)
+}
+
+fn invoke_impl_async<'a>(
+    _services: &'a FrozenServices,
+) -> Pin<
+    Box<dyn Future<Output = Result<Impl, TypedInvokeError<std::convert::Infallible>>> + Send + 'a>,
+> {
+    Box::pin(async move { Ok(Impl(9)) })
+}
+
+const IMPL_ID: ServiceIdentity<Impl> = ServiceIdentity::new("implsvc");
+
+const IMPL_ASYNC_ID: ServiceIdentity<Impl> = ServiceIdentity::new("implsvc_async");
+
+fn erase_reader() -> Box<dyn Any + Send + Sync> {
+    erase_binding::<dyn Reader>(|services| {
+        match services.resolve_singleton::<_, fn() -> Impl>(IMPL_ID) {
+            Ok(arc) => Ok(arc as Arc<dyn Reader>),
+            Err(ResolveError::Missing { name }) => Err(ResolveError::Missing { name }),
+            Err(_) => Err(ResolveError::Missing { name: "implsvc" }),
+        }
+    })
+}
+
+fn erase_reader_async() -> Box<dyn Any + Send + Sync> {
+    erase_binding_async::<dyn Reader>(|services| {
+        Box::pin(async move {
+            match services
+                .resolve_singleton_async::<
+                    Impl,
+                    TypedAsyncServiceInvoker<Impl, std::convert::Infallible>,
+                >(IMPL_ASYNC_ID)
+                .await
+            {
+                Ok(arc) => Ok(arc as Arc<dyn Reader>),
+                Err(ResolveError::Missing { name }) => Err(ResolveError::Missing { name }),
+                Err(_) => Err(ResolveError::Missing { name: "implsvc_async" }),
+            }
+        })
+    })
+}
+
+fn trait_registry() -> FrozenServices {
+    let reader = generated_binding(
+        "reader",
+        "implsvc",
+        TypeId::of::<dyn Reader>(),
+        erase_reader,
+    );
+    let bindings: &'static [GeneratedBinding] = Box::leak(Box::new([reader]));
+    let reader_async = generated_binding_with_async(
+        "reader_async",
+        "implsvc_async",
+        TypeId::of::<dyn Reader>(),
+        ConstructorMode::Async,
+        erase_binding_none,
+        erase_reader_async,
+    );
+    let bindings_async: &'static [GeneratedBinding] = Box::leak(Box::new([reader_async]));
+
+    let mut services = Services::new();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                IMPL_ID,
+                ServiceLifetime::Singleton,
+                ConstructorMode::Sync,
+                NO_DEPS,
+                build_impl as fn() -> Impl,
+            )
+            .with_generated_bindings(bindings),
+        )
+        .unwrap();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                IMPL_ASYNC_ID,
+                ServiceLifetime::Singleton,
+                ConstructorMode::Async,
+                NO_DEPS,
+                TypedAsyncServiceInvoker::<Impl, std::convert::Infallible>(invoke_impl_async),
+            )
+            .with_generated_bindings(bindings_async),
+        )
+        .unwrap();
+    services.freeze()
+}
+
+#[test]
+fn optional_trait_variants_return_present_values() {
+    let registry = trait_registry();
+
+    let reader: Arc<dyn Reader> = registry
+        .resolve_optional_singleton_trait::<dyn Reader>("reader")
+        .unwrap()
+        .expect("present trait binding");
+    assert_eq!(reader.value(), 7);
+
+    let reader =
+        block_on(registry.resolve_optional_singleton_trait_async::<dyn Reader>("reader_async"))
+            .unwrap()
+            .expect("present async trait binding");
+    assert_eq!(reader.value(), 9);
+
+    assert!(
+        registry
+            .resolve_optional_singleton_trait::<dyn Reader>("absent")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn optional_erased_and_async_variants_return_present_values() {
+    const LOCAL: ServiceIdentity<u32> = ServiceIdentity::new("local");
+
+    fn erase_local(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
+        Ok(Box::new(11u32))
+    }
+    fn erase_local_async<'a>(_services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+        Box::pin(async move { Ok(Box::new(12u32) as Box<dyn Any>) })
+    }
+
+    let mut services = Services::new();
+    services
+        .register(
+            ServiceDescriptor::generated(
+                LOCAL,
+                ServiceLifetime::Transient,
+                ConstructorMode::Sync,
+                NO_DEPS,
+                build_one as fn() -> u32,
+            )
+            .with_erased_invoker(erase_local),
+        )
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            ServiceIdentity::<u32>::new("async_transient"),
+            ServiceLifetime::Transient,
+            ConstructorMode::Async,
+            NO_DEPS,
+            TypedAsyncServiceInvoker::<u32, std::convert::Infallible>(invoke_u32_async),
+        ))
+        .unwrap();
+    let async_singleton = ServiceIdentity::<u32>::new("async_singleton");
+    services
+        .register(
+            ServiceDescriptor::generated(
+                async_singleton,
+                ServiceLifetime::Singleton,
+                ConstructorMode::Async,
+                NO_DEPS,
+                TypedAsyncServiceInvoker::<u32, std::convert::Infallible>(invoke_u32_async),
+            )
+            .with_erased_async_invoker(erase_local_async as ErasedAsyncServiceInvoker),
+        )
+        .unwrap();
+    let registry = services.freeze();
+
+    assert_eq!(
+        registry.resolve_optional_transient_erased(LOCAL).unwrap(),
+        Some(11)
+    );
+
+    type AsyncInvoker = TypedAsyncServiceInvoker<u32, std::convert::Infallible>;
+    assert_eq!(
+        block_on(
+            registry.resolve_optional_transient_async::<u32, AsyncInvoker>(ServiceIdentity::new(
+                "async_transient"
+            ))
+        )
+        .unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        block_on(registry.resolve_optional_singleton_async::<u32, AsyncInvoker>(async_singleton))
+            .unwrap()
+            .map(|arc| *arc),
+        Some(1)
+    );
+    let erased_singleton = ServiceIdentity::<u32>::new("async_singleton_erased");
+    let mut services2 = Services::new();
+    services2
+        .register(
+            ServiceDescriptor::generated(
+                erased_singleton,
+                ServiceLifetime::Singleton,
+                ConstructorMode::Async,
+                NO_DEPS,
+                build_async_one as fn() -> Pin<Box<dyn Future<Output = u32> + Send>>,
+            )
+            .with_erased_async_invoker(erase_local_async as ErasedAsyncServiceInvoker),
+        )
+        .unwrap();
+    let registry2 = services2.freeze();
+    assert_eq!(
+        block_on(registry2.resolve_optional_singleton_erased_async(erased_singleton))
+            .unwrap()
+            .map(|arc| *arc),
+        Some(12)
+    );
+}
+
+fn build_one() -> u32 {
+    1
 }

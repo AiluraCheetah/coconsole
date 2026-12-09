@@ -16,7 +16,7 @@ use std::{
 use coconsole_container::{
     ConstructorMode, ErasedAsyncFuture, ErasedAsyncServiceInvoker, ErasedInvokeError,
     FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
-    TypedAsyncServiceInvoker, TypedInvokeError, erase_dependency_error,
+    TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker, erase_dependency_error,
 };
 
 #[derive(Debug)]
@@ -498,4 +498,41 @@ fn async_singleton_accepts_non_send_constructor_error_from_fn_pointer() {
         panic!("expected the constructor error, got {failure:?}");
     };
     assert_eq!(std::rc::Rc::strong_count(&rc), 1);
+}
+
+fn invoke_one(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
+    Ok(1)
+}
+
+fn invoke_two(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
+    Ok(2)
+}
+
+#[test]
+fn typed_invokers_compare_by_function_identity_and_debug() {
+    let a = TypedServiceInvoker::<u32, std::io::Error>(invoke_one);
+    let a2 = TypedServiceInvoker::<u32, std::io::Error>(invoke_one);
+    let b = TypedServiceInvoker::<u32, std::io::Error>(invoke_two);
+    assert_eq!(a, a2);
+    assert_ne!(a, b);
+    assert!(format!("{a:?}").contains("TypedServiceInvoker"), "{a:?}");
+
+    fn invoke_async_one<'a>(
+        _services: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
+    {
+        Box::pin(async move { Ok(1) })
+    }
+    fn invoke_async_two<'a>(
+        _services: &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
+    {
+        Box::pin(async move { Ok(2) })
+    }
+    let x = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_one);
+    let x2 = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_one);
+    let y = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_two);
+    assert_eq!(x, x2);
+    assert_ne!(x, y);
+    assert!(format!("{x:?}").contains("TypedAsyncServiceInvoker"));
 }

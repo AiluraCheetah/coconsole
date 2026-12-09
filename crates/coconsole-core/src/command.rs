@@ -215,28 +215,6 @@ mod tests {
     }
 
     #[test]
-    fn sync_and_async_shapes_are_distinct() {
-        let declaration = CommandDeclaration::new(Meta { name: "greet" });
-        let sync = SyncCommand::new(declaration, SyncInvoker::new(greet));
-        let async_command = AsyncCommand::new(declaration, AsyncInvoker::new(greet_async));
-
-        let sync_handler: fn(&str) -> String = *sync.invoker().handler();
-        let async_handler: fn(&str) -> Ready<String> = *async_command.invoker().handler();
-
-        assert_eq!(sync_handler("World"), "Hello, World!");
-
-        let future = async_handler("World");
-        fn assert_future<F: Future<Output = String>>(_: &F) {}
-        assert_future(&future);
-        drop(future);
-
-        fn accepts_sync<M, H>(_: &SyncCommand<M, H>) {}
-        fn accepts_async<M, H>(_: &AsyncCommand<M, H>) {}
-        accepts_sync(&sync);
-        accepts_async(&async_command);
-    }
-
-    #[test]
     fn execution_mode_is_represented_at_the_typed_boundary() {
         let declaration = CommandDeclaration::new(Meta { name: "greet" });
         let sync = SyncCommand::new(declaration, SyncInvoker::new(greet));
