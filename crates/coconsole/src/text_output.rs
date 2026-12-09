@@ -9,6 +9,7 @@ use std::{
 
 use coconsole_core::{
     error::CommandError,
+    lifecycle::{LifecyclePhase, SecondaryFailure},
     outcome::{CommandOutcome, CommandResult},
 };
 
@@ -124,7 +125,54 @@ pub fn render_text(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
-    match result {
+    render_text_with_secondary(result, &[], stdout, stderr)
+}
+
+/// Portable exit status for a classified error, rejecting out-of-range
+/// custom statuses rather than truncating them (SPEC-17).
+fn portable_exit_code(code: u16) -> io::Result<ExitCode> {
+    let code = u8::try_from(code).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("unrepresentable portable exit status: {code}"),
+        )
+    })?;
+    Ok(ExitCode::from(code))
+}
+
+/// Lowercase label naming the phase a secondary failure came from.
+fn phase_label(phase: LifecyclePhase) -> &'static str {
+    match phase {
+        LifecyclePhase::Before => "before",
+        LifecyclePhase::Handler => "handler",
+        LifecyclePhase::After => "after",
+        LifecyclePhase::Finally => "finally",
+    }
+}
+
+/// Write a native primary outcome plus any secondary after/finally
+/// failures, and choose the process status (#209, SPEC-15/SPEC-17).
+///
+/// Precedence is deterministic: a primary failure keeps its message and
+/// exit code. Every secondary failure then follows on stderr, one
+/// `{phase} hook failure: {message}` line each, in the deterministic
+/// order dispatch produced them (after failures in reverse registration
+/// order, then finally failures in reverse registration order). When
+/// the primary outcome is not a failure (success or explicit exit) but
+/// secondaries exist, the first secondary fixes the process status. An
+/// out-of-range primary code is rejected only after every secondary has
+/// been reported, never before.
+pub(crate) fn render_text_with_secondary(
+    result: CommandOutcome<String>,
+    secondary: &[SecondaryFailure],
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<ExitCode> {
+    let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
+    // Retain the conversion result until after secondary reporting: an
+    // out-of-range primary code must still reject, but only after every
+    // secondary failure has been reported on stderr.
+    let mut code = match result {
         CommandOutcome::Success(text) => {
             stdout.write_all(text.as_bytes())?;
             Ok(ExitCode::SUCCESS)
@@ -135,22 +183,32 @@ pub fn render_text(
             if !error.message().ends_with('\n') {
                 stderr.write_all(b"\n")?;
             }
-            let code = u8::try_from(error.exit_code()).map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!(
-                        "unrepresentable portable exit status: {}",
-                        error.exit_code()
-                    ),
-                )
-            })?;
-            Ok(ExitCode::from(code))
+            portable_exit_code(error.exit_code())
+        }
+    };
+    for failure in secondary {
+        let message = failure.error().message();
+        stderr.write_all(
+            format!("{} hook failure: {message}", phase_label(failure.phase())).as_bytes(),
+        )?;
+        if !message.ends_with('\n') {
+            stderr.write_all(b"\n")?;
         }
     }
+    if !primary_is_failure && let Some(first) = secondary.first() {
+        code = portable_exit_code(first.error().exit_code());
+    }
+    code
 }
 
-/// Apply one process result policy to the standalone and hierarchical paths.
-pub(crate) fn write_process_result(result: Result<SyncOutcome, CommandError>) -> ExitCode {
+/// Apply the process result policy including secondary after/finally
+/// failures: the primary outcome is rendered first, secondaries follow
+/// on stderr in deterministic order, and the exit status follows the
+/// #209 precedence rule (see [`render_text_with_secondary`]).
+pub(crate) fn write_process_result_full(
+    result: Result<SyncOutcome, CommandError>,
+    secondary: &[SecondaryFailure],
+) -> ExitCode {
     let outcome = match result {
         Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
         Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
@@ -158,11 +216,13 @@ pub(crate) fn write_process_result(result: Result<SyncOutcome, CommandError>) ->
     };
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
-    match render_text(outcome, &mut stdout, &mut stderr).and_then(|code| {
-        stdout.flush()?;
-        stderr.flush()?;
-        Ok(code)
-    }) {
+    match render_text_with_secondary(outcome, secondary, &mut stdout, &mut stderr).and_then(
+        |code| {
+            stdout.flush()?;
+            stderr.flush()?;
+            Ok(code)
+        },
+    ) {
         Ok(code) => code,
         Err(error) => {
             let _ = writeln!(stderr, "could not write command result: {error}");
@@ -177,11 +237,175 @@ mod tests {
     use crate::execution::SyncOutcome;
 
     #[test]
-    fn write_process_result_returns_the_native_exit_code() {
+    fn write_process_result_full_returns_the_native_exit_code() {
         let returned = SyncOutcome::Returned(Box::new(ExitCode::from(3)) as Box<dyn Any>);
-        assert_eq!(write_process_result(Ok(returned)), ExitCode::from(3));
+        assert_eq!(
+            write_process_result_full(Ok(returned), &[]),
+            ExitCode::from(3)
+        );
 
         let shown = SyncOutcome::Display(String::new());
-        assert_eq!(write_process_result(Ok(shown)), ExitCode::SUCCESS);
+        assert_eq!(write_process_result_full(Ok(shown), &[]), ExitCode::SUCCESS);
+    }
+
+    fn secondary(phase: LifecyclePhase, error: CommandError) -> SecondaryFailure {
+        SecondaryFailure::new(phase, error)
+    }
+
+    #[test]
+    fn primary_failure_keeps_its_code_and_secondaries_follow_on_stderr() {
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let secondaries = [
+            secondary(
+                LifecyclePhase::After,
+                CommandError::general("after hook boom"),
+            ),
+            secondary(
+                LifecyclePhase::Finally,
+                CommandError::custom(7, "finally boom"),
+            ),
+        ];
+        let code = render_text_with_secondary(
+            CommandOutcome::Failure(CommandError::invalid_usage("handler failed")),
+            &secondaries,
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::from(2));
+        assert!(stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            "handler failed\n\
+             after hook failure: after hook boom\n\
+             finally hook failure: finally boom\n"
+        );
+    }
+
+    #[test]
+    fn success_with_secondary_promotes_first_secondary_code() {
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let secondaries = [
+            secondary(
+                LifecyclePhase::After,
+                CommandError::invalid_usage("after boom"),
+            ),
+            secondary(
+                LifecyclePhase::Finally,
+                CommandError::general("finally boom"),
+            ),
+        ];
+        let code = render_text_with_secondary(
+            CommandOutcome::Success("done\n".to_string()),
+            &secondaries,
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::from(2));
+        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            "after hook failure: after boom\nfinally hook failure: finally boom\n"
+        );
+    }
+
+    #[test]
+    fn explicit_exit_with_secondary_uses_first_secondary_code() {
+        // Decided in #209 (S6): with no primary *failure*, the first
+        // secondary fixes the process status, including over an explicit
+        // exit status.
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let secondaries = [secondary(
+            LifecyclePhase::Finally,
+            CommandError::general("finally boom"),
+        )];
+        let code = render_text_with_secondary(
+            CommandOutcome::ExplicitExit(ExitCode::from(7)),
+            &secondaries,
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::FAILURE);
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            "finally hook failure: finally boom\n"
+        );
+    }
+
+    #[test]
+    fn out_of_range_primary_still_reports_secondaries_before_error() {
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let secondaries = [secondary(
+            LifecyclePhase::Finally,
+            CommandError::general("finally boom"),
+        )];
+        let error = render_text_with_secondary(
+            CommandOutcome::Failure(CommandError::custom(256, "before failed")),
+            &secondaries,
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("256"));
+        assert!(stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            "before failed\nfinally hook failure: finally boom\n"
+        );
+    }
+
+    #[test]
+    fn secondary_message_ending_in_newline_is_not_doubled() {
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let secondaries = [secondary(
+            LifecyclePhase::Finally,
+            CommandError::general("cleanup failed\n"),
+        )];
+        let code = render_text_with_secondary(
+            CommandOutcome::Success(String::new()),
+            &secondaries,
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::FAILURE);
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            "finally hook failure: cleanup failed\n"
+        );
+    }
+
+    #[test]
+    fn no_secondary_keeps_the_existing_rendering() {
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let code = render_text_with_secondary(
+            CommandOutcome::ExplicitExit(ExitCode::from(7)),
+            &[],
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::from(7));
+        assert!(stderr.is_empty());
+
+        let code = render_text_with_secondary(
+            CommandOutcome::Success("done\n".to_string()),
+            &[],
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
+        assert!(stderr.is_empty());
     }
 }

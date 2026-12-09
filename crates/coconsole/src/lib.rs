@@ -31,7 +31,9 @@ pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
 pub use coconsole_core::error::CommandError;
-pub use coconsole_core::lifecycle::{ExecutionContext, HookKind, LifecyclePhase};
+pub use coconsole_core::lifecycle::{
+    ExecutionContext, HookKind, LifecycleOutcome, LifecyclePhase, SecondaryFailure,
+};
 
 pub use application::{Application, CommandApplication, RootApplication};
 pub use coconsole_container::{
@@ -48,6 +50,12 @@ mod flag_rules;
 mod hooks;
 mod parser;
 mod text_output;
+
+#[cfg(test)]
+mod secondary_failure_reporting_tests;
+
+#[cfg(all(test, feature = "tokio"))]
+mod secondary_failure_reporting_tokio_tests;
 
 #[doc(hidden)]
 pub mod __internal {
@@ -100,8 +108,8 @@ pub mod __internal {
     };
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
     pub use coconsole_core::lifecycle::{
-        AsyncHook, ExecutionContext, HookDeclaration, HookKind, HookMetadata, LifecyclePhase,
-        SyncHook,
+        AsyncHook, ExecutionContext, HookDeclaration, HookKind, HookMetadata, LifecycleOutcome,
+        LifecyclePhase, SecondaryFailure, SyncHook,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 

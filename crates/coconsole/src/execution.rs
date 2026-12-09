@@ -11,7 +11,7 @@ use coconsole_core::{
     capability::{Capability, CapabilityBoundary},
     command::ExecutionMode,
     error::CommandError,
-    lifecycle::{ExecutionContext, LifecyclePhase},
+    lifecycle::{ExecutionContext, LifecyclePhase, SecondaryFailure},
     metadata::PublicInput,
 };
 
@@ -181,6 +181,10 @@ pub enum SyncOutcome {
 }
 
 /// Parse and execute a declaratively composed root without an async runtime.
+///
+/// The plain executor discards secondary after/finally failures (#209);
+/// the crate-internal `execute_root_full` retains them. The application
+/// process paths use the `_full` form.
 #[doc(hidden)]
 pub fn execute_root<D, I, T>(
     root: &RootApplication<D>,
@@ -191,18 +195,37 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute(parse(Parser::root(root)?, version, args)?, |input| {
-        let mut context = generated_invocation_context(root.name(), input, ExecutionMode::Sync);
-        invoke(Dispatch {
-            context: &mut context,
-            input,
-            globals: None,
-            services: root.services(),
-            hooks: root.hooks(),
-            sync_adapter: root_descriptor(root).sync_adapter(),
-            async_adapter: None,
-        })
-    })
+    execute_root_full(root, version, args).0
+}
+
+/// Like [`execute_root`], but also retains secondary after/finally
+/// failures in deterministic execution order (after failures in reverse
+/// registration order, then finally failures in reverse registration
+/// order) alongside the preserved primary outcome (#209).
+pub(crate) fn execute_root_full<D, I, T>(
+    root: &RootApplication<D>,
+    version: Option<&str>,
+    args: I,
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    execute_full(
+        Parser::root(root).and_then(|parser| parse(parser, version, args)),
+        |input| {
+            let mut context = generated_invocation_context(root.name(), input, ExecutionMode::Sync);
+            invoke(Dispatch {
+                context: &mut context,
+                input,
+                globals: None,
+                services: root.services(),
+                hooks: root.hooks(),
+                sync_adapter: root_descriptor(root).sync_adapter(),
+                async_adapter: None,
+            })
+        },
+    )
 }
 
 /// Parse and asynchronously execute a declaratively composed root.
@@ -222,9 +245,27 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match parse(Parser::root(root)?, version, args)? {
-        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => {
+    execute_root_async_full(root, version, args).await.0
+}
+
+/// Like [`execute_root_async`], but also retains secondary after/finally
+/// failures in deterministic execution order alongside the preserved
+/// primary outcome (#209). The plain executor above discards them.
+pub(crate) async fn execute_root_async_full<D, I, T>(
+    root: &RootApplication<D>,
+    version: Option<&str>,
+    args: I,
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
+        Err(error) => (Err(error), Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
+            (Ok(SyncOutcome::Display(text)), Vec::new())
+        }
+        Ok(ParseOutcome::Invoke(input)) => {
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
             invoke_async(Dispatch {
@@ -259,12 +300,31 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match parse(Parser::root(root)?, version, args)? {
-        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => {
+    execute_root_tokio_full(root, version, args).0
+}
+
+/// Like [`execute_root_tokio`], but also retains secondary after/finally
+/// failures in deterministic execution order alongside the preserved
+/// primary outcome (#209). The plain executor above discards them.
+#[cfg(feature = "tokio")]
+pub(crate) fn execute_root_tokio_full<D, I, T>(
+    root: &RootApplication<D>,
+    version: Option<&str>,
+    args: I,
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
+        Err(error) => (Err(error), Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
+            (Ok(SyncOutcome::Display(text)), Vec::new())
+        }
+        Ok(ParseOutcome::Invoke(input)) => {
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
-            block_on_tokio(root.tokio_flavor(), || {
+            match block_on_tokio(root.tokio_flavor(), || {
                 invoke_async(Dispatch {
                     context: &mut context,
                     input: &input,
@@ -274,7 +334,10 @@ where
                     sync_adapter: root_descriptor(root).sync_adapter(),
                     async_adapter: root_descriptor(root).async_adapter(),
                 })
-            })?
+            }) {
+                Ok(pair) => pair,
+                Err(error) => (Err(error), Vec::new()),
+            }
         }
     }
 }
@@ -350,7 +413,26 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_command_tree(
+    execute_nested_full(name, commands, globals, services, hooks, version, args).0
+}
+
+/// Like [`execute_nested`], but also retains secondary after/finally
+/// failures in deterministic execution order alongside the preserved
+/// primary outcome (#209). The plain executor above discards them.
+pub(crate) fn execute_nested_full<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: &'static [PublicInput<'static>],
+    services: Option<&FrozenServices>,
+    hooks: Option<&HookSet>,
+    version: Option<&str>,
+    args: I,
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    execute_command_tree_full(
         name, commands, globals, None, services, hooks, version, args,
     )
 }
@@ -371,7 +453,29 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_command_tree_async(
+    execute_nested_async_full(name, commands, globals, services, hooks, version, args)
+        .await
+        .0
+}
+
+/// Like [`execute_nested_async`], but also retains secondary
+/// after/finally failures in deterministic execution order alongside the
+/// preserved primary outcome (#209). The plain executor above discards
+/// them.
+pub(crate) async fn execute_nested_async_full<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: &'static [PublicInput<'static>],
+    services: Option<&FrozenServices>,
+    hooks: Option<&HookSet>,
+    version: Option<&str>,
+    args: I,
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    execute_command_tree_async_full(
         name, commands, globals, None, services, hooks, version, args,
     )
     .await
@@ -395,7 +499,33 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_command_tree_tokio(
+    execute_nested_tokio_full(
+        name, commands, globals, services, hooks, version, flavor, args,
+    )
+    .0
+}
+
+/// Like [`execute_nested_tokio`], but also retains secondary
+/// after/finally failures in deterministic execution order alongside the
+/// preserved primary outcome (#209). The plain executor above discards
+/// them.
+#[cfg(feature = "tokio")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn execute_nested_tokio_full<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: &'static [PublicInput<'static>],
+    services: Option<&FrozenServices>,
+    hooks: Option<&HookSet>,
+    version: Option<&str>,
+    flavor: TokioFlavor,
+    args: I,
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    execute_command_tree_tokio_full(
         name, commands, globals, None, services, hooks, version, flavor, args,
     )
 }
@@ -404,7 +534,7 @@ where
 // flavor is the only addition this path needs.
 #[cfg(feature = "tokio")]
 #[allow(clippy::too_many_arguments)]
-fn execute_command_tree_tokio<I, T>(
+fn execute_command_tree_tokio_full<I, T>(
     name: &str,
     commands: &CommandSet,
     inputs: &'static [PublicInput<'static>],
@@ -414,33 +544,44 @@ fn execute_command_tree_tokio<I, T>(
     version: Option<&str>,
     flavor: TokioFlavor,
     args: I,
-) -> Result<SyncOutcome, CommandError>
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match parse(Parser::nested(name, commands, inputs)?, version, args)? {
-        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => block_on_tokio(flavor, || async move {
-            let command = commands
-                .leaf(input.path(), |_| {})
-                .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
-            let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-            invoke_async(Dispatch {
-                context: &mut context,
-                input: &input,
-                globals,
-                services,
-                hooks,
-                sync_adapter: command.adapter,
-                async_adapter: command.async_adapter,
-            })
-            .await
-        })?,
+    match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
+        Err(error) => (Err(error), Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
+            (Ok(SyncOutcome::Display(text)), Vec::new())
+        }
+        Ok(ParseOutcome::Invoke(input)) => {
+            match block_on_tokio(flavor, || async move {
+                let Some(command) = commands.leaf(input.path(), |_| {}) else {
+                    return (
+                        Err(CommandError::general("missing selected command descriptor")),
+                        Vec::new(),
+                    );
+                };
+                let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
+                invoke_async(Dispatch {
+                    context: &mut context,
+                    input: &input,
+                    globals,
+                    services,
+                    hooks,
+                    sync_adapter: command.adapter,
+                    async_adapter: command.async_adapter,
+                })
+                .await
+            }) {
+                Ok(pair) => pair,
+                Err(error) => (Err(error), Vec::new()),
+            }
+        }
     }
 }
 
-pub(crate) fn execute_application<I, T>(
+pub(crate) fn execute_application_full<I, T>(
     name: &str,
     commands: &CommandSet,
     globals: Option<&GlobalFlags>,
@@ -448,18 +589,18 @@ pub(crate) fn execute_application<I, T>(
     hooks: Option<&HookSet>,
     version: Option<&str>,
     args: I,
-) -> Result<SyncOutcome, CommandError>
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree(
+    execute_command_tree_full(
         name, commands, inputs, globals, services, hooks, version, args,
     )
 }
 
-pub(crate) async fn execute_application_async<I, T>(
+pub(crate) async fn execute_application_async_full<I, T>(
     name: &str,
     commands: &CommandSet,
     globals: Option<&GlobalFlags>,
@@ -467,20 +608,21 @@ pub(crate) async fn execute_application_async<I, T>(
     hooks: Option<&HookSet>,
     version: Option<&str>,
     args: I,
-) -> Result<SyncOutcome, CommandError>
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree_async(
+    execute_command_tree_async_full(
         name, commands, inputs, globals, services, hooks, version, args,
     )
     .await
 }
 
 #[cfg(feature = "tokio")]
-pub(crate) fn execute_application_tokio<I, T>(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn execute_application_tokio_full<I, T>(
     name: &str,
     commands: &CommandSet,
     globals: Option<&GlobalFlags>,
@@ -489,13 +631,13 @@ pub(crate) fn execute_application_tokio<I, T>(
     version: Option<&str>,
     flavor: TokioFlavor,
     args: I,
-) -> Result<SyncOutcome, CommandError>
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree_tokio(
+    execute_command_tree_tokio_full(
         name, commands, inputs, globals, services, hooks, version, flavor, args,
     )
 }
@@ -503,7 +645,7 @@ where
 // Parameters mirror the asynchronous tree executor; the hooks set is the
 // only addition this path needs.
 #[allow(clippy::too_many_arguments)]
-fn execute_command_tree<I, T>(
+fn execute_command_tree_full<I, T>(
     name: &str,
     commands: &CommandSet,
     inputs: &'static [PublicInput<'static>],
@@ -512,17 +654,20 @@ fn execute_command_tree<I, T>(
     hooks: Option<&HookSet>,
     version: Option<&str>,
     args: I,
-) -> Result<SyncOutcome, CommandError>
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute(
-        parse(Parser::nested(name, commands, inputs)?, version, args)?,
+    execute_full(
+        Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)),
         |input| {
-            let command = commands
-                .leaf(input.path(), |_| {})
-                .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
+            let Some(command) = commands.leaf(input.path(), |_| {}) else {
+                return (
+                    Err(CommandError::general("missing selected command descriptor")),
+                    Vec::new(),
+                );
+            };
             let mut context = generated_invocation_context(name, input, ExecutionMode::Sync);
             invoke(Dispatch {
                 context: &mut context,
@@ -548,20 +693,27 @@ where
     }
 }
 
-fn execute(
-    result: ParseOutcome,
-    selected: impl FnOnce(&Invocation) -> Result<SyncOutcome, CommandError>,
-) -> Result<SyncOutcome, CommandError> {
+/// Fold a parse result into the `(primary, secondary)` pair every
+/// `_full` executor returns: parse failures and help/version carry no
+/// secondary failures; only dispatch into a selected leaf can produce
+/// them (#209).
+fn execute_full(
+    result: Result<ParseOutcome, CommandError>,
+    selected: impl FnOnce(&Invocation) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>),
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
     match result {
-        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => selected(&input),
+        Err(error) => (Err(error), Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
+            (Ok(SyncOutcome::Display(text)), Vec::new())
+        }
+        Ok(ParseOutcome::Invoke(input)) => selected(&input),
     }
 }
 
 // Parameters mirror the synchronous tree executor; the hooks set is the
 // only addition this path needs.
 #[allow(clippy::too_many_arguments)]
-async fn execute_command_tree_async<I, T>(
+async fn execute_command_tree_async_full<I, T>(
     name: &str,
     commands: &CommandSet,
     inputs: &'static [PublicInput<'static>],
@@ -570,17 +722,23 @@ async fn execute_command_tree_async<I, T>(
     hooks: Option<&HookSet>,
     version: Option<&str>,
     args: I,
-) -> Result<SyncOutcome, CommandError>
+) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match parse(Parser::nested(name, commands, inputs)?, version, args)? {
-        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => {
-            let command = commands
-                .leaf(input.path(), |_| {})
-                .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
+    match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
+        Err(error) => (Err(error), Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
+            (Ok(SyncOutcome::Display(text)), Vec::new())
+        }
+        Ok(ParseOutcome::Invoke(input)) => {
+            let Some(command) = commands.leaf(input.path(), |_| {}) else {
+                return (
+                    Err(CommandError::general("missing selected command descriptor")),
+                    Vec::new(),
+                );
+            };
             let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
             invoke_async(Dispatch {
                 context: &mut context,
@@ -597,197 +755,4 @@ where
 }
 
 #[cfg(test)]
-mod dispatch_context_tests {
-    //! The dispatch-level phase contract, observed on the context the
-    //! dispatcher owns: every successful before hook advances
-    //! `Before -> Handler`, reaching an adapter then advances
-    //! `Handler -> After` for success and handler failure alike, and
-    //! every initiated path — no adapter, a failed global binding, or a
-    //! failed before hook included — ends at `Finally` (#208).
-
-    use super::*;
-    use std::task::{Context, Poll, Waker};
-
-    fn ok_sync(
-        _input: &Invocation,
-        _bound: Option<Box<dyn Any>>,
-        _services: Option<&FrozenServices>,
-    ) -> Result<Box<dyn Any>, CommandError> {
-        Ok(Box::new("ok"))
-    }
-
-    fn failing_sync(
-        _input: &Invocation,
-        _bound: Option<Box<dyn Any>>,
-        _services: Option<&FrozenServices>,
-    ) -> Result<Box<dyn Any>, CommandError> {
-        Err(CommandError::general("handler failed"))
-    }
-
-    fn bind_fails(_input: &Invocation) -> Result<Box<dyn Any>, CommandError> {
-        Err(CommandError::general("bind failed"))
-    }
-
-    type OkFuture<'a> =
-        Pin<Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>>;
-
-    fn ok_async<'a>(
-        _input: &'a Invocation,
-        _bound: Option<Box<dyn Any>>,
-        _services: Option<&'a FrozenServices>,
-    ) -> OkFuture<'a> {
-        Box::pin(async { Ok::<Box<dyn Any>, CommandError>(Box::new("ok")) })
-    }
-
-    fn poll_ready<F: Future>(future: F) -> F::Output {
-        let mut future = Box::pin(future);
-        for _ in 0..100 {
-            if let Poll::Ready(output) = future
-                .as_mut()
-                .poll(&mut Context::from_waker(Waker::noop()))
-            {
-                return output;
-            }
-        }
-        panic!("future did not complete within bounded polls");
-    }
-
-    fn dispatch<'a>(
-        context: &'a mut ExecutionContext,
-        input: &'a Invocation,
-        sync_adapter: Option<SyncAdapter>,
-        async_adapter: Option<AsyncAdapter>,
-    ) -> Dispatch<'a> {
-        Dispatch {
-            context,
-            input,
-            globals: None,
-            services: None,
-            hooks: None,
-            sync_adapter,
-            async_adapter,
-        }
-    }
-
-    fn invocation_context(input: &Invocation, mode: ExecutionMode) -> ExecutionContext {
-        generated_invocation_context("tool", input, mode)
-    }
-
-    #[test]
-    fn sync_success_and_handler_failure_advance_and_finalize() {
-        let input = Invocation::default();
-
-        let mut context = invocation_context(&input, ExecutionMode::Sync);
-        assert_eq!(context.phase(), LifecyclePhase::Before);
-        let outcome = invoke(dispatch(&mut context, &input, Some(ok_sync), None)).unwrap();
-        assert!(matches!(outcome, SyncOutcome::Returned(_)));
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-
-        let mut context = invocation_context(&input, ExecutionMode::Sync);
-        let error = invoke(dispatch(&mut context, &input, Some(failing_sync), None)).unwrap_err();
-        assert_eq!(error.message(), "handler failed");
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-    }
-
-    #[test]
-    fn sync_missing_adapter_or_failed_binding_finalizes() {
-        let input = Invocation::default();
-
-        let mut context = invocation_context(&input, ExecutionMode::Sync);
-        let error = invoke(dispatch(&mut context, &input, None, None)).unwrap_err();
-        assert_eq!(
-            error.message(),
-            "command requires an execution path beyond the minimal sync executor"
-        );
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-
-        let flags = generated_globals(&[], bind_fails);
-        let mut context = invocation_context(&input, ExecutionMode::Sync);
-        let mut failed = dispatch(&mut context, &input, Some(ok_sync), None);
-        failed.globals = Some(&flags);
-        let error = invoke(failed).unwrap_err();
-        assert_eq!(error.message(), "bind failed");
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-    }
-
-    #[test]
-    fn async_adapter_and_sync_fallback_advance_and_finalize() {
-        let input = Invocation::default();
-
-        let mut context = invocation_context(&input, ExecutionMode::Async);
-        let outcome = poll_ready(invoke_async(dispatch(
-            &mut context,
-            &input,
-            None,
-            Some(ok_async),
-        )))
-        .unwrap();
-        assert!(matches!(outcome, SyncOutcome::Returned(_)));
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-
-        let mut context = invocation_context(&input, ExecutionMode::Async);
-        let outcome = poll_ready(invoke_async(dispatch(
-            &mut context,
-            &input,
-            Some(ok_sync),
-            None,
-        )))
-        .unwrap();
-        assert!(matches!(outcome, SyncOutcome::Returned(_)));
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-    }
-
-    #[test]
-    fn async_without_adapter_finalizes() {
-        let input = Invocation::default();
-        let mut context = invocation_context(&input, ExecutionMode::Async);
-
-        let error =
-            poll_ready(invoke_async(dispatch(&mut context, &input, None, None))).unwrap_err();
-        assert_eq!(
-            error.message(),
-            "command requires an execution path beyond the minimal async executor"
-        );
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-    }
-
-    mod failing_hooks {
-        use crate::{CommandError, before};
-
-        #[before]
-        pub fn boom() -> Result<(), CommandError> {
-            Err(CommandError::general("sync before hook failed"))
-        }
-
-        #[before]
-        pub async fn boom_async() -> Result<(), CommandError> {
-            Err(CommandError::general("async before hook failed"))
-        }
-    }
-
-    #[test]
-    fn before_hook_failure_finalizes_and_skips_handler() {
-        use crate::Hooks;
-
-        let input = Invocation::default();
-
-        // Sync: the hook error is primary; the handler error would read
-        // "handler failed" if the adapter had run.
-        let set = Hooks::compose(|hooks| hooks.register(failing_hooks::boom::HOOK)).unwrap();
-        let mut context = invocation_context(&input, ExecutionMode::Sync);
-        let mut sync_dispatch = dispatch(&mut context, &input, Some(failing_sync), None);
-        sync_dispatch.hooks = Some(&set);
-        let error = invoke(sync_dispatch).unwrap_err();
-        assert_eq!(error.message(), "sync before hook failed");
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-
-        // Async: same boundary through the awaited hook runner.
-        let set = Hooks::compose(|hooks| hooks.register(failing_hooks::boom_async::HOOK)).unwrap();
-        let mut context = invocation_context(&input, ExecutionMode::Async);
-        let mut async_dispatch = dispatch(&mut context, &input, Some(failing_sync), None);
-        async_dispatch.hooks = Some(&set);
-        let error = poll_ready(invoke_async(async_dispatch)).unwrap_err();
-        assert_eq!(error.message(), "async before hook failed");
-        assert_eq!(context.phase(), LifecyclePhase::Finally);
-    }
-}
+mod tests;

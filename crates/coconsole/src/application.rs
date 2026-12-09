@@ -9,12 +9,15 @@ use coconsole_core::{ApplicationIdentity, metadata::CommandName};
 use crate::{
     CommandSet, HookSet,
     commands::{CommandDescriptor, RegistrationError, validate_single_command},
-    execution::{execute_application, execute_application_async, execute_root, execute_root_async},
-    text_output::write_process_result,
+    execution::{
+        execute_application_async_full, execute_application_full, execute_root_async_full,
+        execute_root_full,
+    },
+    text_output::write_process_result_full,
 };
 
 #[cfg(feature = "tokio")]
-use crate::execution::{TokioFlavor, execute_application_tokio, execute_root_tokio};
+use crate::execution::{TokioFlavor, execute_application_tokio_full, execute_root_tokio_full};
 
 /// The invocation name supplied at the root must be one CLI token, exactly
 /// like a command spelling: composition fails before any parser or handler
@@ -249,11 +252,12 @@ impl<D> RootApplication<D> {
     /// silently switches to asynchronous execution. Use
     /// [`run_async`](Self::run_async) for asynchronous leaves.
     pub fn run(self) -> ExitCode {
-        write_process_result(execute_root(
+        let (result, secondary) = execute_root_full(
             &self,
             self.application.version.as_deref(),
             std::env::args_os(),
-        ))
+        );
+        write_process_result_full(result, &secondary)
     }
 
     /// Run one command from process arguments through the asynchronous
@@ -278,9 +282,9 @@ impl<D> RootApplication<D> {
         // Materialize argv first: `ArgsOs` is not `Send`, and holding it
         // across the await would make this future unspawnable.
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-        write_process_result(
-            execute_root_async(&self, self.application.version.as_deref(), args).await,
-        )
+        let (result, secondary) =
+            execute_root_async_full(&self, self.application.version.as_deref(), args).await;
+        write_process_result_full(result, &secondary)
     }
 
     /// Run one command from process arguments on a framework-owned Tokio
@@ -306,11 +310,12 @@ impl<D> RootApplication<D> {
     /// text before any runtime is started.
     #[cfg(feature = "tokio")]
     pub fn run_tokio(self) -> ExitCode {
-        write_process_result(execute_root_tokio(
+        let (result, secondary) = execute_root_tokio_full(
             &self,
             self.application.version.as_deref(),
             std::env::args_os(),
-        ))
+        );
+        write_process_result_full(result, &secondary)
     }
 }
 
@@ -327,7 +332,7 @@ impl CommandApplication {
     /// without being polled; [`run_async`](Self::run_async) is the entry
     /// point for trees containing asynchronous leaves.
     pub fn run(self) -> ExitCode {
-        write_process_result(execute_application(
+        let (result, secondary) = execute_application_full(
             self.application.identity.name(),
             &self.commands,
             self.commands.global_flags(),
@@ -335,7 +340,8 @@ impl CommandApplication {
             self.application.hooks.as_ref(),
             self.application.version.as_deref(),
             std::env::args_os(),
-        ))
+        );
+        write_process_result_full(result, &secondary)
     }
 
     /// Select and run one leaf from process arguments through the
@@ -349,18 +355,17 @@ impl CommandApplication {
     /// runtime is required by the framework itself.
     pub async fn run_async(self) -> ExitCode {
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-        write_process_result(
-            execute_application_async(
-                self.application.identity.name(),
-                &self.commands,
-                self.commands.global_flags(),
-                self.application.services.as_ref(),
-                self.application.hooks.as_ref(),
-                self.application.version.as_deref(),
-                args,
-            )
-            .await,
+        let (result, secondary) = execute_application_async_full(
+            self.application.identity.name(),
+            &self.commands,
+            self.commands.global_flags(),
+            self.application.services.as_ref(),
+            self.application.hooks.as_ref(),
+            self.application.version.as_deref(),
+            args,
         )
+        .await;
+        write_process_result_full(result, &secondary)
     }
 
     /// Select and run one leaf from process arguments on a framework-owned
@@ -377,7 +382,7 @@ impl CommandApplication {
     /// [`run`](Self::run) remains the runtime-free synchronous entry.
     #[cfg(feature = "tokio")]
     pub fn run_tokio(self) -> ExitCode {
-        write_process_result(execute_application_tokio(
+        let (result, secondary) = execute_application_tokio_full(
             self.application.identity.name(),
             &self.commands,
             self.commands.global_flags(),
@@ -386,7 +391,8 @@ impl CommandApplication {
             self.application.version.as_deref(),
             self.application.tokio_flavor,
             std::env::args_os(),
-        ))
+        );
+        write_process_result_full(result, &secondary)
     }
 }
 

@@ -54,15 +54,18 @@ macOS. Host-runtime embedding stays deferred.
 and [06.18](../../plan/06-console-results-and-errors.md#substages).
 Collect execution traces for successful and failing before, handler, after and
 finally actions, interruption, and failure during output. Determine hook
-pairing, lazy dependencies, whether/how the failing before hook is eligible for
-cleanup, and how to report secondary errors. Preserve the observed handler
+pairing, lazy dependencies, and whether/how the failing before hook is eligible for
+cleanup. Preserve the observed handler
 result for after hooks and the primary error when one exists.
+Secondary-error reporting and exit-status precedence were decided in #209
+(SPEC-15): secondaries are retained in deterministic execution order and
+reported on stderr after the primary outcome; with no primary failure the
+first secondary fixes the exit status.
 
 **Open conflict:** early success output can be irrevocable if cleanup subsequently
 fails; output deferred until finalization may affect explicit output and streaming.
-No approved order between committing stdout, emitting diagnostics, running
-finally and returning the final exit code. Capture both streams and the exit
-code for these cases before choosing a policy.
+No approved order remains between committing stdout and running finally.
+Capture both streams and the exit code for these cases before choosing a policy.
 
 ### POC-05
 

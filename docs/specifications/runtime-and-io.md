@@ -107,9 +107,11 @@ before hooks in registration order; run after and finally in reverse order.
 If a before hook fails, do not invoke the handler and finalize initiated hooks.
 After hooks observe, not replace or mutate, the handler result. Preserve the
 primary error and report secondary finalization errors without replacing it.
-Exact hook pairing/eligibility, adapter inputs, cancellation points, and
-the effect of after/finalization failures without an existing primary error
-need evidence. Output timing relative to finalization is not decided.
+When no primary failure exists, the first secondary failure in deterministic
+order fixes the process exit status and every secondary failure is reported
+(decided in #209; see the precedence paragraph below). Exact hook
+pairing/eligibility, adapter inputs, and cancellation points need evidence.
+Output timing relative to finalization is not decided.
 
 **Hook descriptors and adapters (implemented).** `#[before]`, `#[after]`, and
 `#[finally]` on a sync or async function preserve the function and emit a typed
@@ -150,9 +152,9 @@ dispatch — later before hooks and the handler never run — and the hook's
 version invocations run no hooks. The invocation context stays
 dispatcher-owned: it starts at `Before`, advances to `Handler` only once
 every before hook has succeeded, and to `After` once the handler outcome
-exists; it is not delivered to hook adapters. Secondary-failure
-reporting (#209) is still pending; finally dispatch (#208, below)
-closes every initiated path. Verify with
+exists; it is not delivered to hook adapters. Finally dispatch (#208,
+below) closes every initiated path, and secondary-failure reporting
+(#209, below) retains any failure those finalizers report. Verify with
 `cargo test -p coconsole --test before_hook_dispatch --locked` and, with
 the Tokio feature, `--test before_hook_tokio`.
 
@@ -170,8 +172,8 @@ never polled and does not run (polling would switch modes; rejecting it
 would replace the primary outcome), while synchronous after hooks still
 run in reverse order. A failed before hook, a globals-binding failure,
 and help/version produce no handler outcome, so no after hooks run there.
-After-hook failures are not yet exposed to callers: retaining them as
-secondary failures is #209. Verify with
+After-hook failures are retained as secondary failures and exposed per
+the precedence paragraph below (#209). Verify with
 `cargo test -p coconsole --test after_hook_dispatch --locked` and, with
 the Tokio feature, `--test after_hook_tokio`.
 
@@ -187,8 +189,8 @@ pairing metadata, so no pairing eligibility is invented — receiving the
 frozen registry only, like before and after hooks. An individual
 finalizer failure never replaces the primary result or error and never
 skips the remaining finalizers: failures are collected as
-`SecondaryFailure` at the `Finally` phase but not yet exposed to
-callers, because secondary-failure reporting and precedence are #209.
+`SecondaryFailure` at the `Finally` phase and exposed per the
+precedence paragraph below (#209).
 On the synchronous path an asynchronous finally hook is never polled
 and does not run, while synchronous finally hooks still run in reverse
 order — including when an asynchronous before hook is rejected unpolled
@@ -197,6 +199,28 @@ they run no hooks; panics keep natural Rust unwinding (SPEC-14) and no
 finally execution is promised after abrupt termination. Verify with
 `cargo test -p coconsole --test finally_hook_dispatch --locked` and,
 with the Tokio feature, `--test finally_hook_tokio`.
+
+**Secondary-failure precedence and reporting (implemented, #209).** Dispatch
+returns the primary outcome — handler success, a boxed handler failure, or
+the first failure that stopped dispatch (global binding, before hook, or
+adapter) — verbatim, alongside every secondary failure as a
+`SecondaryFailure` (phase plus `CommandError`). Secondary order is
+deterministic execution order: after-hook failures first, in reverse
+registration order, then finally-hook failures, in reverse registration
+order. An asynchronous after/finally hook skipped unpolled on the
+synchronous path does not run and reports no failure. The crate-internal
+`execute_*_full` executors retain the `(primary, secondary)` pair for
+the application paths; the plain `execute_*` entry points keep their
+earlier signatures and discard secondaries. On the process paths (`run`,
+`run_async`, `run_tokio`), the primary outcome renders first; each secondary then
+follows on stderr as one `{phase} hook failure: {message}` line (phase
+`after` or `finally`). Exit status: a primary failure keeps its classified
+code; with no primary failure (success or explicit exit), the first
+secondary failure fixes the status; with neither, the primary status
+stands (SPEC-17). Verify with
+`cargo test -p coconsole --lib --locked secondary_failure_reporting_tests` and,
+with the Tokio feature,
+`cargo test -p coconsole --lib --features tokio --locked secondary_failure_reporting_tokio_tests`.
 
 ### SPEC-16
 

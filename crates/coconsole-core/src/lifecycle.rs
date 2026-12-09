@@ -283,7 +283,9 @@ fn phase_rank(phase: LifecyclePhase) -> u8 {
 /// A secondary failure reported during after/finalization work.
 ///
 /// Secondary failures are reported without replacing the primary command
-/// outcome.
+/// outcome. Within one invocation they are held in deterministic
+/// execution order: after-hook failures first (reverse registration
+/// order), then finally-hook failures (reverse registration order).
 #[derive(Debug)]
 pub struct SecondaryFailure {
     phase: LifecyclePhase,
@@ -310,7 +312,10 @@ impl SecondaryFailure {
 /// Final command outcome after lifecycle finalization.
 ///
 /// The primary outcome is preserved for observation; secondary finalization
-/// failures are reported alongside it without replacing it.
+/// failures are reported alongside it without replacing it, in
+/// deterministic execution order: after-hook failures first (reverse
+/// registration order), then finally-hook failures (reverse registration
+/// order).
 #[derive(Debug)]
 pub struct LifecycleOutcome<V = ()> {
     primary: CommandOutcome<V>,
@@ -328,7 +333,9 @@ impl<V> LifecycleOutcome<V> {
         &self.primary
     }
 
-    /// Secondary failures reported without replacing the primary outcome.
+    /// Secondary failures reported without replacing the primary outcome,
+    /// in deterministic execution order (after failures, then finally
+    /// failures; reverse registration order within each phase).
     pub fn secondary_failures(&self) -> &[SecondaryFailure] {
         &self.secondary
     }
