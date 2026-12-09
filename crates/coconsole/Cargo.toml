@@ -13,8 +13,13 @@ default = ["json"]
 json = []
 # Optional Tokio integration (#200): current-thread runtime only. Enabling it
 # adds `run_tokio` without changing the synchronous contract; builds without
-# it resolve no Tokio dependency. Multithread execution is separate work (#201).
+# it resolve no Tokio dependency.
 tokio = ["dep:tokio"]
+# Declarative multithread opt-in (#201): implies `tokio` and enables Tokio's
+# `rt-multi-thread` so `Application::tokio_multithread` can build a
+# `multi_thread` runtime. Off by default; multithread runtimes are never
+# built unless an application opts in before composition completes.
+tokio-multithread = ["tokio", "tokio/rt-multi-thread"]
 
 [dependencies]
 clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }

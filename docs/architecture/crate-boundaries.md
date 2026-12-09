@@ -58,6 +58,12 @@ generated-code ABI, not a supported extension API.
   `run_tokio` entries. It is not a default feature, core never depends on
   Tokio, and the architecture guard asserts that minimal/default facade trees
   resolve no Tokio while the `tokio`-feature tree does.
+- The facade's `tokio-multithread` feature (#201) implies `tokio` and
+  enables Tokio's `rt-multi-thread`, adding the draft-stage
+  `Application::tokio_multithread()` opt-in: applications that declare it
+  run on a `multi_thread` runtime, all others keep `current_thread`. It is
+  not a default feature, and the architecture guard asserts its declaration
+  and resolved Tokio path the same way as the `tokio` feature.
 - Exact dependency versions and feature wiring are implementation/POC work.
   A declared optional dependency or feature is not proof that it is absent
   from a resolved graph: another selected package can enable it.

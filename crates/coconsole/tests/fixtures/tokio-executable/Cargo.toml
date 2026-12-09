@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-coconsole = { path = "../../..", default-features = false, features = ["tokio"] }
+coconsole = { path = "../../..", default-features = false, features = ["tokio-multithread"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
 
 [[bin]]
@@ -21,3 +21,7 @@ path = "src/bin/nested.rs"
 [[bin]]
 name = "fixture-tokio-inside"
 path = "src/bin/inside.rs"
+
+[[bin]]
+name = "fixture-tokio-multithread"
+path = "src/bin/multithread.rs"

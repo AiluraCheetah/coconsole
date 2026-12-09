@@ -64,7 +64,7 @@ pub mod __internal {
         resolve_service_error, take_globals, validate_sync_handler,
     };
     #[cfg(feature = "tokio")]
-    pub use crate::execution::{execute_nested_tokio, execute_root_tokio};
+    pub use crate::execution::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };

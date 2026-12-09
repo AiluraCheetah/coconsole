@@ -9,7 +9,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole::{
-    __internal::{SyncOutcome, execute_nested_tokio, execute_root_async, execute_root_tokio},
+    __internal::{
+        SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_async, execute_root_tokio,
+    },
     Application, Commands, command,
 };
 use tokio::runtime::{Handle, RuntimeFlavor};
@@ -63,8 +65,16 @@ fn tokio_nested_creates_a_current_thread_runtime() {
     })
     .unwrap();
 
-    let outcome =
-        execute_nested_tokio("tool", &commands, &[], None, None, ["tool", "show"]).unwrap();
+    let outcome = execute_nested_tokio(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        TokioFlavor::CurrentThread,
+        ["tool", "show"],
+    )
+    .unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -83,8 +93,16 @@ fn tokio_nested_sync_leaf_keeps_the_synchronous_result() {
     })
     .unwrap();
 
-    let outcome =
-        execute_nested_tokio("tool", &commands, &[], None, None, ["tool", "plain"]).unwrap();
+    let outcome = execute_nested_tokio(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        TokioFlavor::CurrentThread,
+        ["tool", "plain"],
+    )
+    .unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -148,4 +166,37 @@ fn caller_runtime_reuse_polls_the_async_path_on_its_own_runtime() {
         };
         assert_eq!(*value.downcast::<String>().unwrap(), "current_thread");
     });
+}
+
+// The declared multithread choice is never silently downgraded: without
+// the tokio-multithread feature the call fails before polling.
+#[cfg(not(feature = "tokio-multithread"))]
+#[test]
+fn multithread_flavor_without_the_feature_fails_without_polling() {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    #[command]
+    async fn greet() -> String {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        "polled".to_owned()
+    }
+
+    let commands = Commands::compose(|commands| {
+        commands.register(greet::COMMAND);
+    })
+    .unwrap();
+
+    let error = execute_nested_tokio(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        TokioFlavor::MultiThread,
+        ["tool", "greet"],
+    )
+    .unwrap_err();
+    assert!(error.message().contains("tokio-multithread"), "{error}");
+    assert_eq!(error.exit_code(), 1);
+    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 }

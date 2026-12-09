@@ -1,6 +1,7 @@
-//! Downstream binaries exercise the public `run_tokio` wrappers (#200):
-//! root and nested creation, help without a runtime, and refusal from
-//! inside an existing runtime with the handler never polled.
+//! Downstream binaries exercise the public `run_tokio` wrappers (#200,
+//! #201): root and nested creation, the multithread draft opt-in, help
+//! without a runtime, and refusal from inside an existing runtime with
+//! the handler never polled.
 
 #![cfg(feature = "tokio")]
 
@@ -78,6 +79,10 @@ fn public_run_tokio_wrappers_create_and_refuse_runtimes() {
 
     let output = bins.run("fixture-tokio-nested", &["show"], 0);
     assert_eq!(output.stdout, b"CurrentThread\n");
+    assert!(output.stderr.is_empty());
+
+    let output = bins.run("fixture-tokio-multithread", &[], 0);
+    assert_eq!(output.stdout, b"MultiThread\n");
     assert!(output.stderr.is_empty());
 
     let output = bins.run("fixture-tokio-inside", &[], 1);

@@ -14,7 +14,7 @@ use crate::{
 };
 
 #[cfg(feature = "tokio")]
-use crate::execution::{execute_application_tokio, execute_root_tokio};
+use crate::execution::{TokioFlavor, execute_application_tokio, execute_root_tokio};
 
 /// The invocation name supplied at the root must be one CLI token, exactly
 /// like a command spelling: composition fails before any parser or handler
@@ -32,9 +32,11 @@ fn validate_application_name(name: &str) -> Result<(), RegistrationError> {
 /// Starts composing a declarative root or explicitly registered command tree.
 ///
 /// This is the one explicit entrypoint for application composition.
-/// `Application::new` receives the invocation name; optional `.version(..)`
-/// and `.services(..)` supply root metadata and the frozen service registry;
-/// exactly one terminal selection completes the composition:
+/// `Application::new` receives the invocation name; optional `.version(..)`,
+/// `.services(..)`, and — with the `tokio-multithread` feature —
+/// `.tokio_multithread()` supply root metadata, the frozen service
+/// registry, and the declarative Tokio runtime flavor; exactly one
+/// terminal selection completes the composition:
 ///
 /// - [`root`](Self::root) selects one generated command declaration as a
 ///   standalone root without subcommands.
@@ -59,6 +61,8 @@ pub struct Application {
     identity: ApplicationIdentity,
     version: Option<String>,
     services: Option<FrozenServices>,
+    #[cfg(feature = "tokio")]
+    tokio_flavor: TokioFlavor,
 }
 
 impl Application {
@@ -68,6 +72,8 @@ impl Application {
             identity: ApplicationIdentity::new(name),
             version: None,
             services: None,
+            #[cfg(feature = "tokio")]
+            tokio_flavor: TokioFlavor::CurrentThread,
         }
     }
 
@@ -90,6 +96,34 @@ impl Application {
     /// Enable the built-in root version display with this application version.
     pub fn version(mut self, version: impl Into<String>) -> Self {
         self.version = Some(version.into());
+        self
+    }
+
+    /// Opt in to a Tokio `multi_thread` runtime for [`run_tokio`](RootApplication::run_tokio).
+    ///
+    /// Available only with the `tokio-multithread` feature (which implies
+    /// `tokio`). The choice is declarative and fixed at composition time:
+    /// it is made here, on the draft, before [`root`](Self::root) or
+    /// [`commands`](Self::commands) publishes the application, and neither
+    /// composed application type exposes a way to change it afterwards, so
+    /// the flavor cannot change once execution has begun. Applications
+    /// that never call this keep the `current_thread` default;
+    /// [`run`](RootApplication::run) and [`run_async`](RootApplication::run_async)
+    /// are unaffected, and a synchronous build without the `tokio`
+    /// features resolves no Tokio dependency because this option exists.
+    ///
+    /// ```compile_fail,E0599
+    /// use coconsole::{Application, command};
+    ///
+    /// #[command]
+    /// fn greet() {}
+    ///
+    /// let root = Application::new("greet").root(greet::COMMAND).unwrap();
+    /// let _ = root.tokio_multithread();
+    /// ```
+    #[cfg(feature = "tokio-multithread")]
+    pub fn tokio_multithread(mut self) -> Self {
+        self.tokio_flavor = TokioFlavor::MultiThread;
         self
     }
 
@@ -167,6 +201,11 @@ impl<D> RootApplication<D> {
         self.application.services.as_ref()
     }
 
+    #[cfg(feature = "tokio")]
+    pub(crate) fn tokio_flavor(&self) -> TokioFlavor {
+        self.application.tokio_flavor
+    }
+
     /// Run one synchronous command from process arguments and return its status.
     ///
     /// This entry point owns no executor and needs none. If the selected
@@ -210,16 +249,18 @@ impl<D> RootApplication<D> {
     }
 
     /// Run one command from process arguments on a framework-owned Tokio
-    /// `current_thread` runtime and return its status.
+    /// runtime and return its status.
     ///
     /// Available only with the `tokio` feature. Ownership: this entry
     /// creates the runtime, drives [`run_async`](Self::run_async) on it to
     /// completion, and drops it before returning — the application owns no
-    /// executor setup and no runtime leaks into the caller. `current_thread`
-    /// is the only flavor this entry builds; multithread execution is a
-    /// separate declarative opt-in, not a fallback chosen here. The
-    /// synchronous contract is unchanged: [`run`](Self::run) still needs no
-    /// runtime (and no Tokio dependency when the feature is off), and the
+    /// executor setup and no runtime leaks into the caller. The flavor is
+    /// `current_thread` unless the draft opted in with
+    /// `.tokio_multithread()` under the `tokio-multithread` feature, which
+    /// selects `multi_thread` instead; the choice is fixed at composition
+    /// time and never becomes a runtime-time mutation. The synchronous
+    /// contract is unchanged: [`run`](Self::run) still needs no runtime
+    /// (and no Tokio dependency when the feature is off), and the
     /// asynchronous path keeps its caller-polled semantics.
     ///
     /// Call this from a synchronous context with no Tokio runtime current on
@@ -286,15 +327,16 @@ impl CommandApplication {
     }
 
     /// Select and run one leaf from process arguments on a framework-owned
-    /// Tokio `current_thread` runtime and return its status.
+    /// Tokio runtime and return its status.
     ///
     /// The `tokio`-feature counterpart of [`run_async`](Self::run_async):
     /// this entry owns runtime creation, `block_on` driving, and runtime
-    /// drop for the duration of the call, with `current_thread` as the only
-    /// flavor it builds. From a thread already inside a Tokio runtime it
-    /// creates no nested runtime and polls nothing, returning a general
-    /// failure; poll [`run_async`](Self::run_async) on your own runtime
-    /// there instead. Help and version need no runtime, and
+    /// drop for the duration of the call. The flavor is `current_thread`
+    /// unless the draft opted in with `.tokio_multithread()` under the
+    /// `tokio-multithread` feature. From a thread already inside a Tokio
+    /// runtime it creates no nested runtime and polls nothing, returning a
+    /// general failure; poll [`run_async`](Self::run_async) on your own
+    /// runtime there instead. Help and version need no runtime, and
     /// [`run`](Self::run) remains the runtime-free synchronous entry.
     #[cfg(feature = "tokio")]
     pub fn run_tokio(self) -> ExitCode {
@@ -304,6 +346,7 @@ impl CommandApplication {
             self.commands.global_flags(),
             self.application.services.as_ref(),
             self.application.version.as_deref(),
+            self.application.tokio_flavor,
             std::env::args_os(),
         ))
     }

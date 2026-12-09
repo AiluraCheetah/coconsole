@@ -60,6 +60,8 @@ def declarations(packages):
                 errors.append("JSON must be the sole default facade feature and disableable")
             if features.get("tokio") != ["dep:tokio"]:
                 errors.append("Facade Tokio integration must be gated behind the optional dep:tokio feature")
+            if features.get("tokio-multithread") != ["tokio", "tokio/rt-multi-thread"]:
+                errors.append("Facade Tokio multithread opt-in must imply the tokio feature and enable tokio/rt-multi-thread")
         if name == MACROS and not any("proc-macro" in t["kind"] for t in package["targets"]):
             errors.append("Macro target must be a host proc macro")
     return errors
@@ -77,21 +79,24 @@ def tree(package, flags):
     return {line.split()[0] for line in lines if line.strip()}
 
 
-def resolved(core, minimal, default, tokio):
+def resolved(core, minimal, default, tokio, multithread):
     errors = []
     for mode, found, forbidden in [
         ("core", core, CORE_FORBIDDEN | {FACADE}),
         ("minimal facade", minimal, TOKIO | CONSUMER_FORBIDDEN),
         ("default facade", default, TOKIO | CONSUMER_FORBIDDEN),
         ("tokio facade", tokio, CONSUMER_FORBIDDEN),
+        ("tokio-multithread facade", multithread, CONSUMER_FORBIDDEN),
     ]:
         if matched := found & forbidden:
             errors.append(f"Forbidden {mode} dependencies: {', '.join(sorted(matched))}")
-    for mode, found in [("minimal", minimal), ("default", default), ("tokio", tokio)]:
+    for mode, found in [("minimal", minimal), ("default", default), ("tokio", tokio), ("tokio-multithread", multithread)]:
         if MACROS not in found:
             errors.append(f"Facade is missing its proc-macro dependency in {mode} build")
     if not (tokio & TOKIO):
         errors.append("Facade tokio feature resolved no Tokio dependency")
+    if not (multithread & TOKIO):
+        errors.append("Facade tokio-multithread feature resolved no Tokio dependency")
     return errors
 
 
@@ -104,11 +109,12 @@ def main():
             tree(FACADE, ["--no-default-features"]),
             tree(FACADE, []),
             tree(FACADE, ["--no-default-features", "--features", "tokio"]),
+            tree(FACADE, ["--no-default-features", "--features", "tokio-multithread"]),
         ))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Declared crate boundaries and core/minimal/default/tokio dependency paths passed.")
+    print("Declared crate boundaries and core/minimal/default/tokio/tokio-multithread dependency paths passed.")
     return 0
 
 

@@ -52,17 +52,24 @@ facade; it depends on Tokio only when enabled, so a synchronous build
 resolves no Tokio dependency and the synchronous `run` contract is
 unchanged. With the feature, `run_tokio` on either application type owns a
 runtime for the call: it parses first (help and version return display text
-without starting a runtime), builds a `current_thread` runtime — the default
-and, for now, only flavor this entry builds; multithreaded use remains a
-separate declarative opt-in — drives the asynchronous path with `block_on`,
-and drops the runtime before returning its status. Runtime creation is
-therefore framework-owned exactly for that call. Calling `run_tokio` from a
-thread with a Tokio runtime already current fails as a general failure
-without creating a nested runtime and without polling the handler: Coconsole
-never silently creates nested runtimes or `block_on`s from inside one. An
-application invoked from an existing runtime reuses that runtime instead by
-polling `run_async` on it, which remains the caller-polled path above.
-Verify with `cargo test -p coconsole --features tokio --test tokio_runtime --locked`
+without starting a runtime), builds the runtime of the flavor declared on
+the application draft — `current_thread` by default, or `multi_thread`
+when the draft opted in with `.tokio_multithread()` under the
+`tokio-multithread` feature (`tokio` plus Tokio's `rt-multi-thread`; the
+declared choice fails rather than silently downgrading when that feature
+is off) — drives the asynchronous path with `block_on`, and drops the
+runtime before returning its status. The flavor is fixed at composition
+time: neither composed application type exposes a setter, so it cannot
+change once execution has begun, and multithread is never the default
+flavor. Runtime creation is therefore framework-owned exactly for that
+call. Calling `run_tokio` from a thread with a Tokio runtime already
+current fails as a general failure without creating a nested runtime and
+without polling the handler: Coconsole never silently creates nested
+runtimes or `block_on`s from inside one. An application invoked from an
+existing runtime reuses that runtime instead by polling `run_async` on
+it, which remains the caller-polled path above.
+Verify with `cargo test -p coconsole --features tokio --test tokio_runtime --locked`,
+`cargo test -p coconsole --features tokio-multithread --test tokio_multithread --locked`,
 and by resolving `cargo tree -p coconsole --no-default-features -e normal,build`
 without the feature, which contains no Tokio.
 

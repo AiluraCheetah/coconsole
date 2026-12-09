@@ -1,6 +1,7 @@
 //! Execution through generated command descriptors: the synchronous path,
 //! the caller-polled asynchronous path, and — behind the `tokio` feature —
-//! the framework-owned `current_thread` runtime entry.
+//! the framework-owned runtime entry (`current_thread` by default,
+//! `multi_thread` only through the declarative draft opt-in).
 
 use std::{any::Any, ffi::OsString, future::Future, pin::Pin};
 
@@ -12,6 +13,25 @@ use crate::{
     application::root_descriptor,
     parser::{Invocation, ParseOutcome, Parser},
 };
+
+/// Tokio runtime flavor selected declaratively on the application draft.
+///
+/// `CurrentThread` is the default flavor `run_tokio` builds;
+/// `MultiThread` is the explicit opt-in selected before composition
+/// completes. The tag is a plain value with no Tokio dependency of its
+/// own; the draft field holding it exists only with the `tokio` feature,
+/// so a synchronous build resolves no Tokio dependency because this
+/// option exists.
+#[cfg(feature = "tokio")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TokioFlavor {
+    /// One-threaded runtime; the default.
+    #[default]
+    CurrentThread,
+    /// Worker-pool runtime; requires the `tokio-multithread` feature.
+    MultiThread,
+}
 
 /// Generated callback for a synchronous command.
 ///
@@ -175,12 +195,13 @@ where
     }
 }
 
-/// Parse and run a root on a framework-owned Tokio `current_thread` runtime.
+/// Parse and run a root on a framework-owned Tokio runtime.
 ///
-/// Parsing runs first, so help and version return display text without
-/// starting a runtime or polling a handler. An invocation is driven with
-/// `block_on` on a runtime built for this call and dropped when it returns;
-/// see [`block_on_current_thread`] for the nested-runtime refusal.
+/// The flavor is the one declared on the application draft (see
+/// [`TokioFlavor`]); parsing runs first, so help and version return display
+/// text without starting a runtime or polling a handler. An invocation is
+/// driven with `block_on` on a runtime built for this call and dropped when
+/// it returns; see [`block_on_tokio`] for the nested-runtime refusal.
 #[cfg(feature = "tokio")]
 #[doc(hidden)]
 pub fn execute_root_tokio<D, I, T>(
@@ -194,7 +215,7 @@ where
 {
     match parse(Parser::root(root)?, version, args)? {
         ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => block_on_current_thread(|| {
+        ParseOutcome::Invoke(input) => block_on_tokio(root.tokio_flavor(), || {
             invoke_async(
                 root_descriptor(root).async_adapter(),
                 root_descriptor(root).sync_adapter(),
@@ -206,16 +227,21 @@ where
     }
 }
 
-/// Run `future` on a Tokio `current_thread` runtime owned by this call.
+/// Run `future` on a Tokio runtime of the declared flavor, owned by this call.
 ///
 /// The runtime is built here, drives the future to completion, and is
 /// dropped before returning; no runtime leaks into the caller. When a Tokio
 /// runtime is already current on this thread the call fails instead: the
 /// framework never silently creates a nested runtime or `block_on`s from
 /// inside one. Callers who already own a runtime poll the asynchronous
-/// entry points (`run_async`) on it instead.
+/// entry points (`run_async`) on it instead. A `MultiThread` flavor without
+/// the `tokio-multithread` feature also fails: the declared choice is never
+/// silently downgraded to `current_thread`.
 #[cfg(feature = "tokio")]
-fn block_on_current_thread<F>(future: impl FnOnce() -> F) -> Result<F::Output, CommandError>
+fn block_on_tokio<F>(
+    flavor: TokioFlavor,
+    future: impl FnOnce() -> F,
+) -> Result<F::Output, CommandError>
 where
     F: Future,
 {
@@ -226,15 +252,34 @@ where
              poll run_async on the runtime you already own instead",
         ));
     }
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .map_err(|error| {
-            CommandError::general(format!(
-                "could not create the Tokio current_thread runtime: {error}"
-            ))
-            .with_source(error)
-        })?;
+    let flavor_name = match flavor {
+        TokioFlavor::CurrentThread => "current_thread",
+        TokioFlavor::MultiThread => "multi_thread",
+    };
+    let mut builder = match flavor {
+        TokioFlavor::CurrentThread => tokio::runtime::Builder::new_current_thread(),
+        TokioFlavor::MultiThread => {
+            #[cfg(feature = "tokio-multithread")]
+            {
+                tokio::runtime::Builder::new_multi_thread()
+            }
+            #[cfg(not(feature = "tokio-multithread"))]
+            {
+                return Err(CommandError::general(
+                    "cannot create the Tokio multi_thread runtime: the application \
+                     declared the multithread opt-in but the tokio-multithread \
+                     feature is not enabled; enable it or remove the opt-in",
+                ));
+            }
+        }
+    };
+    builder.enable_time();
+    let runtime = builder.build().map_err(|error| {
+        CommandError::general(format!(
+            "could not create the Tokio {flavor_name} runtime: {error}"
+        ))
+        .with_source(error)
+    })?;
     Ok(runtime.block_on(future()))
 }
 
@@ -274,7 +319,7 @@ where
 }
 
 /// Parse and run a leaf of the registered hierarchy on a framework-owned
-/// Tokio `current_thread` runtime; see [`execute_root_tokio`].
+/// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
 #[cfg(feature = "tokio")]
 #[doc(hidden)]
 pub fn execute_nested_tokio<I, T>(
@@ -283,16 +328,22 @@ pub fn execute_nested_tokio<I, T>(
     globals: &'static [PublicInput<'static>],
     services: Option<&FrozenServices>,
     version: Option<&str>,
+    flavor: TokioFlavor,
     args: I,
 ) -> Result<SyncOutcome, CommandError>
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_command_tree_tokio(name, commands, globals, None, services, version, args)
+    execute_command_tree_tokio(
+        name, commands, globals, None, services, version, flavor, args,
+    )
 }
 
+// Parameters mirror the synchronous/asynchronous tree executors; the
+// flavor is the only addition this path needs.
 #[cfg(feature = "tokio")]
+#[allow(clippy::too_many_arguments)]
 fn execute_command_tree_tokio<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -300,6 +351,7 @@ fn execute_command_tree_tokio<I, T>(
     globals: Option<&GlobalFlags>,
     services: Option<&FrozenServices>,
     version: Option<&str>,
+    flavor: TokioFlavor,
     args: I,
 ) -> Result<SyncOutcome, CommandError>
 where
@@ -308,7 +360,7 @@ where
 {
     match parse(Parser::nested(name, commands, inputs)?, version, args)? {
         ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => block_on_current_thread(|| async move {
+        ParseOutcome::Invoke(input) => block_on_tokio(flavor, || async move {
             let command = commands
                 .leaf(input.path(), |_| {})
                 .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
@@ -363,6 +415,7 @@ pub(crate) fn execute_application_tokio<I, T>(
     globals: Option<&GlobalFlags>,
     services: Option<&FrozenServices>,
     version: Option<&str>,
+    flavor: TokioFlavor,
     args: I,
 ) -> Result<SyncOutcome, CommandError>
 where
@@ -370,7 +423,9 @@ where
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree_tokio(name, commands, inputs, globals, services, version, args)
+    execute_command_tree_tokio(
+        name, commands, inputs, globals, services, version, flavor, args,
+    )
 }
 
 fn execute_command_tree<I, T>(
