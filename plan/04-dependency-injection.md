@@ -51,7 +51,7 @@ States reflect the linked issues' current disposition. Completed substages above
 | --- | --- | --- | --- |
 | [#143](https://github.com/ailuracollective/coconsole/issues/143) | 04.14 | implemented | Concurrent initialization with cross-task wait-edge cycle detection landed in [#188](https://github.com/ailuracollective/coconsole/pull/188) |
 | [#145](https://github.com/ailuracollective/coconsole/issues/145) | 04.16 | implemented | Cancellation recovery landed in [#180](https://github.com/ailuracollective/coconsole/pull/180); the residual handoff race is isolated as 04.20 |
-| [#146](https://github.com/ailuracollective/coconsole/issues/146) | 04.19 | outstanding | Container diagnostics documentation and verification remain open |
+| [#146](https://github.com/ailuracollective/coconsole/issues/146) | 04.19 | implemented | Diagnostics contract pinned in [#196](https://github.com/ailuracollective/coconsole/pull/196); evidence in [04-19 review](../docs/reviews/04-19-container-diagnostics.md) |
 | [#181](https://github.com/ailuracollective/coconsole/issues/181) | 04.20 | implemented | Atomic cancellation handoff landed in [#187](https://github.com/ailuracollective/coconsole/pull/187) |
 | [#182](https://github.com/ailuracollective/coconsole/issues/182) | 04.21 | implemented | Typed error propagation landed in [#189](https://github.com/ailuracollective/coconsole/pull/189) |
 | [#183](https://github.com/ailuracollective/coconsole/issues/183) | 04.22 | implemented | Constructor error source preservation landed in [#190](https://github.com/ailuracollective/coconsole/pull/190) |
@@ -64,6 +64,9 @@ States reflect the linked issues' current disposition. Completed substages above
 
 Safe heterogeneous resolution without implicit clones, known deadlocks or duplicate successful singletons.
 
-The gate also requires evidence for concurrent cross-slot cycle handling ([#143](https://github.com/ailuracollective/coconsole/issues/143)), cancellation races ([#181](https://github.com/ailuracollective/coconsole/issues/181)), error propagation with preserved sources ([#182](https://github.com/ailuracollective/coconsole/issues/182), [#183](https://github.com/ailuracollective/coconsole/issues/183)) and diagnostics ([#146](https://github.com/ailuracollective/coconsole/issues/146)). Per [Traceability](#traceability), the first three are implemented; diagnostics remains outstanding, so the gate is not yet met.
+The gate also requires evidence for concurrent cross-slot cycle handling ([#143](https://github.com/ailuracollective/coconsole/issues/143)), cancellation races ([#181](https://github.com/ailuracollective/coconsole/issues/181)), error propagation with preserved sources ([#182](https://github.com/ailuracollective/coconsole/issues/182), [#183](https://github.com/ailuracollective/coconsole/issues/183)) and diagnostics ([#146](https://github.com/ailuracollective/coconsole/issues/146)). Per [Traceability](#traceability), the diagnostics evidence is now merged
+(#196), so the remaining gate item is the 04.26 disposition (#233): its
+implementation landed in #234, but the substage is still recorded in
+progress, so the gate is not yet met.
 
 All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).

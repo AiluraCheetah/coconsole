@@ -1,6 +1,7 @@
 # Stage 00 — Project Foundation
 
-Status: planned. No dates or deadlines.
+Status: complete. No dates or deadlines. Substage evidence is tracked in
+[Traceability](#traceability).
 
 ## Objective
 
@@ -27,6 +28,27 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 00.09 | Continuous integration | Initial CI pipeline |
 | 00.10 | Agent development guidelines | AGENTS.md and coding-agent conventions |
 | 00.11 | Issue management | Milestones, issues, subissues and dependencies |
+
+## Traceability
+
+States reflect merged work linked from this repository. The
+foundation issue mapping and blockers are preserved in
+[GitHub work](../docs/planning/github-work.md); evidence below is the
+merged delivery for each substage.
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 00.01 | #1 | implemented | Repository governance standard adopted (#12) |
+| 00.02 | #2 | implemented | Architectural specification formalized (#13) |
+| 00.03 | #3 | implemented | Architecture decision records established (#14) |
+| 00.04 | #7 | implemented | Cargo workspace scaffolded (#18); evolved since, e.g. tooling crate excluded from the workspace in #243 |
+| 00.05 | #4 | implemented | Workspace dependency boundaries specified (#15); enforced by [check_architecture.py](../scripts/check_architecture.py) |
+| 00.06 | #5 | implemented | MIT OR Apache-2.0 dual license applied (#16) |
+| 00.07 | #6 | implemented | Pinned stable Rust toolchain (#17) |
+| 00.08 | #8 | implemented | Rust quality baseline enforced (#19) |
+| 00.09 | #9 | implemented | Cross-platform Rust CI established (#20) |
+| 00.10 | #10 | implemented | Agent instructions completed (#21) |
+| 00.11 | #11 | implemented | Foundation milestones and issue dependencies established (#22) |
 
 ## Completion gate
 
