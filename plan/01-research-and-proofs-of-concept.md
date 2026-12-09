@@ -1,6 +1,9 @@
 # Stage 01 — Research & Proofs of Concept
 
-Status: planned. No dates or deadlines.
+Status: complete. No dates or deadlines. Substage evidence is tracked in
+[Traceability](#traceability); unresolved decision residuals live in the
+[open-evidence register](../docs/specifications/open-evidence.md), not in
+this stage's completion state.
 
 ## Objective
 
@@ -32,6 +35,33 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 01.14 | Performance baselines | Reproducible equivalent baselines |
 | 01.15 | Cross-platform feasibility | Linux, Windows, macOS |
 | 01.16 | Research consolidation | Record findings and resulting decisions |
+
+## Traceability
+
+Every substage below ran as an isolated experiment under
+[`experiments/`](../experiments/README.md) and was consolidated in
+[01.16](../experiments/01-16-evidence-index/README.md) (#45). Decision
+residuals named there are tracked per POC in the
+[open-evidence register](../docs/specifications/open-evidence.md).
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 01.01 | #23 | implemented | [Experiment 01-01](../experiments/01-01-macro-hygiene/README.md); [#39](https://github.com/ailuracollective/coconsole/pull/39) |
+| 01.02 | #24 | implemented | [Experiment 01-02](../experiments/01-02-command-descriptors/README.md); [#40](https://github.com/ailuracollective/coconsole/pull/40) |
+| 01.03 | #25 | implemented | [Experiment 01-03](../experiments/01-03-heterogeneous-parameters/README.md); [#40](https://github.com/ailuracollective/coconsole/pull/40) |
+| 01.04 | #26 | implemented | [Experiment 01-04](../experiments/01-04-clap-hierarchy/README.md); [#40](https://github.com/ailuracollective/coconsole/pull/40) |
+| 01.05 | #27 | implemented | [Experiment 01-05](../experiments/01-05-di-ownership/README.md); [#41](https://github.com/ailuracollective/coconsole/pull/41) |
+| 01.06 | #28 | implemented | [Experiment 01-06](../experiments/01-06-di-recovery/README.md); [#41](https://github.com/ailuracollective/coconsole/pull/41) |
+| 01.07 | #29 | implemented | [Experiment 01-07](../experiments/01-07-execution-models/README.md); [#41](https://github.com/ailuracollective/coconsole/pull/41) |
+| 01.08 | #30 | implemented | [Experiment 01-08](../experiments/01-08-hooks/README.md); [#42](https://github.com/ailuracollective/coconsole/pull/42) |
+| 01.09 | #31 | implemented | [Experiment 01-09](../experiments/01-09-output/README.md); [#42](https://github.com/ailuracollective/coconsole/pull/42) |
+| 01.10 | #32 | implemented | [Experiment 01-10](../experiments/01-10-metadata/README.md); [#42](https://github.com/ailuracollective/coconsole/pull/42) |
+| 01.11 | #33 | implemented | [Experiment 01-11](../experiments/01-11-config-engine/README.md); [#43](https://github.com/ailuracollective/coconsole/pull/43) |
+| 01.12 | #34 | implemented | [Experiment 01-12](../experiments/01-12-toml-persistence/README.md); [#43](https://github.com/ailuracollective/coconsole/pull/43) |
+| 01.13 | #35 | implemented | [Experiment 01-13](../experiments/01-13-test-isolation/README.md); [#44](https://github.com/ailuracollective/coconsole/pull/44) |
+| 01.14 | #36 | implemented | [Experiment 01-14](../experiments/01-14-performance-baselines/README.md); [#44](https://github.com/ailuracollective/coconsole/pull/44) |
+| 01.15 | #37 | implemented | [Experiment 01-15](../experiments/01-15-platform-features/README.md); [#44](https://github.com/ailuracollective/coconsole/pull/44) |
+| 01.16 | #38 | implemented | [Consolidation index](../experiments/01-16-evidence-index/README.md); [#45](https://github.com/ailuracollective/coconsole/pull/45) |
 
 ## Completion gate
 

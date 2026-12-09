@@ -1,6 +1,6 @@
 # AGENTS.md — instructions for agents working in this repository
 
-Coconsole is a declarative Rust console framework in pre-implementation. This file is the baseline for agents working in the repository.
+Coconsole is a declarative Rust console framework. This file is the baseline for agents working in the repository.
 
 ---
 
@@ -16,6 +16,18 @@ references; if it is nowhere, stop and say so. Standards apply unless this repos
 documents an exception in § Repository-specific conventions with its reason.
 
 ---
+
+## Additional references
+
+- Organization conventions, found in this repository:
+  [.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md).
+
+## Repository-specific conventions
+
+None. Departures from the organization standards must be recorded here
+with their reason, or in the
+[standards overrides](.ailura/standards/overrides.toml) where that
+mechanism applies.
 
 ## Defaults
 
@@ -34,7 +46,8 @@ history, and the [stage plan](plan/README.md) for delivery order. For the
 current task, check the linked GitHub issue, its blockers and acceptance
 criteria before editing. Follow deeper instructions if a subdirectory adds them.
 
-`crates/` contains seven Rust 2024 scaffold packages. Use the
+`crates/` contains seven Rust 2024 workspace packages plus
+`coconsole-internal-tools`, a tooling crate excluded from the workspace. Use the
 [crate graph](docs/architecture/crate-boundaries.md) to locate ownership before
 adding dependencies. The public component API stays declarative; do not
 introduce a parallel manual API or manual factories. Prefer normal Rust
@@ -74,8 +87,9 @@ python scripts/check_architecture.py
 git diff --check
 ```
 
-Python's command may be `python3` on your platform. The scaffold has no
-runnable framework commands. For behavior changes add acceptance-focused tests
+Python's command may be `python3` on your platform. The `coconsole-cli`
+binary is not implemented yet; declarative commands are exercised through
+the library API and the test suite. For behavior changes add acceptance-focused tests
 where the behavior lives, including compile-pass/fail cases for macro surfaces
 and feature/OS cases where applicable. Verify checks for the current commit;
 distinguish any skipped, unavailable or pending check from a pass.
@@ -102,14 +116,13 @@ policy summary uses no separate write credential.
 A repository's `AGENTS.md` is **valid** when every line below holds; this section is not
 deleted when the file is completed.
 
-- [ ] No unresolved template markers remain.
-- [ ] The organisation conventions reference resolves, or its found path is recorded.
-- [ ] Every linked file exists at the path given.
-- [ ] Every section is true of this repository, with nothing left from the template.
-- [ ] Every departure from the standards appears in § Repository-specific conventions
+- [x] No unresolved template markers remain.
+- [x] The organisation conventions reference resolves, or its found path is recorded.
+- [x] Every linked file exists at the path given.
+- [x] Every section is true of this repository, with nothing left from the template.
+- [x] Every departure from the standards appears in § Repository-specific conventions
       with a reason.
-- [ ] The commands in § Development instructions and § Testing and validation run here as
-      written.
+- [ ] The commands in § Development and verification run here as written.
 
 Check them by hand:
 

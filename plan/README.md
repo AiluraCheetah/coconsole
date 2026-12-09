@@ -9,16 +9,16 @@ Status: proposed work breakdown, based on the approved design in [references/](.
 | 00 | [Project Foundation](00-project-foundation.md) | 11 |
 | 01 | [Research & Proofs of Concept](01-research-and-proofs-of-concept.md) | 16 |
 | 02 | [Core Architecture](02-core-architecture.md) | 11 |
-| 03 | [Declarative Commands & Parsing](03-declarative-commands-and-parsing.md) | 17 |
-| 04 | [Dependency Injection](04-dependency-injection.md) | 25 |
-| 05 | [Application Runtime & Lifecycle](05-application-runtime-and-lifecycle.md) | 20 |
+| 03 | [Declarative Commands & Parsing](03-declarative-commands-and-parsing.md) | 19 |
+| 04 | [Dependency Injection](04-dependency-injection.md) | 26 |
+| 05 | [Application Runtime & Lifecycle](05-application-runtime-and-lifecycle.md) | 21 |
 | 06 | [Console, Results & Errors](06-console-results-and-errors.md) | 18 |
 | 07 | [Configuration & Environment](07-configuration-and-environment.md) | 23 |
 | 08 | [Testing Infrastructure](08-testing-infrastructure.md) | 16 |
 | 09 | [Human & AI Developer Experience](09-human-and-ai-developer-experience.md) | 16 |
 | 10 | [Coconsole CLI & Developer Tooling](10-coconsole-cli-and-developer-tooling.md) | 17 |
 | 11 | [Quality, Dogfooding & Public Release](11-quality-dogfooding-and-public-release.md) | 20 |
-| **Total** | **12 stages** | **210** |
+| **Total** | **12 stages** | **214** |
 
 ## Supporting documents
 
