@@ -14,6 +14,18 @@ python -m unittest discover -s scripts -p "test_*.py"
 python scripts/check_architecture.py
 ```
 
+## Makefile shortcuts
+
+The root [`Makefile`](../Makefile) mirrors these commands for Unix-like
+shells (including Git Bash on Windows). `make help` lists the targets;
+`make verify` runs the full local gate: both feature sets, the script
+tests, the architecture guard, the macro diagnostic fixtures, the
+internal-tools tests, and `git diff --check`. CI does not use the
+`Makefile`; it runs the same commands directly. This page and `AGENTS.md`
+remain the source of truth — update the `Makefile` in the same change when
+a documented command changes. If the Python executable has another name,
+pass it explicitly, for example `make verify PYTHON=python`.
+
 Optional code metrics (requires `rust-code-analysis-cli` at the version
 pinned by `crates/coconsole-internal-tools`; install it with
 `cargo install --locked rust-code-analysis-cli --version <pinned version>`):
