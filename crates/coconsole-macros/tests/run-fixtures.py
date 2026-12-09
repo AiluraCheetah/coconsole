@@ -99,6 +99,7 @@ def main():
             errors={("the name `descriptor` is defined multiple times", 7, b"fn descriptor()")},
         )
         run_case(work / "descriptor-hooks", work / "target", "renamed_facade", "descriptor-hooks.rs")
+        run_case(work / "hook-adapters", work / "target", "renamed_facade", "hook-adapters.rs")
         run_case(
             work / "invalid-hooks", work / "target", "renamed_facade", "invalid-hooks.rs",
             errors={
@@ -125,6 +126,7 @@ def main():
                 ("conditional hook parameters are not supported", 109, b"#[cfg(any())]"),
                 ("lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation", 115, b"#[before]"),
                 ("lifecycle hooks cannot be variadic", 121, b"values: ..."),
+                ("shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported", 126, b"Arc"),
             },
         )
         run_case(

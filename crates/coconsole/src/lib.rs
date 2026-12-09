@@ -73,7 +73,7 @@ pub mod __internal {
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };
-    pub use crate::hooks::{HookDescriptor, generated_hook};
+    pub use crate::hooks::{AsyncHookAdapter, HookDescriptor, SyncHookAdapter, generated_hook};
     pub use crate::parser::{Invocation, ParseOutcome, Parser};
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,

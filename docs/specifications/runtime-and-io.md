@@ -112,8 +112,8 @@ Exact hook pairing/eligibility, adapter inputs, cancellation points, and
 the effect of after/finalization failures without an existing primary error
 need evidence. Output timing relative to finalization is not decided.
 
-**Hook descriptors (implemented).** `#[before]`, `#[after]`, and `#[finally]`
-on a sync or async function preserve the function and emit a typed
+**Hook descriptors and adapters (implemented).** `#[before]`, `#[after]`, and
+`#[finally]` on a sync or async function preserve the function and emit a typed
 `HookDescriptor` companion (`<name>::HOOK`) carrying `HookMetadata` (declared
 name, kind) and the execution mode. Supported parameters are none or owned
 dependency parameters (the command injection classification, without CLI
@@ -121,10 +121,21 @@ markers or borrowed parameters); the return must be
 `Result<(), CommandError>`, and unsupported shapes are rejected by the macro
 with spanned diagnostics. Register companions through
 `Hooks::register`/`Hooks::compose` to obtain an ordered `HookSet`;
-registering the same (kind, name) twice is rejected at compose. Adapter
-inputs — including how an execution context would reach a hook — remain
-`[⚠️ UNVERIFIED]` and open per SPEC-15, to be decided in #205 (generated
-adapters) and #206–#208 (dispatch), not by these descriptors.
+registering the same (kind, name) twice is rejected at compose.
+
+Each companion also carries a generated erased adapter (`SyncHookAdapter` or
+`AsyncHookAdapter`, exactly one per the declared mode) that the registry
+stores on the hook's `HookEntry`. Decided in #205: adapter inputs are the
+frozen service registry only (`Option<&FrozenServices>`). Owned parameters
+are resolved from it by parameter-name identity, exactly like command
+injection: a missing registry for a required parameter is a typed
+`CommandError`, optional parameters resolve to `None`, and a sync hook whose
+dependencies reach an async-only service is rejected before any service is
+constructed. The async adapter returns an unpolled `Send` future borrowing
+the registry; polling is the caller's executor job. An execution context is
+not passed to hooks and is not an injectable parameter type: how context
+reaches hooks is decided with dispatch in #206–#208, together with pairing,
+ordering, and secondary-error precedence.
 
 ### SPEC-16
 

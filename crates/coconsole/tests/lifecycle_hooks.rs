@@ -1,7 +1,7 @@
 //! Generated lifecycle hook descriptors consumed through the declarative registry.
 
 use coconsole::__internal::ExecutionMode;
-use coconsole::{HookKind, HookRegistrationError, Hooks};
+use coconsole::{HookKind, HookRegistrationError, Hooks, Services};
 
 mod hooks {
     use coconsole::{CommandError, after, before, finally};
@@ -64,6 +64,48 @@ mod after_validate_config {
     #[after]
     pub fn validate_config() -> Result<(), CommandError> {
         Ok(())
+    }
+}
+
+mod records {
+    use std::sync::Mutex;
+
+    use coconsole::{CommandError, after, before, finally, service};
+
+    pub static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    #[service]
+    pub fn config() -> String {
+        "ready".to_string()
+    }
+
+    #[before]
+    pub fn record_before(config: String) -> Result<(), CommandError> {
+        CALLS.lock().unwrap().push(format!("before:{config}"));
+        Ok(())
+    }
+
+    #[after]
+    pub async fn record_after(config: String) -> Result<(), CommandError> {
+        CALLS.lock().unwrap().push(format!("after:{config}"));
+        Ok(())
+    }
+
+    #[finally]
+    pub fn record_finally() -> Result<(), CommandError> {
+        CALLS.lock().unwrap().push("finally".to_string());
+        Ok(())
+    }
+}
+
+fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
+    let mut future = std::pin::pin!(future);
+    match future
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    {
+        std::task::Poll::Ready(value) => value,
+        std::task::Poll::Pending => panic!("hook future must complete immediately"),
     }
 }
 
@@ -151,4 +193,42 @@ fn same_name_under_different_kinds_is_not_a_duplicate() {
             .map(|e| e.declared_name()),
         Some("validate_config")
     );
+}
+
+#[test]
+fn generated_adapters_are_stored_and_invoke_with_frozen_services() {
+    let mut services = Services::new();
+    services.register(records::config::SERVICE).unwrap();
+    let registry = services.freeze();
+
+    let set = Hooks::compose(|hooks| {
+        hooks.register(records::record_before::HOOK);
+        hooks.register(records::record_after::HOOK);
+        hooks.register(records::record_finally::HOOK);
+    })
+    .expect("record hooks compose");
+
+    let before = set.for_kind(HookKind::Before).next().unwrap();
+    assert!(before.sync_adapter().is_some());
+    assert!(before.async_adapter().is_none());
+    let after = set.for_kind(HookKind::After).next().unwrap();
+    assert!(after.sync_adapter().is_none());
+    assert!(after.async_adapter().is_some());
+    let finally = set.for_kind(HookKind::Finally).next().unwrap();
+    assert!(finally.sync_adapter().is_some());
+    assert!(finally.async_adapter().is_none());
+
+    // A required dependency without a registry reports the missing registry.
+    let missing = before.sync_adapter().unwrap()(None).unwrap_err();
+    assert!(
+        missing.to_string().contains("no frozen service registry"),
+        "unexpected error: {missing}"
+    );
+
+    before.sync_adapter().unwrap()(Some(&registry)).unwrap();
+    complete(after.async_adapter().unwrap()(Some(&registry))).unwrap();
+    finally.sync_adapter().unwrap()(None).unwrap();
+
+    let calls = records::CALLS.lock().unwrap().clone();
+    assert_eq!(calls, ["before:ready", "after:ready", "finally"]);
 }

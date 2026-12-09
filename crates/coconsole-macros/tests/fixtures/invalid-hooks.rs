@@ -122,4 +122,10 @@ pub unsafe extern "C" fn variadic(values: ...) -> Result<(), CommandError> {
     Ok(())
 }
 
+#[before]
+pub fn custom_arc(value: custom::Arc<u32>) -> Result<(), CommandError> {
+    let _ = value;
+    Ok(())
+}
+
 fn main() {}

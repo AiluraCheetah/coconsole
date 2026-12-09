@@ -561,7 +561,7 @@ pub(crate) fn async_adapter(
 }
 
 /// Base resolution method and trait-generic flag for one dependency shape.
-fn dependency_base(
+pub(crate) fn dependency_base(
     kind: DepKind,
     ownership: DepOwnership,
     dyn_trait: bool,

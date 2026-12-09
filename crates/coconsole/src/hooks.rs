@@ -1,15 +1,41 @@
 //! Explicit lifecycle hook registration, separate from dispatch.
 //!
 //! The `#[before]`, `#[after]`, and `#[finally]` attributes emit one
-//! [`HookDescriptor`] companion per annotated function. Registering those
-//! companions through [`Hooks`] preserves registration order in a validated
-//! [`HookSet`]; adapters and dispatch semantics land in later issues (#205
-//! onward) and are not decided by this descriptor contract.
+//! [`HookDescriptor`] companion per annotated function. The generated
+//! adapter carries the function itself, resolved from the frozen service
+//! registry only (see [`SyncHookAdapter`]); how an execution context would
+//! reach a hook is decided with dispatch in later issues (#206–#208).
+//! Registering those companions through [`Hooks`] preserves registration
+//! order in a validated [`HookSet`].
 
 use core::fmt;
+use std::future::Future;
+use std::pin::Pin;
 
+use coconsole_container::FrozenServices;
 use coconsole_core::command::ExecutionMode;
+use coconsole_core::error::CommandError;
 use coconsole_core::lifecycle::{HookKind, HookMetadata};
+
+/// Generated callback for a synchronous lifecycle hook.
+///
+/// The argument is the application's frozen registry, present only when the
+/// application supplied one; generated adapters resolve injected parameters
+/// from it before the hook runs. An execution context is deliberately not
+/// passed: context delivery to hooks is decided with dispatch (#206–#208).
+#[doc(hidden)]
+pub type SyncHookAdapter = fn(Option<&FrozenServices>) -> Result<(), CommandError>;
+
+/// Generated callback for an asynchronous lifecycle hook.
+///
+/// The returned future borrows the frozen registry for the call's duration.
+/// Polling it is the caller's executor job: this framework never polls it
+/// implicitly, starts no runtime, and calls no `block_on`.
+#[doc(hidden)]
+pub type AsyncHookAdapter =
+    for<'a> fn(
+        Option<&'a FrozenServices>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>>;
 
 /// Opaque companion emitted by a lifecycle hook attribute.
 ///
@@ -19,16 +45,26 @@ use coconsole_core::lifecycle::{HookKind, HookMetadata};
 /// use coconsole::__internal::{ExecutionMode, HookDescriptor, HookMetadata};
 ///
 /// fn read(_: &()) -> HookMetadata<'static> { unreachable!() }
-/// let _ = HookDescriptor { declaration: (), read_metadata: read, mode: ExecutionMode::Sync };
+/// let _ = HookDescriptor { declaration: (), read_metadata: read, sync_adapter: None, async_adapter: None, mode: ExecutionMode::Sync };
 /// ```
 #[doc(hidden)]
 pub struct HookDescriptor<D> {
     declaration: D,
     read_metadata: fn(&D) -> HookMetadata<'static>,
+    sync_adapter: Option<SyncHookAdapter>,
+    async_adapter: Option<AsyncHookAdapter>,
     mode: ExecutionMode,
 }
 
 impl<D> HookDescriptor<D> {
+    pub(crate) fn sync_adapter(&self) -> Option<SyncHookAdapter> {
+        self.sync_adapter
+    }
+
+    pub(crate) fn async_adapter(&self) -> Option<AsyncHookAdapter> {
+        self.async_adapter
+    }
+
     pub(crate) fn metadata(&self) -> HookMetadata<'static> {
         (self.read_metadata)(&self.declaration)
     }
@@ -52,21 +88,29 @@ impl<D> core::ops::Deref for HookDescriptor<D> {
 pub const fn generated_hook<D>(
     declaration: D,
     read_metadata: fn(&D) -> HookMetadata<'static>,
+    sync_adapter: Option<SyncHookAdapter>,
+    async_adapter: Option<AsyncHookAdapter>,
     mode: ExecutionMode,
 ) -> HookDescriptor<D> {
     HookDescriptor {
         declaration,
         read_metadata,
+        sync_adapter,
+        async_adapter,
         mode,
     }
 }
 
-/// One registered hook's erased metadata, in registration order.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// One registered hook's erased metadata and generated adapter, in
+/// registration order. Equality is intentionally not derived: function
+/// pointer identity is not meaningful across codegen units.
+#[derive(Clone, Debug)]
 pub struct HookEntry {
     declared_name: &'static str,
     kind: HookKind,
     mode: ExecutionMode,
+    sync_adapter: Option<SyncHookAdapter>,
+    async_adapter: Option<AsyncHookAdapter>,
 }
 
 impl HookEntry {
@@ -83,6 +127,16 @@ impl HookEntry {
     /// The execution mode of the annotated hook function.
     pub const fn mode(&self) -> ExecutionMode {
         self.mode
+    }
+
+    /// The generated sync adapter, present exactly on sync hooks.
+    pub const fn sync_adapter(&self) -> Option<SyncHookAdapter> {
+        self.sync_adapter
+    }
+
+    /// The generated async adapter, present exactly on async hooks.
+    pub const fn async_adapter(&self) -> Option<AsyncHookAdapter> {
+        self.async_adapter
     }
 }
 
@@ -119,6 +173,8 @@ impl Hooks {
             declared_name: metadata.declared_name(),
             kind: metadata.kind(),
             mode: descriptor.execution_mode(),
+            sync_adapter: descriptor.sync_adapter(),
+            async_adapter: descriptor.async_adapter(),
         });
     }
 

@@ -3,13 +3,18 @@
 //! The supported signature is deliberately the evidenced subset shared with
 //! commands and services: a sync or async function taking no parameters, or
 //! owned dependency parameters only (no CLI markers, no borrowed parameters),
-//! returning `Result<(), CommandError>`. Adapter inputs beyond that subset
-//! are deferred to the adapter issue (#205) and must not be smuggled in here.
+//! returning `Result<(), CommandError>`. The generated erased adapter
+//! resolves those parameters from the frozen service registry only; how an
+//! execution context reaches a hook is deferred to dispatch (#206–#208).
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
-use syn::{FnArg, GenericArgument, Item, ItemFn, Pat, Path, PathArguments, ReturnType, Type};
+use syn::{
+    FnArg, GenericArgument, Ident, Item, ItemFn, LitStr, Pat, Path, PathArguments, ReturnType, Type,
+};
 
+use crate::inputs;
+use crate::service::{DepKind, DepOwnership, dependency_kind, is_dyn_trait, shared_assertion};
 use crate::support;
 
 pub(crate) fn expand_item(
@@ -47,7 +52,8 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
     let sig = &function.sig;
     let name = sig.ident.clone();
     let vis = function.vis.clone();
-    let (param_types, output) = analyze(sig)?;
+    let (params, output) = analyze(sig)?;
+    let param_types: Vec<&Type> = params.iter().map(|(_, ty)| ty).collect();
     let facade = support::facade_path(name.span())?;
 
     let raw = name.to_string();
@@ -93,6 +99,12 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
         }
     };
     let gates = support::conditional_attrs(&function.attrs)?;
+    let adapter = adapter(&params, &facade, &name, &declared, sig.asyncness.is_some())?;
+    let (sync_slot, async_slot) = if sig.asyncness.is_some() {
+        (quote!(None), quote!(Some(Declaration::__invoke_async)))
+    } else {
+        (quote!(Some(Declaration::__invoke_sync)), quote!(None))
+    };
 
     Ok(quote! {
         #function
@@ -104,6 +116,8 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
                 #facade::__internal::generated_hook(
                     Declaration { _private: () },
                     |declaration| *declaration.__typed().declaration().meta(),
+                    #sync_slot,
+                    #async_slot,
                     #facade::__internal::ExecutionMode::#mode,
                 );
 
@@ -117,6 +131,134 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
         impl #name::Declaration {
             #[doc(hidden)]
             #typed
+
+            #adapter
+        }
+    })
+}
+
+/// Generate the erased adapter for one hook. Resolution mirrors the command
+/// injection paths (`inputs::adapter_impl`): each parameter is classified by
+/// `service::dependency_kind`, resolved from the frozen registry by
+/// parameter-name identity, and a sync hook additionally runs the same
+/// sync-handler precheck commands run before any service is constructed.
+/// Only the registry reaches the hook: no invocation or context is passed
+/// (see S7 in `odd/tasks/generated-lifecycle-hook-adapters.md`).
+fn adapter(
+    params: &[(Ident, Type)],
+    facade: &Path,
+    handler: &Ident,
+    handler_name: &LitStr,
+    asynchronous: bool,
+) -> syn::Result<TokenStream> {
+    let services = inputs::fresh_local("services");
+    let found = inputs::fresh_local("services_found");
+    let mut assertions = Vec::new();
+    let mut resolutions = Vec::new();
+    let mut locals = Vec::new();
+    let mut roots = Vec::new();
+    for (index, (param_name, full_ty)) in params.iter().enumerate() {
+        let local = inputs::fresh_local(&format!("injected_{index}"));
+        locals.push(local.clone());
+        let (kind, service_ty, ownership) = dependency_kind(full_ty)?;
+        let raw = param_name.to_string();
+        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
+        let dep_name = LitStr::new(declared, param_name.span());
+        roots.push(dep_name.clone());
+        if ownership == DepOwnership::Shared {
+            assertions.push(shared_assertion(full_ty, kind, &service_ty));
+        }
+        let identity = quote! {
+            #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
+        };
+        let map_err = if is_dyn_trait(&service_ty) {
+            quote! {
+                |error| #facade::__internal::resolve_service_error(
+                    #facade::__internal::erase_trait_resolution_error(error),
+                )
+            }
+        } else {
+            quote! {
+                |error| #facade::__internal::resolve_service_error(error)
+            }
+        };
+        let (base, trait_bound) =
+            inputs::dependency_base(kind, ownership, is_dyn_trait(&service_ty));
+        let method = if asynchronous {
+            format_ident!("{base}_async")
+        } else {
+            format_ident!("{base}")
+        };
+        let await_suffix = if asynchronous {
+            quote!(.await)
+        } else {
+            TokenStream::new()
+        };
+        let args = if trait_bound {
+            quote!(::<#service_ty>(#dep_name))
+        } else {
+            quote!((#identity))
+        };
+        let call = quote!(.#method #args #await_suffix);
+        let resolve = match kind {
+            DepKind::Required => quote! {
+                let #local: #full_ty = #services
+                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
+                    #call
+                    .map_err(#map_err)?;
+            },
+            DepKind::Optional => quote! {
+                let #local: #full_ty = match #services {
+                    ::core::option::Option::Some(#found) => #found
+                        #call
+                        .map_err(#map_err)?,
+                    ::core::option::Option::None => ::core::option::Option::None,
+                };
+            },
+        };
+        resolutions.push(resolve);
+    }
+
+    let result = quote! {
+        ::core::result::Result<(), #facade::__internal::CommandError>
+    };
+    if asynchronous {
+        return Ok(quote_spanned! {handler.span()=>
+            #[doc(hidden)]
+            pub fn __invoke_async<'a>(
+                #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
+            ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<
+                Output = #result,
+            > + ::core::marker::Send + 'a>> {
+                ::std::boxed::Box::pin(async move {
+                    #(#assertions)*
+                    #(#resolutions)*
+                    #handler(#(#locals),*).await
+                })
+            }
+        });
+    }
+
+    let sync_precheck = if roots.is_empty() {
+        TokenStream::new()
+    } else {
+        quote! {
+            #facade::__internal::validate_sync_handler(
+                #services,
+                #handler_name,
+                &[#(#roots),*],
+            )?;
+        }
+    };
+    Ok(quote_spanned! {handler.span()=>
+        #[doc(hidden)]
+        pub fn __invoke_sync(
+            #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
+        ) -> #result {
+            #(#assertions)*
+            #sync_precheck
+            #(#resolutions)*
+            #handler(#(#locals),*)
         }
     })
 }
@@ -130,7 +272,7 @@ fn activates_hook(path: &Path) -> bool {
     })
 }
 
-fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<Type>, Type)> {
+fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<(Ident, Type)>, Type)> {
     // Variadic is checked first: a C-variadic hook must also be unsafe and
     // extern "C", so the safety/ABI diagnostics would otherwise shadow it.
     if let Some(variadic) = &sig.variadic {
@@ -169,7 +311,7 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<Type>, Type)> {
             "lifecycle hooks cannot have a where clause",
         ));
     }
-    let mut param_types = Vec::new();
+    let mut params = Vec::new();
     for input in &sig.inputs {
         let FnArg::Typed(input) = input else {
             return Err(support::unsupported(
@@ -212,7 +354,7 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<Type>, Type)> {
                 "borrowed hook parameters are unsupported; use an owned parameter type",
             ));
         }
-        param_types.push((*input.ty).clone());
+        params.push((binding.ident.clone(), (*input.ty).clone()));
     }
 
     let output = match &sig.output {
@@ -230,7 +372,7 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<Type>, Type)> {
             ));
         }
     };
-    Ok((param_types, output))
+    Ok((params, output))
 }
 
 fn is_input_marker(path: &Path) -> bool {
