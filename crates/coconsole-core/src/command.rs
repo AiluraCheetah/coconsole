@@ -3,6 +3,8 @@
 //! These types preserve static declaration information and keep typed invoker
 //! construction separate from parsing, execution, I/O and registration.
 
+use crate::capability::Availability;
+
 /// Execution mode represented at the typed boundary.
 ///
 /// This distinguishes synchronous and asynchronous execution contracts without
@@ -14,6 +16,20 @@ pub enum ExecutionMode {
     /// Asynchronous execution: the handler produces a future; polling is left
     /// to a later integration layer.
     Async,
+}
+
+impl ExecutionMode {
+    /// Availability of asynchronous execution for an invocation selected
+    /// on this path: available exactly on the asynchronous path.
+    ///
+    /// This is the single source for the mode-to-capability rule that
+    /// invocation contexts snapshot at dispatch.
+    pub const fn async_availability(self) -> Availability {
+        match self {
+            ExecutionMode::Sync => Availability::Unavailable,
+            ExecutionMode::Async => Availability::Available,
+        }
+    }
 }
 
 /// Static declaration information for a command.
@@ -242,5 +258,22 @@ mod tests {
             AsyncInvoker::<fn(&str) -> Ready<String>>::new(greet_async).execution_mode();
         assert_eq!(SYNC_MODE, ExecutionMode::Sync);
         assert_eq!(ASYNC_MODE, ExecutionMode::Async);
+
+        // The mode-to-capability rule: async is available exactly on the
+        // async path, in const contexts too.
+        assert_eq!(
+            ExecutionMode::Sync.async_availability(),
+            crate::capability::Availability::Unavailable
+        );
+        assert_eq!(
+            ExecutionMode::Async.async_availability(),
+            crate::capability::Availability::Available
+        );
+        const ASYNC_AVAILABILITY: crate::capability::Availability =
+            ExecutionMode::Async.async_availability();
+        assert_eq!(
+            ASYNC_AVAILABILITY,
+            crate::capability::Availability::Available
+        );
     }
 }

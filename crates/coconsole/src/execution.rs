@@ -6,7 +6,14 @@
 use std::{any::Any, ffi::OsString, future::Future, pin::Pin};
 
 use coconsole_container::{FrozenServices, ResolveError};
-use coconsole_core::{error::CommandError, metadata::PublicInput};
+use coconsole_core::{
+    ApplicationIdentity,
+    capability::{Capability, CapabilityBoundary},
+    command::ExecutionMode,
+    error::CommandError,
+    lifecycle::{ExecutionContext, LifecyclePhase},
+    metadata::PublicInput,
+};
 
 use crate::{
     CommandSet, RootApplication,
@@ -60,6 +67,35 @@ pub type AsyncAdapter = for<'a> fn(
 ) -> Pin<
     Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,
 >;
+
+/// Build the invocation-scoped context for one selected leaf.
+///
+/// Dispatch calls this once per invocation, after parsing has selected a
+/// leaf and before any adapter runs, so help/version display requests
+/// never create one. The context owns the application identity, the
+/// selected command path, and the mode selected for this invocation; its
+/// capability snapshot marks asynchronous execution available exactly on
+/// the asynchronous path. The starting phase is `Handler` because current
+/// dispatch invokes the handler directly; before-hook dispatch (#206)
+/// will create the context at `Before` instead. The value is released
+/// when the invocation returns and is never shared between invocations.
+#[doc(hidden)]
+pub fn generated_invocation_context(
+    name: &str,
+    input: &Invocation,
+    mode: ExecutionMode,
+) -> ExecutionContext {
+    ExecutionContext::new(
+        ApplicationIdentity::new(name),
+        input.path().to_vec(),
+        mode,
+        vec![CapabilityBoundary::new(
+            Capability::Async,
+            mode.async_availability(),
+        )],
+        LifecyclePhase::Handler,
+    )
+}
 
 /// Failure for a required injected parameter when no registry was supplied.
 #[doc(hidden)]
@@ -154,12 +190,15 @@ where
     T: Into<OsString> + Clone,
 {
     execute(parse(Parser::root(root)?, version, args)?, |input| {
-        invoke(
-            root_descriptor(root).sync_adapter(),
+        let mut context = generated_invocation_context(root.name(), input, ExecutionMode::Sync);
+        invoke(Dispatch {
+            context: &mut context,
             input,
-            None,
-            root.services(),
-        )
+            globals: None,
+            services: root.services(),
+            sync_adapter: root_descriptor(root).sync_adapter(),
+            async_adapter: None,
+        })
     })
 }
 
@@ -183,13 +222,16 @@ where
     match parse(Parser::root(root)?, version, args)? {
         ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
         ParseOutcome::Invoke(input) => {
-            invoke_async(
-                root_descriptor(root).async_adapter(),
-                root_descriptor(root).sync_adapter(),
-                &input,
-                None,
-                root.services(),
-            )
+            let mut context =
+                generated_invocation_context(root.name(), &input, ExecutionMode::Async);
+            invoke_async(Dispatch {
+                context: &mut context,
+                input: &input,
+                globals: None,
+                services: root.services(),
+                sync_adapter: root_descriptor(root).sync_adapter(),
+                async_adapter: root_descriptor(root).async_adapter(),
+            })
             .await
         }
     }
@@ -215,15 +257,20 @@ where
 {
     match parse(Parser::root(root)?, version, args)? {
         ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
-        ParseOutcome::Invoke(input) => block_on_tokio(root.tokio_flavor(), || {
-            invoke_async(
-                root_descriptor(root).async_adapter(),
-                root_descriptor(root).sync_adapter(),
-                &input,
-                None,
-                root.services(),
-            )
-        })?,
+        ParseOutcome::Invoke(input) => {
+            let mut context =
+                generated_invocation_context(root.name(), &input, ExecutionMode::Async);
+            block_on_tokio(root.tokio_flavor(), || {
+                invoke_async(Dispatch {
+                    context: &mut context,
+                    input: &input,
+                    globals: None,
+                    services: root.services(),
+                    sync_adapter: root_descriptor(root).sync_adapter(),
+                    async_adapter: root_descriptor(root).async_adapter(),
+                })
+            })?
+        }
     }
 }
 
@@ -364,13 +411,15 @@ where
             let command = commands
                 .leaf(input.path(), |_| {})
                 .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
-            invoke_async(
-                command.async_adapter,
-                command.adapter,
-                &input,
+            let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
+            invoke_async(Dispatch {
+                context: &mut context,
+                input: &input,
                 globals,
                 services,
-            )
+                sync_adapter: command.adapter,
+                async_adapter: command.async_adapter,
+            })
             .await
         })?,
     }
@@ -447,7 +496,15 @@ where
             let command = commands
                 .leaf(input.path(), |_| {})
                 .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
-            invoke(command.adapter, input, globals, services)
+            let mut context = generated_invocation_context(name, input, ExecutionMode::Sync);
+            invoke(Dispatch {
+                context: &mut context,
+                input,
+                globals,
+                services,
+                sync_adapter: command.adapter,
+                async_adapter: None,
+            })
         },
     )
 }
@@ -473,17 +530,42 @@ fn execute(
     }
 }
 
-fn invoke(
-    adapter: Option<SyncAdapter>,
-    input: &Invocation,
-    globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
-) -> Result<SyncOutcome, CommandError> {
-    let adapter = adapter.ok_or_else(|| {
+/// Inputs for invoking the selected leaf on either execution path.
+///
+/// Grouping the context, invocation, bound-input source, frozen registry,
+/// and generated adapters into named fields keeps each dispatch call site
+/// readable as lifecycle consumers join them. The context is the only
+/// mutable input, and only the dispatcher advances its phase.
+struct Dispatch<'a> {
+    context: &'a mut ExecutionContext,
+    input: &'a Invocation,
+    globals: Option<&'a GlobalFlags>,
+    services: Option<&'a FrozenServices>,
+    sync_adapter: Option<SyncAdapter>,
+    async_adapter: Option<AsyncAdapter>,
+}
+
+fn invoke(dispatch: Dispatch<'_>) -> Result<SyncOutcome, CommandError> {
+    let Dispatch {
+        context,
+        input,
+        globals,
+        services,
+        sync_adapter,
+        ..
+    } = dispatch;
+    let adapter = sync_adapter.ok_or_else(|| {
         CommandError::general("command requires an execution path beyond the minimal sync executor")
     })?;
     let bound = globals.map(|group| (group.bind)(input)).transpose()?;
-    adapter(input, bound, services).map(SyncOutcome::Returned)
+    let returned = adapter(input, bound, services);
+    // The handler outcome now exists, which is the `After` boundary;
+    // after/finally hook dispatch joins this same context in #206-#208.
+    assert!(
+        context.set_phase(LifecyclePhase::After),
+        "dispatcher must advance Handler -> After once the handler outcome exists"
+    );
+    returned.map(SyncOutcome::Returned)
 }
 
 async fn execute_command_tree_async<I, T>(
@@ -505,13 +587,15 @@ where
             let command = commands
                 .leaf(input.path(), |_| {})
                 .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
-            invoke_async(
-                command.async_adapter,
-                command.adapter,
-                &input,
+            let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
+            invoke_async(Dispatch {
+                context: &mut context,
+                input: &input,
                 globals,
                 services,
-            )
+                sync_adapter: command.adapter,
+                async_adapter: command.async_adapter,
+            })
             .await
         }
     }
@@ -522,23 +606,183 @@ where
 /// An async adapter is polled (through the caller's executor, never here);
 /// a sync-only leaf runs inline. A leaf with neither adapter is rejected
 /// rather than silently switching modes.
-async fn invoke_async(
-    async_adapter: Option<AsyncAdapter>,
-    sync_adapter: Option<SyncAdapter>,
-    input: &Invocation,
-    globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
-) -> Result<SyncOutcome, CommandError> {
+async fn invoke_async(dispatch: Dispatch<'_>) -> Result<SyncOutcome, CommandError> {
+    let Dispatch {
+        context,
+        input,
+        globals,
+        services,
+        sync_adapter,
+        async_adapter,
+    } = dispatch;
     let bound = globals.map(|group| (group.bind)(input)).transpose()?;
-    if let Some(adapter) = async_adapter {
-        return adapter(input, bound, services)
-            .await
-            .map(SyncOutcome::Returned);
+    let returned = if let Some(adapter) = async_adapter {
+        adapter(input, bound, services).await
+    } else if let Some(adapter) = sync_adapter {
+        adapter(input, bound, services)
+    } else {
+        return Err(CommandError::general(
+            "command requires an execution path beyond the minimal async executor",
+        ));
+    };
+    // Same `After` boundary as the synchronous path: the handler outcome
+    // exists for both adapter kinds once either returns.
+    assert!(
+        context.set_phase(LifecyclePhase::After),
+        "dispatcher must advance Handler -> After once the handler outcome exists"
+    );
+    returned.map(SyncOutcome::Returned)
+}
+
+#[cfg(test)]
+mod dispatch_context_tests {
+    //! The dispatch-level phase contract, observed on the context the
+    //! dispatcher owns: reaching an adapter advances `Handler -> After`
+    //! for success and handler failure alike, while no adapter or a
+    //! failed global binding leaves the phase at `Handler`.
+
+    use super::*;
+    use std::task::{Context, Poll, Waker};
+
+    fn ok_sync(
+        _input: &Invocation,
+        _bound: Option<Box<dyn Any>>,
+        _services: Option<&FrozenServices>,
+    ) -> Result<Box<dyn Any>, CommandError> {
+        Ok(Box::new("ok"))
     }
-    if let Some(adapter) = sync_adapter {
-        return adapter(input, bound, services).map(SyncOutcome::Returned);
+
+    fn failing_sync(
+        _input: &Invocation,
+        _bound: Option<Box<dyn Any>>,
+        _services: Option<&FrozenServices>,
+    ) -> Result<Box<dyn Any>, CommandError> {
+        Err(CommandError::general("handler failed"))
     }
-    Err(CommandError::general(
-        "command requires an execution path beyond the minimal async executor",
-    ))
+
+    fn bind_fails(_input: &Invocation) -> Result<Box<dyn Any>, CommandError> {
+        Err(CommandError::general("bind failed"))
+    }
+
+    type OkFuture<'a> =
+        Pin<Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>>;
+
+    fn ok_async<'a>(
+        _input: &'a Invocation,
+        _bound: Option<Box<dyn Any>>,
+        _services: Option<&'a FrozenServices>,
+    ) -> OkFuture<'a> {
+        Box::pin(async { Ok::<Box<dyn Any>, CommandError>(Box::new("ok")) })
+    }
+
+    fn poll_ready<F: Future>(future: F) -> F::Output {
+        let mut future = Box::pin(future);
+        for _ in 0..100 {
+            if let Poll::Ready(output) = future
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+            {
+                return output;
+            }
+        }
+        panic!("future did not complete within bounded polls");
+    }
+
+    fn dispatch<'a>(
+        context: &'a mut ExecutionContext,
+        input: &'a Invocation,
+        sync_adapter: Option<SyncAdapter>,
+        async_adapter: Option<AsyncAdapter>,
+    ) -> Dispatch<'a> {
+        Dispatch {
+            context,
+            input,
+            globals: None,
+            services: None,
+            sync_adapter,
+            async_adapter,
+        }
+    }
+
+    fn handler_context(input: &Invocation, mode: ExecutionMode) -> ExecutionContext {
+        generated_invocation_context("tool", input, mode)
+    }
+
+    #[test]
+    fn sync_success_and_handler_failure_advance_to_after() {
+        let input = Invocation::default();
+
+        let mut context = handler_context(&input, ExecutionMode::Sync);
+        assert_eq!(context.phase(), LifecyclePhase::Handler);
+        let outcome = invoke(dispatch(&mut context, &input, Some(ok_sync), None)).unwrap();
+        assert!(matches!(outcome, SyncOutcome::Returned(_)));
+        assert_eq!(context.phase(), LifecyclePhase::After);
+
+        let mut context = handler_context(&input, ExecutionMode::Sync);
+        let error = invoke(dispatch(&mut context, &input, Some(failing_sync), None)).unwrap_err();
+        assert_eq!(error.message(), "handler failed");
+        assert_eq!(context.phase(), LifecyclePhase::After);
+    }
+
+    #[test]
+    fn sync_missing_adapter_or_failed_binding_stays_at_handler() {
+        let input = Invocation::default();
+
+        let mut context = handler_context(&input, ExecutionMode::Sync);
+        let error = invoke(dispatch(&mut context, &input, None, None)).unwrap_err();
+        assert_eq!(
+            error.message(),
+            "command requires an execution path beyond the minimal sync executor"
+        );
+        assert_eq!(context.phase(), LifecyclePhase::Handler);
+
+        let flags = generated_globals(&[], bind_fails);
+        let mut context = handler_context(&input, ExecutionMode::Sync);
+        let mut failed = dispatch(&mut context, &input, Some(ok_sync), None);
+        failed.globals = Some(&flags);
+        let error = invoke(failed).unwrap_err();
+        assert_eq!(error.message(), "bind failed");
+        assert_eq!(context.phase(), LifecyclePhase::Handler);
+    }
+
+    #[test]
+    fn async_adapter_and_sync_fallback_advance_to_after() {
+        let input = Invocation::default();
+
+        let mut context = handler_context(&input, ExecutionMode::Async);
+        let outcome = poll_ready(invoke_async(dispatch(
+            &mut context,
+            &input,
+            None,
+            Some(ok_async),
+        )))
+        .unwrap();
+        assert!(matches!(outcome, SyncOutcome::Returned(_)));
+        assert_eq!(context.phase(), LifecyclePhase::After);
+
+        let mut context = handler_context(&input, ExecutionMode::Async);
+        let outcome = poll_ready(invoke_async(dispatch(
+            &mut context,
+            &input,
+            Some(ok_sync),
+            None,
+        )))
+        .unwrap();
+        assert!(matches!(outcome, SyncOutcome::Returned(_)));
+        assert_eq!(context.phase(), LifecyclePhase::After);
+    }
+
+    #[test]
+    fn async_without_adapter_stays_at_handler() {
+        let input = Invocation::default();
+        let mut context = handler_context(&input, ExecutionMode::Async);
+
+        let error =
+            poll_ready(invoke_async(dispatch(&mut context, &input, None, None))).unwrap_err();
+        assert_eq!(
+            error.message(),
+            "command requires an execution path beyond the minimal async executor"
+        );
+        assert_eq!(context.phase(), LifecyclePhase::Handler);
+    }
 }

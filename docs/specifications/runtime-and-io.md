@@ -73,6 +73,27 @@ Verify with `cargo test -p coconsole --features tokio --test tokio_runtime --loc
 and by resolving `cargo tree -p coconsole --no-default-features -e normal,build`
 without the feature, which contains no Tokio.
 
+Each invocation that selects a handler builds one invocation-scoped
+execution context at dispatch and releases it when the invocation ends;
+help and version create none. The context carries the application
+identity, the selected command path, the execution mode selected for
+that invocation, a capability-boundary snapshot (asynchronous execution
+is available exactly on the asynchronous path), and the dispatch phase
+reached so far. Internal dispatch threads it through the sync and
+asynchronous invoke functions, and only the dispatcher advances its
+phase, forward only, from `Handler` to `After` once the handler outcome
+exists in the current paths; its accessors are the contract execution
+and lifecycle adapters consume as hook dispatch and cancellation land,
+and no adapter reads beyond the dispatcher yet. The context is an owned value with no global or thread-local
+state, no registry, and no lookup by type or name, so it is not a
+service locator: injected services keep resolving through the frozen
+registry adapters already receive, and concurrent invocations cannot
+observe or mutate each other's context. Hook dispatch (#206-#208) and
+cancellation (#211) will consume this same context rather than adding a
+parallel one.
+Verify with `cargo test -p coconsole-core --locked lifecycle` and
+`cargo test -p coconsole --test execution_context --locked`.
+
 ### SPEC-14
 
 **Cancellation and panics.** Cancellation is cooperative; it does not guarantee

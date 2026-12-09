@@ -12,6 +12,9 @@
 //! - Panics retain natural Rust behavior and are not represented as command
 //!   errors here.
 
+use crate::ApplicationIdentity;
+use crate::capability::{Availability, Capability, CapabilityBoundary};
+use crate::command::ExecutionMode;
 use crate::error::CommandError;
 use crate::outcome::CommandOutcome;
 
@@ -30,6 +33,111 @@ pub enum LifecyclePhase {
     After,
     /// Finalization runs cleanup/finally work.
     Finally,
+}
+
+/// Invocation-scoped execution context for one selected command.
+///
+/// The context is an owned value created for a single invocation and
+/// released when that invocation ends. It carries the invocation metadata
+/// (application identity and the selected command path), the validated
+/// execution mode, a snapshot of capability boundaries, and the dispatch
+/// phase the invocation has reached. Internal execution and lifecycle
+/// adapters read it through a shared reference; only the dispatcher
+/// advances the phase, through `&mut`
+/// [`set_phase`](Self::set_phase).
+///
+/// The context is not a service locator: it holds no registry, no erased
+/// values, and no lookup by type or name. Injected services keep resolving
+/// through the application's frozen registry, which adapters receive
+/// separately. There is no global or thread-local context: concurrent
+/// invocations each own a distinct value, so neither can observe or mutate
+/// the other's state.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExecutionContext {
+    identity: ApplicationIdentity,
+    command_path: Vec<String>,
+    mode: ExecutionMode,
+    capabilities: Vec<CapabilityBoundary>,
+    phase: LifecyclePhase,
+}
+
+impl ExecutionContext {
+    /// Creates the context for one invocation at its starting phase.
+    pub fn new(
+        identity: ApplicationIdentity,
+        command_path: Vec<String>,
+        mode: ExecutionMode,
+        capabilities: Vec<CapabilityBoundary>,
+        phase: LifecyclePhase,
+    ) -> Self {
+        Self {
+            identity,
+            command_path,
+            mode,
+            capabilities,
+            phase,
+        }
+    }
+
+    /// The application identity selected at composition.
+    pub fn identity(&self) -> &ApplicationIdentity {
+        &self.identity
+    }
+
+    /// Canonical subcommand segments selected for this invocation; empty
+    /// for a standalone root.
+    pub fn command_path(&self) -> &[String] {
+        &self.command_path
+    }
+
+    /// The execution mode selected for this invocation.
+    pub const fn mode(&self) -> ExecutionMode {
+        self.mode
+    }
+
+    /// The capability boundaries in effect for this invocation.
+    pub fn capabilities(&self) -> &[CapabilityBoundary] {
+        &self.capabilities
+    }
+
+    /// Availability of one capability, when its boundary was supplied.
+    ///
+    /// When the snapshot repeats a capability, the first boundary wins.
+    pub fn capability(&self, capability: Capability) -> Option<Availability> {
+        self.capabilities
+            .iter()
+            .find(|boundary| boundary.capability() == capability)
+            .map(CapabilityBoundary::availability)
+    }
+
+    /// The dispatch phase this invocation has reached.
+    pub const fn phase(&self) -> LifecyclePhase {
+        self.phase
+    }
+
+    /// Advances the dispatch phase; only the dispatcher calls this.
+    ///
+    /// Transitions move forward only (`Before` -> `Handler` -> `After` ->
+    /// `Finally`) and may skip phases, so a failed before hook can move
+    /// straight to `Finally`. Repeating the current phase succeeds;
+    /// moving backwards returns `false` and leaves the phase unchanged.
+    pub fn set_phase(&mut self, phase: LifecyclePhase) -> bool {
+        if phase_rank(phase) >= phase_rank(self.phase) {
+            self.phase = phase;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn phase_rank(phase: LifecyclePhase) -> u8 {
+    match phase {
+        LifecyclePhase::Before => 0,
+        LifecyclePhase::Handler => 1,
+        LifecyclePhase::After => 2,
+        LifecyclePhase::Finally => 3,
+    }
 }
 
 /// A secondary failure reported during after/finalization work.
@@ -93,9 +201,25 @@ impl<V> LifecycleOutcome<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LifecycleOutcome, LifecyclePhase, SecondaryFailure};
+    use super::{ExecutionContext, LifecycleOutcome, LifecyclePhase, SecondaryFailure};
+    use crate::ApplicationIdentity;
+    use crate::capability::{Availability, Capability, CapabilityBoundary};
+    use crate::command::ExecutionMode;
     use crate::error::{CommandError, CommandErrorKind};
     use crate::outcome::CommandOutcome;
+
+    fn make_context(name: &str, path: &[&str], mode: ExecutionMode) -> ExecutionContext {
+        ExecutionContext::new(
+            ApplicationIdentity::new(name),
+            path.iter().map(|segment| (*segment).to_owned()).collect(),
+            mode,
+            vec![
+                CapabilityBoundary::new(Capability::Async, mode.async_availability()),
+                CapabilityBoundary::new(Capability::Json, Availability::Reserved),
+            ],
+            LifecyclePhase::Before,
+        )
+    }
 
     #[test]
     fn names_agreed_dispatch_phases() {
@@ -206,5 +330,190 @@ mod tests {
         assert!(matches!(observed, CommandOutcome::Success(value) if value == "value"));
         assert!(matches!(observed_again, CommandOutcome::Success(value) if value == "value"));
         assert!(outcome.has_no_secondary_failures());
+    }
+
+    #[test]
+    fn context_carries_invocation_metadata_and_capabilities() {
+        let context = make_context("tool", &["project", "build"], ExecutionMode::Async);
+
+        assert_eq!(context.identity().name(), "tool");
+        assert_eq!(context.command_path(), ["project", "build"]);
+        assert_eq!(context.mode(), ExecutionMode::Async);
+        assert_eq!(context.phase(), LifecyclePhase::Before);
+        assert_eq!(context.capabilities().len(), 2);
+        assert_eq!(
+            context.capability(Capability::Async),
+            Some(Availability::Available)
+        );
+        assert_eq!(
+            context.capability(Capability::Json),
+            Some(Availability::Reserved)
+        );
+        assert_eq!(context.capability(Capability::Configuration), None);
+    }
+
+    #[test]
+    fn context_phase_transitions_forward_only_and_skip_failed_phases() {
+        let mut context = make_context("tool", &[], ExecutionMode::Sync);
+
+        assert!(context.set_phase(LifecyclePhase::Handler));
+        assert!(context.set_phase(LifecyclePhase::Handler));
+        assert!(context.set_phase(LifecyclePhase::After));
+        assert!(context.set_phase(LifecyclePhase::Finally));
+        assert!(!context.set_phase(LifecyclePhase::Before));
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
+
+        let mut failed_before = make_context("tool", &[], ExecutionMode::Sync);
+        assert!(failed_before.set_phase(LifecyclePhase::Finally));
+        assert_eq!(failed_before.phase(), LifecyclePhase::Finally);
+    }
+
+    #[test]
+    fn concurrent_contexts_cannot_observe_or_mutate_each_other() {
+        let mut first = make_context("one", &["build"], ExecutionMode::Sync);
+        let mut second = make_context("two", &["test", "unit"], ExecutionMode::Async);
+
+        assert!(first.set_phase(LifecyclePhase::Finally));
+
+        assert_eq!(first.identity().name(), "one");
+        assert_eq!(first.command_path(), ["build"]);
+        assert_eq!(first.mode(), ExecutionMode::Sync);
+        assert_eq!(first.phase(), LifecyclePhase::Finally);
+        assert_eq!(
+            first.capability(Capability::Async),
+            Some(Availability::Unavailable)
+        );
+
+        assert_eq!(second.identity().name(), "two");
+        assert_eq!(second.command_path(), ["test", "unit"]);
+        assert_eq!(second.mode(), ExecutionMode::Async);
+        assert_eq!(second.phase(), LifecyclePhase::Before);
+        assert_eq!(
+            second.capability(Capability::Async),
+            Some(Availability::Available)
+        );
+
+        assert!(second.set_phase(LifecyclePhase::Handler));
+        assert_eq!(first.phase(), LifecyclePhase::Finally);
+    }
+
+    #[test]
+    fn contexts_on_separate_threads_stay_isolated() {
+        let handles: Vec<_> = (0..4)
+            .map(|index| {
+                std::thread::spawn(move || {
+                    let mode = if index % 2 == 0 {
+                        ExecutionMode::Sync
+                    } else {
+                        ExecutionMode::Async
+                    };
+                    let mut context = make_context(&format!("app-{index}"), &["leaf"], mode);
+                    assert!(context.set_phase(LifecyclePhase::Handler));
+                    assert!(context.set_phase(LifecyclePhase::Finally));
+                    (
+                        context.identity().name().to_owned(),
+                        context.mode(),
+                        context.phase(),
+                        context.capability(Capability::Async),
+                    )
+                })
+            })
+            .collect();
+
+        let mut observed: Vec<_> = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        observed.sort_by(|left, right| left.0.cmp(&right.0));
+        assert_eq!(
+            observed,
+            vec![
+                (
+                    "app-0".to_owned(),
+                    ExecutionMode::Sync,
+                    LifecyclePhase::Finally,
+                    Some(Availability::Unavailable),
+                ),
+                (
+                    "app-1".to_owned(),
+                    ExecutionMode::Async,
+                    LifecyclePhase::Finally,
+                    Some(Availability::Available),
+                ),
+                (
+                    "app-2".to_owned(),
+                    ExecutionMode::Sync,
+                    LifecyclePhase::Finally,
+                    Some(Availability::Unavailable),
+                ),
+                (
+                    "app-3".to_owned(),
+                    ExecutionMode::Async,
+                    LifecyclePhase::Finally,
+                    Some(Availability::Available),
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn phase_matrix_accepts_only_forward_moves() {
+        const ORDER: [LifecyclePhase; 4] = [
+            LifecyclePhase::Before,
+            LifecyclePhase::Handler,
+            LifecyclePhase::After,
+            LifecyclePhase::Finally,
+        ];
+        for (from_index, from) in ORDER.iter().enumerate() {
+            for (to_index, to) in ORDER.iter().enumerate() {
+                let mut context = make_context("app", &[], ExecutionMode::Sync);
+                assert!(context.set_phase(*from));
+                assert_eq!(context.phase(), *from);
+                assert_eq!(
+                    context.set_phase(*to),
+                    to_index >= from_index,
+                    "from {from:?} to {to:?}"
+                );
+                let expected = if to_index >= from_index { *to } else { *from };
+                assert_eq!(context.phase(), expected, "from {from:?} to {to:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_capability_boundaries_resolve_to_the_first() {
+        let context = ExecutionContext::new(
+            ApplicationIdentity::new("tool"),
+            Vec::new(),
+            ExecutionMode::Sync,
+            vec![
+                CapabilityBoundary::new(Capability::Async, Availability::Available),
+                CapabilityBoundary::new(Capability::Async, Availability::Unavailable),
+                CapabilityBoundary::new(Capability::Json, Availability::Reserved),
+            ],
+            LifecyclePhase::Handler,
+        );
+
+        assert_eq!(
+            context.capability(Capability::Async),
+            Some(Availability::Available)
+        );
+        assert_eq!(
+            context.capability(Capability::Json),
+            Some(Availability::Reserved)
+        );
+        assert_eq!(context.capabilities().len(), 3);
+    }
+
+    #[test]
+    fn clone_owns_its_state_and_context_is_send_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<ExecutionContext>();
+
+        let mut original = make_context("app", &["leaf"], ExecutionMode::Sync);
+        let clone = original.clone();
+        assert!(original.set_phase(LifecyclePhase::Finally));
+        assert_eq!(original.phase(), LifecyclePhase::Finally);
+        assert_eq!(clone.phase(), LifecyclePhase::Before);
     }
 }

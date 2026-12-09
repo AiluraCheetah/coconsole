@@ -60,8 +60,8 @@ pub mod __internal {
     };
     pub use crate::execution::{
         AsyncAdapter, GlobalFlags, SyncAdapter, SyncOutcome, execute_nested, execute_nested_async,
-        execute_root, execute_root_async, generated_globals, missing_service_registry,
-        resolve_service_error, take_globals, validate_sync_handler,
+        execute_root, execute_root_async, generated_globals, generated_invocation_context,
+        missing_service_registry, resolve_service_error, take_globals, validate_sync_handler,
     };
     #[cfg(feature = "tokio")]
     pub use crate::execution::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
@@ -91,6 +91,8 @@ pub mod __internal {
         erase_binding, erase_binding_async, erase_binding_none, erase_dependency_error,
         erase_error, erase_trait_resolution_error, generated_binding, generated_binding_with_async,
     };
+    pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
+    pub use coconsole_core::lifecycle::{ExecutionContext, LifecyclePhase};
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 
     type GroupBinder<T> = for<'a> fn(
