@@ -53,6 +53,11 @@ generated-code ABI, not a supported extension API.
 - Synchronous minimum builds do not require Tokio. Async is optional;
   multithreading is a separate declarative opt-in. Configuration and full
   schema support are optional. No TUI feature exists or is planned.
+- The facade's `tokio` feature is the optional Tokio capability (#200): an
+  optional normal dependency of `coconsole` only, adding the `current_thread`
+  `run_tokio` entries. It is not a default feature, core never depends on
+  Tokio, and the architecture guard asserts that minimal/default facade trees
+  resolve no Tokio while the `tokio`-feature tree does.
 - Exact dependency versions and feature wiring are implementation/POC work.
   A declared optional dependency or feature is not proof that it is absent
   from a resolved graph: another selected package can enable it.

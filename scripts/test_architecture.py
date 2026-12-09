@@ -14,7 +14,7 @@ def workspace():
         for name in guard.ALLOWED
     }
     packages[guard.FACADE]["dependencies"] = [dependency(guard.MACROS)]
-    packages[guard.FACADE]["features"] = {"default": ["json"], "json": []}
+    packages[guard.FACADE]["features"] = {"default": ["json"], "json": [], "tokio": ["dep:tokio"]}
     packages[guard.MACROS]["targets"] = [{"kind": ["proc-macro"]}]
     return packages
 
@@ -50,19 +50,25 @@ class ArchitectureTests(unittest.TestCase):
     def test_resolved_paths(self):
         # Clap belongs in the facade, not in core; Tokio must stay out of the minimal facade.
         minimal = {guard.FACADE, guard.MACROS, "clap"}
-        self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal))
+        tokio = minimal | {"tokio"}
+        self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal, tokio))
         self.assertIn("Forbidden minimal facade dependencies: tokio",
-                      guard.resolved({guard.CORE}, minimal | {"tokio"}, minimal))
+                      guard.resolved({guard.CORE}, tokio, minimal, tokio))
+        self.assertIn("Forbidden default facade dependencies: tokio",
+                      guard.resolved({guard.CORE}, minimal, tokio, tokio))
+        self.assertIn("Facade tokio feature resolved no Tokio dependency",
+                      guard.resolved({guard.CORE}, minimal, minimal, minimal))
         self.assertIn("Forbidden core dependencies: clap",
-                      guard.resolved({guard.CORE, "clap"}, minimal, minimal))
+                      guard.resolved({guard.CORE, "clap"}, minimal, minimal, tokio))
 
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.
         minimal = {guard.FACADE, guard.MACROS}
+        tokio = minimal | {"tokio"}
         self.assertIn("Forbidden core dependencies: coconsole",
-                      guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal))
+                      guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal, tokio))
         self.assertIn("Forbidden core dependencies: tokio",
-                      guard.resolved({guard.CORE, "tokio"}, minimal, minimal))
+                      guard.resolved({guard.CORE, "tokio"}, minimal, minimal, tokio))
 
 
 if __name__ == "__main__":

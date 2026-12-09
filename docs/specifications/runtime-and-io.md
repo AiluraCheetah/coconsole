@@ -47,6 +47,25 @@ switching modes.
 Verify with `cargo test -p coconsole --test async_execution --locked` and
 `cargo test -p coconsole-container --test async_resolution --locked`.
 
+The opt-in Tokio integration is the `tokio` feature of the `coconsole`
+facade; it depends on Tokio only when enabled, so a synchronous build
+resolves no Tokio dependency and the synchronous `run` contract is
+unchanged. With the feature, `run_tokio` on either application type owns a
+runtime for the call: it parses first (help and version return display text
+without starting a runtime), builds a `current_thread` runtime — the default
+and, for now, only flavor this entry builds; multithreaded use remains a
+separate declarative opt-in — drives the asynchronous path with `block_on`,
+and drops the runtime before returning its status. Runtime creation is
+therefore framework-owned exactly for that call. Calling `run_tokio` from a
+thread with a Tokio runtime already current fails as a general failure
+without creating a nested runtime and without polling the handler: Coconsole
+never silently creates nested runtimes or `block_on`s from inside one. An
+application invoked from an existing runtime reuses that runtime instead by
+polling `run_async` on it, which remains the caller-polled path above.
+Verify with `cargo test -p coconsole --features tokio --test tokio_runtime --locked`
+and by resolving `cargo tree -p coconsole --no-default-features -e normal,build`
+without the feature, which contains no Tokio.
+
 ### SPEC-14
 
 **Cancellation and panics.** Cancellation is cooperative; it does not guarantee

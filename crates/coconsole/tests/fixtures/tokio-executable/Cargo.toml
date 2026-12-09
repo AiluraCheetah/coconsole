@@ -1,0 +1,23 @@
+[package]
+name = "coconsole-tokio-executable-fixtures"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+coconsole = { path = "../../..", default-features = false, features = ["tokio"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+
+[[bin]]
+name = "fixture-tokio-root"
+path = "src/bin/root.rs"
+
+[[bin]]
+name = "fixture-tokio-nested"
+path = "src/bin/nested.rs"
+
+[[bin]]
+name = "fixture-tokio-inside"
+path = "src/bin/inside.rs"

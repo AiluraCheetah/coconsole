@@ -13,6 +13,9 @@ use crate::{
     text_output::write_process_result,
 };
 
+#[cfg(feature = "tokio")]
+use crate::execution::{execute_application_tokio, execute_root_tokio};
+
 /// The invocation name supplied at the root must be one CLI token, exactly
 /// like a command spelling: composition fails before any parser or handler
 /// sees the application when it is empty, an option, or contains whitespace.
@@ -205,6 +208,34 @@ impl<D> RootApplication<D> {
             execute_root_async(&self, self.application.version.as_deref(), args).await,
         )
     }
+
+    /// Run one command from process arguments on a framework-owned Tokio
+    /// `current_thread` runtime and return its status.
+    ///
+    /// Available only with the `tokio` feature. Ownership: this entry
+    /// creates the runtime, drives [`run_async`](Self::run_async) on it to
+    /// completion, and drops it before returning — the application owns no
+    /// executor setup and no runtime leaks into the caller. `current_thread`
+    /// is the only flavor this entry builds; multithread execution is a
+    /// separate declarative opt-in, not a fallback chosen here. The
+    /// synchronous contract is unchanged: [`run`](Self::run) still needs no
+    /// runtime (and no Tokio dependency when the feature is off), and the
+    /// asynchronous path keeps its caller-polled semantics.
+    ///
+    /// Call this from a synchronous context with no Tokio runtime current on
+    /// the thread, typically `main`. Inside an existing runtime no nested
+    /// runtime is created and nothing is polled: the call returns a general
+    /// failure instead. There, reuse your runtime by polling
+    /// [`run_async`](Self::run_async) on it. Help and version return display
+    /// text before any runtime is started.
+    #[cfg(feature = "tokio")]
+    pub fn run_tokio(self) -> ExitCode {
+        write_process_result(execute_root_tokio(
+            &self,
+            self.application.version.as_deref(),
+            std::env::args_os(),
+        ))
+    }
 }
 
 /// A validated hierarchical application, without a standalone root command.
@@ -252,6 +283,29 @@ impl CommandApplication {
             )
             .await,
         )
+    }
+
+    /// Select and run one leaf from process arguments on a framework-owned
+    /// Tokio `current_thread` runtime and return its status.
+    ///
+    /// The `tokio`-feature counterpart of [`run_async`](Self::run_async):
+    /// this entry owns runtime creation, `block_on` driving, and runtime
+    /// drop for the duration of the call, with `current_thread` as the only
+    /// flavor it builds. From a thread already inside a Tokio runtime it
+    /// creates no nested runtime and polls nothing, returning a general
+    /// failure; poll [`run_async`](Self::run_async) on your own runtime
+    /// there instead. Help and version need no runtime, and
+    /// [`run`](Self::run) remains the runtime-free synchronous entry.
+    #[cfg(feature = "tokio")]
+    pub fn run_tokio(self) -> ExitCode {
+        write_process_result(execute_application_tokio(
+            self.application.identity.name(),
+            &self.commands,
+            self.commands.global_flags(),
+            self.application.services.as_ref(),
+            self.application.version.as_deref(),
+            std::env::args_os(),
+        ))
     }
 }
 

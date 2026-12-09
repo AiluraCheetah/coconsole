@@ -11,12 +11,17 @@ publish.workspace = true
 # Reserved until the output implementation lands; this does not serialize results.
 default = ["json"]
 json = []
+# Optional Tokio integration (#200): current-thread runtime only. Enabling it
+# adds `run_tokio` without changing the synchronous contract; builds without
+# it resolve no Tokio dependency. Multithread execution is separate work (#201).
+tokio = ["dep:tokio"]
 
 [dependencies]
 clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }
 coconsole-container = { path = "../coconsole-container" }
 coconsole-core = { path = "../coconsole-core" }
 coconsole-macros = { path = "../coconsole-macros" }
+tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time"] }
 
 [lints]
 workspace = true

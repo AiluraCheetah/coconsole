@@ -63,6 +63,8 @@ pub mod __internal {
         execute_root, execute_root_async, generated_globals, missing_service_registry,
         resolve_service_error, take_globals,
     };
+    #[cfg(feature = "tokio")]
+    pub use crate::execution::{execute_nested_tokio, execute_root_tokio};
     pub use crate::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };

@@ -58,6 +58,8 @@ def declarations(packages):
             features = package["features"]
             if features.get("default") != ["json"] or "json" not in features:
                 errors.append("JSON must be the sole default facade feature and disableable")
+            if features.get("tokio") != ["dep:tokio"]:
+                errors.append("Facade Tokio integration must be gated behind the optional dep:tokio feature")
         if name == MACROS and not any("proc-macro" in t["kind"] for t in package["targets"]):
             errors.append("Macro target must be a host proc macro")
     return errors
@@ -75,18 +77,21 @@ def tree(package, flags):
     return {line.split()[0] for line in lines if line.strip()}
 
 
-def resolved(core, minimal, default):
+def resolved(core, minimal, default, tokio):
     errors = []
     for mode, found, forbidden in [
         ("core", core, CORE_FORBIDDEN | {FACADE}),
         ("minimal facade", minimal, TOKIO | CONSUMER_FORBIDDEN),
-        ("default facade", default, CONSUMER_FORBIDDEN),
+        ("default facade", default, TOKIO | CONSUMER_FORBIDDEN),
+        ("tokio facade", tokio, CONSUMER_FORBIDDEN),
     ]:
         if matched := found & forbidden:
             errors.append(f"Forbidden {mode} dependencies: {', '.join(sorted(matched))}")
-    for mode, found in [("minimal", minimal), ("default", default)]:
+    for mode, found in [("minimal", minimal), ("default", default), ("tokio", tokio)]:
         if MACROS not in found:
             errors.append(f"Facade is missing its proc-macro dependency in {mode} build")
+    if not (tokio & TOKIO):
+        errors.append("Facade tokio feature resolved no Tokio dependency")
     return errors
 
 
@@ -98,11 +103,12 @@ def main():
             tree(CORE, ["--all-features"]),
             tree(FACADE, ["--no-default-features"]),
             tree(FACADE, []),
+            tree(FACADE, ["--no-default-features", "--features", "tokio"]),
         ))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Declared crate boundaries and core/minimal/default dependency paths passed.")
+    print("Declared crate boundaries and core/minimal/default/tokio dependency paths passed.")
     return 0
 
 

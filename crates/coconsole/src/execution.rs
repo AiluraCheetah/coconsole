@@ -1,5 +1,6 @@
-//! Execution through generated command descriptors: the synchronous path
-//! and the caller-polled asynchronous path.
+//! Execution through generated command descriptors: the synchronous path,
+//! the caller-polled asynchronous path, and — behind the `tokio` feature —
+//! the framework-owned `current_thread` runtime entry.
 
 use std::{any::Any, ffi::OsString, future::Future, pin::Pin};
 
@@ -152,6 +153,69 @@ where
     }
 }
 
+/// Parse and run a root on a framework-owned Tokio `current_thread` runtime.
+///
+/// Parsing runs first, so help and version return display text without
+/// starting a runtime or polling a handler. An invocation is driven with
+/// `block_on` on a runtime built for this call and dropped when it returns;
+/// see [`block_on_current_thread`] for the nested-runtime refusal.
+#[cfg(feature = "tokio")]
+#[doc(hidden)]
+pub fn execute_root_tokio<D, I, T>(
+    root: &RootApplication<D>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match parse(Parser::root(root)?, version, args)? {
+        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
+        ParseOutcome::Invoke(input) => block_on_current_thread(|| {
+            invoke_async(
+                root_descriptor(root).async_adapter(),
+                root_descriptor(root).sync_adapter(),
+                &input,
+                None,
+                root.services(),
+            )
+        })?,
+    }
+}
+
+/// Run `future` on a Tokio `current_thread` runtime owned by this call.
+///
+/// The runtime is built here, drives the future to completion, and is
+/// dropped before returning; no runtime leaks into the caller. When a Tokio
+/// runtime is already current on this thread the call fails instead: the
+/// framework never silently creates a nested runtime or `block_on`s from
+/// inside one. Callers who already own a runtime poll the asynchronous
+/// entry points (`run_async`) on it instead.
+#[cfg(feature = "tokio")]
+fn block_on_current_thread<F>(future: impl FnOnce() -> F) -> Result<F::Output, CommandError>
+where
+    F: Future,
+{
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return Err(CommandError::general(
+            "cannot run on the Tokio integration: already inside a Tokio runtime, and \
+             Coconsole does not create nested runtimes or block_on from within one; \
+             poll run_async on the runtime you already own instead",
+        ));
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .map_err(|error| {
+            CommandError::general(format!(
+                "could not create the Tokio current_thread runtime: {error}"
+            ))
+            .with_source(error)
+        })?;
+    Ok(runtime.block_on(future()))
+}
+
 /// Parse and execute a leaf in the explicitly registered command hierarchy.
 #[doc(hidden)]
 pub fn execute_nested<I, T>(
@@ -187,6 +251,57 @@ where
     execute_command_tree_async(name, commands, globals, None, services, version, args).await
 }
 
+/// Parse and run a leaf of the registered hierarchy on a framework-owned
+/// Tokio `current_thread` runtime; see [`execute_root_tokio`].
+#[cfg(feature = "tokio")]
+#[doc(hidden)]
+pub fn execute_nested_tokio<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: &'static [PublicInput<'static>],
+    services: Option<&FrozenServices>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    execute_command_tree_tokio(name, commands, globals, None, services, version, args)
+}
+
+#[cfg(feature = "tokio")]
+fn execute_command_tree_tokio<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    inputs: &'static [PublicInput<'static>],
+    globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match parse(Parser::nested(name, commands, inputs)?, version, args)? {
+        ParseOutcome::Help(text) | ParseOutcome::Version(text) => Ok(SyncOutcome::Display(text)),
+        ParseOutcome::Invoke(input) => block_on_current_thread(|| async move {
+            let command = commands
+                .leaf(input.path(), |_| {})
+                .ok_or_else(|| CommandError::general("missing selected command descriptor"))?;
+            invoke_async(
+                command.async_adapter,
+                command.adapter,
+                &input,
+                globals,
+                services,
+            )
+            .await
+        })?,
+    }
+}
+
 pub(crate) fn execute_application<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -217,6 +332,23 @@ where
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
     execute_command_tree_async(name, commands, inputs, globals, services, version, args).await
+}
+
+#[cfg(feature = "tokio")]
+pub(crate) fn execute_application_tokio<I, T>(
+    name: &str,
+    commands: &CommandSet,
+    globals: Option<&GlobalFlags>,
+    services: Option<&FrozenServices>,
+    version: Option<&str>,
+    args: I,
+) -> Result<SyncOutcome, CommandError>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    let inputs = globals.map_or(&[][..], |group| group.inputs);
+    execute_command_tree_tokio(name, commands, inputs, globals, services, version, args)
 }
 
 fn execute_command_tree<I, T>(
