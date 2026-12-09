@@ -82,9 +82,10 @@ is available exactly on the asynchronous path), and the dispatch phase
 reached so far. Internal dispatch threads it through the sync and
 asynchronous invoke functions, and only the dispatcher advances its
 phase, forward only: it starts at `Before`, advances to `Handler` once
-every before hook has succeeded (#206), and to `After` once the handler
-outcome exists; after/finally dispatch and cancellation will consume
-this same context rather than adding a parallel one. The context is an owned value with no global or thread-local
+every before hook has succeeded (#206), to `After` once the handler
+outcome exists (#207), and to `Finally` at the end of every initiated
+invocation (#208); cancellation will consume this same context rather
+than adding a parallel one. The context is an owned value with no global or thread-local
 state, no registry, and no lookup by type or name, so it is not a
 service locator: injected services keep resolving through the frozen
 registry adapters already receive, and concurrent invocations cannot
@@ -149,9 +150,9 @@ dispatch — later before hooks and the handler never run — and the hook's
 version invocations run no hooks. The invocation context stays
 dispatcher-owned: it starts at `Before`, advances to `Handler` only once
 every before hook has succeeded, and to `After` once the handler outcome
-exists; it is not delivered to hook adapters. Finally dispatch (#208) and
-secondary-failure reporting (#209) are still pending: finally hooks can be
-registered in the set, but dispatch does not run them yet. Verify with
+exists; it is not delivered to hook adapters. Secondary-failure
+reporting (#209) is still pending; finally dispatch (#208, below)
+closes every initiated path. Verify with
 `cargo test -p coconsole --test before_hook_dispatch --locked` and, with
 the Tokio feature, `--test before_hook_tokio`.
 
@@ -173,6 +174,29 @@ After-hook failures are not yet exposed to callers: retaining them as
 secondary failures is #209. Verify with
 `cargo test -p coconsole --test after_hook_dispatch --locked` and, with
 the Tokio feature, `--test after_hook_tokio`.
+
+**Finally-hook dispatch (implemented, #208).** Once dispatch is entered
+for a selected handler — the invocation context exists — dispatch runs
+the registered finally hooks in reverse registration order at the
+`Finally` phase boundary, on the synchronous, asynchronous, and Tokio
+paths alike (root and nested). That covers every primary outcome:
+handler success or failure, a failing before hook (the handler and the
+after hooks do not run there), a failed global binding, and a missing
+execution path. All registered finally hooks run — descriptors carry no
+pairing metadata, so no pairing eligibility is invented — receiving the
+frozen registry only, like before and after hooks. An individual
+finalizer failure never replaces the primary result or error and never
+skips the remaining finalizers: failures are collected as
+`SecondaryFailure` at the `Finally` phase but not yet exposed to
+callers, because secondary-failure reporting and precedence are #209.
+On the synchronous path an asynchronous finally hook is never polled
+and does not run, while synchronous finally hooks still run in reverse
+order — including when an asynchronous before hook is rejected unpolled
+on that path. Help, version, and parse errors never enter dispatch, so
+they run no hooks; panics keep natural Rust unwinding (SPEC-14) and no
+finally execution is promised after abrupt termination. Verify with
+`cargo test -p coconsole --test finally_hook_dispatch --locked` and,
+with the Tokio feature, `--test finally_hook_tokio`.
 
 ### SPEC-16
 

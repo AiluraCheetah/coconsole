@@ -9,7 +9,8 @@
 //! [`Application::hooks`](crate::Application::hooks). Before hooks are
 //! dispatched in registration order before the handler (#206); after hooks
 //! are dispatched in reverse registration order once the handler outcome
-//! exists (#207); finally dispatch follows in #208.
+//! exists (#207); finally hooks run in reverse registration order on
+//! every initiated lifecycle path (#208).
 
 use core::fmt;
 use std::future::Future;

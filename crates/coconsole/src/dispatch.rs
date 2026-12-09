@@ -5,13 +5,16 @@
 //! before hook succeeds, and to `After` once the handler outcome exists.
 //! After hooks then run in reverse registration order at the `After`
 //! boundary, observing the invocation without replacing the primary
-//! outcome. Hook adapters receive the frozen service registry only; the
-//! context itself is never passed to them.
+//! outcome. Finally hooks close every initiated invocation: once dispatch
+//! is entered for a selected handler, they run in reverse registration
+//! order at the `Finally` boundary on success and on every failure path.
+//! Hook adapters receive the frozen service registry only; the context
+//! itself is never passed to them.
 
 use coconsole_container::FrozenServices;
 use coconsole_core::{
     error::CommandError,
-    lifecycle::{ExecutionContext, HookKind, LifecyclePhase},
+    lifecycle::{ExecutionContext, HookKind, LifecyclePhase, SecondaryFailure},
 };
 
 use crate::{
@@ -147,6 +150,76 @@ async fn run_after_hooks_async(hooks: Option<&HookSet>, services: Option<&Frozen
     }
 }
 
+/// Run registered finally hooks in reverse registration order on the
+/// synchronous path, resolving their parameters from the frozen registry.
+///
+/// Finally hooks close every initiated invocation, so this runner is the
+/// last step of the synchronous invoke path: it runs after the primary
+/// outcome is known, on success and on every failure path alike. A failing finalizer
+/// never replaces the primary outcome and never skips the remaining
+/// finalizers; its failure is collected and returned so the
+/// error-reporting contract (#209) can surface it as a secondary failure.
+/// An asynchronous finally hook cannot run here — the synchronous path
+/// owns no executor and polling it would silently switch modes — so it is
+/// skipped without being polled and the remaining synchronous finalizers
+/// still run.
+fn run_finally_hooks_sync(
+    hooks: Option<&HookSet>,
+    services: Option<&FrozenServices>,
+) -> Vec<SecondaryFailure> {
+    let mut failures = Vec::new();
+    let Some(hooks) = hooks else {
+        return failures;
+    };
+    for entry in hooks
+        .entries()
+        .iter()
+        .rev()
+        .filter(|entry| entry.kind() == HookKind::Finally)
+    {
+        if let Some(adapter) = entry.sync_adapter()
+            && let Err(error) = adapter(services)
+        {
+            failures.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
+        }
+    }
+    failures
+}
+
+/// Run registered finally hooks in reverse registration order on the
+/// asynchronous path: synchronous hooks run inline on the polling thread,
+/// asynchronous hooks are awaited through the caller's executor. The
+/// finalization contract matches the synchronous path exactly — every
+/// finally hook runs on every initiated path, failures are collected for
+/// #209, and no finalizer failure replaces the primary outcome.
+async fn run_finally_hooks_async(
+    hooks: Option<&HookSet>,
+    services: Option<&FrozenServices>,
+) -> Vec<SecondaryFailure> {
+    let mut failures = Vec::new();
+    let Some(hooks) = hooks else {
+        return failures;
+    };
+    for entry in hooks
+        .entries()
+        .iter()
+        .rev()
+        .filter(|entry| entry.kind() == HookKind::Finally)
+    {
+        let outcome = if let Some(adapter) = entry.sync_adapter() {
+            adapter(services)
+        } else if let Some(adapter) = entry.async_adapter() {
+            adapter(services).await
+        } else {
+            continue;
+        };
+        if let Err(error) = outcome {
+            failures.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
+        }
+    }
+    failures
+}
+
 pub(crate) fn invoke(dispatch: Dispatch<'_>) -> Result<SyncOutcome, CommandError> {
     let Dispatch {
         context,
@@ -157,28 +230,44 @@ pub(crate) fn invoke(dispatch: Dispatch<'_>) -> Result<SyncOutcome, CommandError
         sync_adapter,
         ..
     } = dispatch;
-    let adapter = sync_adapter.ok_or_else(|| {
-        CommandError::general("command requires an execution path beyond the minimal sync executor")
-    })?;
-    let bound = globals.map(|group| (group.bind)(input)).transpose()?;
-    // Before hooks run after parsing and global binding, before the handler;
-    // any failure is the primary failure and the handler never runs.
-    run_before_hooks_sync(hooks, services)?;
+    // The primary outcome covers every exit from dispatch entry, including
+    // the early failures before the handler can run; finally hooks below
+    // close all of them. After hooks run only where a handler outcome
+    // exists, inside this computation.
+    let primary = (|| {
+        let adapter = sync_adapter.ok_or_else(|| {
+            CommandError::general(
+                "command requires an execution path beyond the minimal sync executor",
+            )
+        })?;
+        let bound = globals.map(|group| (group.bind)(input)).transpose()?;
+        // Before hooks run after parsing and global binding, before the
+        // handler; any failure is the primary failure and the handler
+        // never runs.
+        run_before_hooks_sync(hooks, services)?;
+        assert!(
+            context.set_phase(LifecyclePhase::Handler),
+            "dispatcher must advance Before -> Handler once every before hook succeeded"
+        );
+        let returned = adapter(input, bound, services);
+        // The handler outcome now exists, which is the `After` boundary:
+        // after hooks observe it in reverse registration order here. The
+        // primary outcome is returned verbatim below.
+        assert!(
+            context.set_phase(LifecyclePhase::After),
+            "dispatcher must advance Handler -> After once the handler outcome exists"
+        );
+        run_after_hooks_sync(hooks, services);
+        returned.map(SyncOutcome::Returned)
+    })();
     assert!(
-        context.set_phase(LifecyclePhase::Handler),
-        "dispatcher must advance Before -> Handler once every before hook succeeded"
+        context.set_phase(LifecyclePhase::Finally),
+        "dispatcher must advance to Finally once the primary outcome is known"
     );
-    let returned = adapter(input, bound, services);
-    // The handler outcome now exists, which is the `After` boundary:
-    // after hooks observe it in reverse registration order here, while
-    // finally dispatch (#208) joins this same context later. The primary
-    // outcome is returned verbatim below.
-    assert!(
-        context.set_phase(LifecyclePhase::After),
-        "dispatcher must advance Handler -> After once the handler outcome exists"
-    );
-    run_after_hooks_sync(hooks, services);
-    returned.map(SyncOutcome::Returned)
+    // Finalizer failures stay pending for #209; they never replace the
+    // primary outcome computed above.
+    let _pending_secondary = run_finally_hooks_sync(hooks, services);
+    primary
 }
 
 /// Invoke the selected leaf on the asynchronous path.
@@ -196,38 +285,50 @@ pub(crate) async fn invoke_async(dispatch: Dispatch<'_>) -> Result<SyncOutcome, 
         sync_adapter,
         async_adapter,
     } = dispatch;
-    let bound = globals.map(|group| (group.bind)(input)).transpose()?;
-    if async_adapter.is_none() && sync_adapter.is_none() {
-        return Err(CommandError::general(
-            "command requires an execution path beyond the minimal async executor",
-        ));
+    // Same structure as the synchronous path: the primary outcome covers
+    // every exit from dispatch entry, after hooks run only where a handler
+    // outcome exists inside this computation, and finally hooks below
+    // close every path.
+    let primary = async {
+        let bound = globals.map(|group| (group.bind)(input)).transpose()?;
+        if async_adapter.is_none() && sync_adapter.is_none() {
+            return Err(CommandError::general(
+                "command requires an execution path beyond the minimal async executor",
+            ));
+        }
+        // Same before-hook boundary as the synchronous path: registration
+        // order, first failure is primary and prevents the handler.
+        run_before_hooks_async(hooks, services).await?;
+        assert!(
+            context.set_phase(LifecyclePhase::Handler),
+            "dispatcher must advance Before -> Handler once every before hook succeeded"
+        );
+        let returned = if let Some(adapter) = async_adapter {
+            adapter(input, bound, services).await
+        } else if let Some(adapter) = sync_adapter {
+            adapter(input, bound, services)
+        } else {
+            return Err(CommandError::general(
+                "command requires an execution path beyond the minimal async executor",
+            ));
+        };
+        // Same `After` boundary as the synchronous path: the handler
+        // outcome exists for both adapter kinds once either returns, so
+        // after hooks observe it in reverse registration order here too.
+        assert!(
+            context.set_phase(LifecyclePhase::After),
+            "dispatcher must advance Handler -> After once the handler outcome exists"
+        );
+        run_after_hooks_async(hooks, services).await;
+        returned.map(SyncOutcome::Returned)
     }
-    // Same before-hook boundary as the synchronous path: registration order,
-    // first failure is primary and prevents the handler.
-    run_before_hooks_async(hooks, services).await?;
+    .await;
     assert!(
-        context.set_phase(LifecyclePhase::Handler),
-        "dispatcher must advance Before -> Handler once every before hook succeeded"
+        context.set_phase(LifecyclePhase::Finally),
+        "dispatcher must advance to Finally once the primary outcome is known"
     );
-    let returned = if let Some(adapter) = async_adapter {
-        adapter(input, bound, services).await
-    } else if let Some(adapter) = sync_adapter {
-        adapter(input, bound, services)
-    } else {
-        return Err(CommandError::general(
-            "command requires an execution path beyond the minimal async executor",
-        ));
-    };
-    // Same `After` boundary as the synchronous path: the handler outcome
-    // exists for both adapter kinds once either returns, so after hooks
-    // observe it in reverse registration order here too. The primary
-    // outcome is returned verbatim below.
-    assert!(
-        context.set_phase(LifecyclePhase::After),
-        "dispatcher must advance Handler -> After once the handler outcome exists"
-    );
-    run_after_hooks_async(hooks, services).await;
-    returned.map(SyncOutcome::Returned)
+    let _pending_secondary = run_finally_hooks_async(hooks, services).await;
+    primary
 }
 
 #[cfg(test)]
@@ -235,7 +336,9 @@ mod tests {
     //! Entry-point and no-outcome boundaries for after-hook dispatch:
     //! the `CommandApplication` executors dispatch after hooks exactly
     //! like the root/nested executors, and a globals-binding failure
-    //! produces no handler outcome, so no after hooks run there.
+    //! produces no handler outcome, so no after hooks run there — but the
+    //! initiated lifecycle still finalizes (#208). The finally runners
+    //! also collect every finalizer failure for the reporting contract.
 
     use std::any::Any;
     use std::cell::RefCell;
@@ -295,6 +398,50 @@ mod tests {
             record_call("async_after");
             Ok(())
         })
+    }
+
+    fn record_sync_finally(_services: Option<&FrozenServices>) -> Result<(), CommandError> {
+        record_call("sync_finally");
+        Ok(())
+    }
+
+    fn failing_sync_finally(_services: Option<&FrozenServices>) -> Result<(), CommandError> {
+        record_call("failing_sync_finally");
+        Err(CommandError::general("finally failed"))
+    }
+
+    fn failing_async_finally<'a>(
+        _services: Option<&'a FrozenServices>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>> {
+        Box::pin(async {
+            record_call("failing_async_finally");
+            Err(CommandError::general("async finally failed"))
+        })
+    }
+
+    fn record_sync_finally_b(_services: Option<&FrozenServices>) -> Result<(), CommandError> {
+        record_call("sync_finally_b");
+        Ok(())
+    }
+
+    fn read_sync_finally(_: &()) -> HookMetadata<'static> {
+        HookMetadata::new("probe_sync_finally", HookKind::Finally)
+    }
+
+    fn read_sync_finally_b(_: &()) -> HookMetadata<'static> {
+        HookMetadata::new("probe_sync_finally_b", HookKind::Finally)
+    }
+
+    fn read_failing_sync_finally(_: &()) -> HookMetadata<'static> {
+        HookMetadata::new("probe_failing_sync_finally", HookKind::Finally)
+    }
+
+    fn read_failing_sync_finally_2(_: &()) -> HookMetadata<'static> {
+        HookMetadata::new("probe_failing_sync_finally_2", HookKind::Finally)
+    }
+
+    fn read_failing_async_finally(_: &()) -> HookMetadata<'static> {
+        HookMetadata::new("probe_failing_async_finally", HookKind::Finally)
     }
 
     fn read_sync_after(_: &()) -> HookMetadata<'static> {
@@ -399,11 +546,40 @@ mod tests {
         assert_eq!(take_calls(), ["async_after", "sync_after"]);
     }
 
+    fn sync_finally_set() -> HookSet {
+        Hooks::compose(|hooks| {
+            hooks.register(generated_hook(
+                (),
+                read_sync_finally,
+                Some(record_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+        })
+        .unwrap()
+    }
+
     #[test]
-    fn globals_binding_failure_runs_no_after_hooks() {
+    fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
         let input = Invocation::default();
         let flags = generated_globals(&[], bind_fails);
-        let hooks = sync_after_set();
+        let hooks = Hooks::compose(|hooks| {
+            hooks.register(generated_hook(
+                (),
+                read_sync_after,
+                Some(record_sync_after as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+            hooks.register(generated_hook(
+                (),
+                read_sync_finally,
+                Some(record_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+        })
+        .unwrap();
         let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
         let error = invoke(Dispatch {
             context: &mut context,
@@ -416,7 +592,188 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(error.message(), "bind failed");
-        assert_eq!(context.phase(), LifecyclePhase::Before);
-        assert_eq!(take_calls(), Vec::<&'static str>::new());
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
+        assert_eq!(take_calls(), ["sync_finally"]);
+    }
+
+    #[test]
+    fn missing_sync_adapter_finalizes() {
+        let input = Invocation::default();
+        let hooks = sync_finally_set();
+        let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
+        let error = invoke(Dispatch {
+            context: &mut context,
+            input: &input,
+            globals: None,
+            services: None,
+            hooks: Some(&hooks),
+            sync_adapter: None,
+            async_adapter: None,
+        })
+        .unwrap_err();
+        assert!(
+            error.message().contains("minimal sync executor"),
+            "unexpected error: {}",
+            error.message()
+        );
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
+        assert_eq!(take_calls(), ["sync_finally"]);
+    }
+
+    #[test]
+    fn finally_runners_collect_multiple_failures() {
+        // Registration ok, failing, failing_2 runs in reverse: both
+        // failures are collected in execution order and no finalizer is
+        // skipped.
+        let hooks = Hooks::compose(|hooks| {
+            hooks.register(generated_hook(
+                (),
+                read_sync_finally,
+                Some(record_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+            hooks.register(generated_hook(
+                (),
+                read_failing_sync_finally,
+                Some(failing_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+            hooks.register(generated_hook(
+                (),
+                read_failing_sync_finally_2,
+                Some(failing_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+        })
+        .unwrap();
+        let failures = run_finally_hooks_sync(Some(&hooks), None);
+        assert_eq!(failures.len(), 2);
+        assert!(
+            failures
+                .iter()
+                .all(|failure| failure.phase() == LifecyclePhase::Finally)
+        );
+        assert!(
+            failures
+                .iter()
+                .all(|failure| failure.error().message() == "finally failed")
+        );
+        assert_eq!(
+            take_calls(),
+            [
+                "failing_sync_finally",
+                "failing_sync_finally",
+                "sync_finally"
+            ]
+        );
+
+        // The async runner awaits async finalizers and collects sync and
+        // async failures alike, in reverse execution order.
+        let hooks = Hooks::compose(|hooks| {
+            hooks.register(generated_hook(
+                (),
+                read_failing_sync_finally,
+                Some(failing_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+            hooks.register(generated_hook(
+                (),
+                read_failing_async_finally,
+                None,
+                Some(failing_async_finally),
+                ExecutionMode::Async,
+            ));
+        })
+        .unwrap();
+        let failures = complete(run_finally_hooks_async(Some(&hooks), None));
+        assert_eq!(failures.len(), 2);
+        assert_eq!(failures[0].error().message(), "async finally failed");
+        assert_eq!(failures[1].error().message(), "finally failed");
+        assert_eq!(
+            take_calls(),
+            ["failing_async_finally", "failing_sync_finally"]
+        );
+    }
+
+    #[test]
+    fn application_entry_points_finalize_after_globals_failure() {
+        let commands = entry_commands();
+        let flags = generated_globals(&[], bind_fails);
+        let hooks = Hooks::compose(|hooks| {
+            hooks.register(generated_hook(
+                (),
+                read_sync_finally,
+                Some(record_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+            hooks.register(generated_hook(
+                (),
+                read_failing_sync_finally,
+                Some(failing_sync_finally as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+            hooks.register(generated_hook(
+                (),
+                read_sync_finally_b,
+                Some(record_sync_finally_b as SyncHookAdapter),
+                None,
+                ExecutionMode::Sync,
+            ));
+        })
+        .unwrap();
+        let expected = ["sync_finally_b", "failing_sync_finally", "sync_finally"];
+
+        // CommandApplication::run path: the binding failure stays primary
+        // and every finally hook runs in reverse order.
+        let error = execute_application(
+            "tool",
+            &commands,
+            Some(&flags),
+            None,
+            Some(&hooks),
+            None,
+            ["tool", "entry-leaf"],
+        )
+        .unwrap_err();
+        assert_eq!(error.message(), "bind failed");
+        assert_eq!(take_calls(), expected);
+
+        // CommandApplication::run_async path: same boundary.
+        let error = complete(execute_application_async(
+            "tool",
+            &commands,
+            Some(&flags),
+            None,
+            Some(&hooks),
+            None,
+            ["tool", "entry-leaf"],
+        ))
+        .unwrap_err();
+        assert_eq!(error.message(), "bind failed");
+        assert_eq!(take_calls(), expected);
+
+        // CommandApplication::run_tokio path: same boundary.
+        #[cfg(feature = "tokio")]
+        {
+            let error = crate::execution::execute_application_tokio(
+                "tool",
+                &commands,
+                Some(&flags),
+                None,
+                Some(&hooks),
+                None,
+                crate::execution::TokioFlavor::CurrentThread,
+                ["tool", "entry-leaf"],
+            )
+            .unwrap_err();
+            assert_eq!(error.message(), "bind failed");
+            assert_eq!(take_calls(), expected);
+        }
     }
 }

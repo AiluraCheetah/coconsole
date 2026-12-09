@@ -112,9 +112,13 @@ impl Application {
     /// and leave that outcome unchanged; hooks receive only the frozen
     /// service registry, never the outcome itself. An asynchronous after
     /// hook never runs on the synchronous path, while synchronous after
-    /// hooks still run. Finally hooks are stored in the set but their
-    /// dispatch lands separately (#208). Calling this twice replaces the
-    /// previously supplied set.
+    /// hooks still run. Finally hooks run in reverse registration order
+    /// at the end of every initiated invocation — after handler success
+    /// or failure, a failing before hook, a failed global binding, or a
+    /// missing execution path alike — and likewise leave the primary
+    /// outcome unchanged; an asynchronous finally hook never runs on the
+    /// synchronous path, while synchronous finally hooks still run.
+    /// Calling this twice replaces the previously supplied set.
     pub fn hooks(mut self, hooks: HookSet) -> Self {
         self.hooks = Some(hooks);
         self

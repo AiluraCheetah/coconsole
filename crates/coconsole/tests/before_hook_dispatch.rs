@@ -132,8 +132,8 @@ fn returned(outcome: SyncOutcome) -> String {
 #[test]
 fn before_hook_dispatch_contract() {
     // A. Sync success: registration order, service injection, handler last;
-    // the registered after hook runs after the handler (#207) while the
-    // registered finally hook still does not run (#208).
+    // the registered after hook runs after the handler (#207) and the
+    // registered finally hook finalizes last (#208).
     let set = Hooks::compose(|hooks| {
         hooks.register(hooks::sync_ok_a::HOOK);
         hooks.register(hooks::observe::HOOK);
@@ -148,7 +148,10 @@ fn before_hook_dispatch_contract() {
         .unwrap();
     let outcome = execute_root(&app, None, ["tool"]).unwrap();
     assert_eq!(returned(outcome), "sync-result");
-    assert_eq!(take_calls(), ["sync_a", "sync_b:ready", "handler", "after"]);
+    assert_eq!(
+        take_calls(),
+        ["sync_a", "sync_b:ready", "handler", "after", "finally"]
+    );
 
     // B. Failure at the first position: later hooks and the handler never run,
     // and the hook error is the primary failure verbatim.

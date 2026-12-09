@@ -129,7 +129,7 @@ fn verifier_after_hook_probes() {
     );
     assert_eq!(take_calls(), ["handler"]);
 
-    // B. Finally-only set: finally dispatch is #208, so it still does not run.
+    // B. Finally-only set: the finally hook runs after the handler (#208).
     let set = Hooks::compose(|hooks| hooks.register(hooks::cleanup::HOOK)).unwrap();
     let app = Application::new("tool")
         .hooks(set)
@@ -139,7 +139,7 @@ fn verifier_after_hook_probes() {
         returned(execute_root(&app, None, ["tool"]).unwrap()),
         "sync-result"
     );
-    assert_eq!(take_calls(), ["handler"]);
+    assert_eq!(take_calls(), ["handler", "finally"]);
 
     // C. Single after hook.
     let set = Hooks::compose(|hooks| hooks.register(hooks::after_a::HOOK)).unwrap();
@@ -154,7 +154,7 @@ fn verifier_after_hook_probes() {
     assert_eq!(take_calls(), ["handler", "after_a"]);
 
     // D. Interleaved kinds: before hooks keep registration order, after hooks
-    // reverse among themselves, finally still does not run.
+    // reverse among themselves, and the finally hook runs last (#208).
     let set = Hooks::compose(|hooks| {
         hooks.register(hooks::pass_a::HOOK);
         hooks.register(hooks::after_a::HOOK);
@@ -173,7 +173,9 @@ fn verifier_after_hook_probes() {
     );
     assert_eq!(
         take_calls(),
-        ["before_a", "before_b", "handler", "after_b", "after_a"]
+        [
+            "before_a", "before_b", "handler", "after_b", "after_a", "finally"
+        ]
     );
 
     // E. Async before failure on the async path: no handler outcome, so no
@@ -264,7 +266,7 @@ fn verifier_after_hook_probes() {
     )
     .unwrap();
     assert_eq!(returned(outcome), "sync-result");
-    assert_eq!(take_calls(), ["handler", "after_b", "after_a"]);
+    assert_eq!(take_calls(), ["handler", "after_b", "after_a", "finally"]);
     let outcome = complete(execute_nested_async(
         "tool",
         &commands,
@@ -276,7 +278,7 @@ fn verifier_after_hook_probes() {
     ))
     .unwrap();
     assert_eq!(returned(outcome), "async-result");
-    assert_eq!(take_calls(), ["handler", "after_b", "after_a"]);
+    assert_eq!(take_calls(), ["handler", "after_b", "after_a", "finally"]);
 
     // J. Nested Tokio executor: same reverse-order contract (#207 gap).
     #[cfg(feature = "tokio")]

@@ -601,9 +601,9 @@ mod dispatch_context_tests {
     //! The dispatch-level phase contract, observed on the context the
     //! dispatcher owns: every successful before hook advances
     //! `Before -> Handler`, reaching an adapter then advances
-    //! `Handler -> After` for success and handler failure alike, while no
-    //! adapter, a failed global binding, or a failed before hook leaves
-    //! the phase at `Before`.
+    //! `Handler -> After` for success and handler failure alike, and
+    //! every initiated path — no adapter, a failed global binding, or a
+    //! failed before hook included — ends at `Finally` (#208).
 
     use super::*;
     use std::task::{Context, Poll, Waker};
@@ -674,23 +674,23 @@ mod dispatch_context_tests {
     }
 
     #[test]
-    fn sync_success_and_handler_failure_advance_to_after() {
+    fn sync_success_and_handler_failure_advance_and_finalize() {
         let input = Invocation::default();
 
         let mut context = invocation_context(&input, ExecutionMode::Sync);
         assert_eq!(context.phase(), LifecyclePhase::Before);
         let outcome = invoke(dispatch(&mut context, &input, Some(ok_sync), None)).unwrap();
         assert!(matches!(outcome, SyncOutcome::Returned(_)));
-        assert_eq!(context.phase(), LifecyclePhase::After);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
 
         let mut context = invocation_context(&input, ExecutionMode::Sync);
         let error = invoke(dispatch(&mut context, &input, Some(failing_sync), None)).unwrap_err();
         assert_eq!(error.message(), "handler failed");
-        assert_eq!(context.phase(), LifecyclePhase::After);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
     }
 
     #[test]
-    fn sync_missing_adapter_or_failed_binding_stays_at_before() {
+    fn sync_missing_adapter_or_failed_binding_finalizes() {
         let input = Invocation::default();
 
         let mut context = invocation_context(&input, ExecutionMode::Sync);
@@ -699,7 +699,7 @@ mod dispatch_context_tests {
             error.message(),
             "command requires an execution path beyond the minimal sync executor"
         );
-        assert_eq!(context.phase(), LifecyclePhase::Before);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
 
         let flags = generated_globals(&[], bind_fails);
         let mut context = invocation_context(&input, ExecutionMode::Sync);
@@ -707,11 +707,11 @@ mod dispatch_context_tests {
         failed.globals = Some(&flags);
         let error = invoke(failed).unwrap_err();
         assert_eq!(error.message(), "bind failed");
-        assert_eq!(context.phase(), LifecyclePhase::Before);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
     }
 
     #[test]
-    fn async_adapter_and_sync_fallback_advance_to_after() {
+    fn async_adapter_and_sync_fallback_advance_and_finalize() {
         let input = Invocation::default();
 
         let mut context = invocation_context(&input, ExecutionMode::Async);
@@ -723,7 +723,7 @@ mod dispatch_context_tests {
         )))
         .unwrap();
         assert!(matches!(outcome, SyncOutcome::Returned(_)));
-        assert_eq!(context.phase(), LifecyclePhase::After);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
 
         let mut context = invocation_context(&input, ExecutionMode::Async);
         let outcome = poll_ready(invoke_async(dispatch(
@@ -734,11 +734,11 @@ mod dispatch_context_tests {
         )))
         .unwrap();
         assert!(matches!(outcome, SyncOutcome::Returned(_)));
-        assert_eq!(context.phase(), LifecyclePhase::After);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
     }
 
     #[test]
-    fn async_without_adapter_stays_at_before() {
+    fn async_without_adapter_finalizes() {
         let input = Invocation::default();
         let mut context = invocation_context(&input, ExecutionMode::Async);
 
@@ -748,7 +748,7 @@ mod dispatch_context_tests {
             error.message(),
             "command requires an execution path beyond the minimal async executor"
         );
-        assert_eq!(context.phase(), LifecyclePhase::Before);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
     }
 
     mod failing_hooks {
@@ -766,7 +766,7 @@ mod dispatch_context_tests {
     }
 
     #[test]
-    fn before_hook_failure_stays_at_before_and_skips_handler() {
+    fn before_hook_failure_finalizes_and_skips_handler() {
         use crate::Hooks;
 
         let input = Invocation::default();
@@ -779,7 +779,7 @@ mod dispatch_context_tests {
         sync_dispatch.hooks = Some(&set);
         let error = invoke(sync_dispatch).unwrap_err();
         assert_eq!(error.message(), "sync before hook failed");
-        assert_eq!(context.phase(), LifecyclePhase::Before);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
 
         // Async: same boundary through the awaited hook runner.
         let set = Hooks::compose(|hooks| hooks.register(failing_hooks::boom_async::HOOK)).unwrap();
@@ -788,6 +788,6 @@ mod dispatch_context_tests {
         async_dispatch.hooks = Some(&set);
         let error = poll_ready(invoke_async(async_dispatch)).unwrap_err();
         assert_eq!(error.message(), "async before hook failed");
-        assert_eq!(context.phase(), LifecyclePhase::Before);
+        assert_eq!(context.phase(), LifecyclePhase::Finally);
     }
 }
