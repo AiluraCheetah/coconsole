@@ -1,49 +1,75 @@
 ---
 name: pr-delivery
-description: Deliver a GitHub issue through a pull request. Use before accepting an issue for implementation, preparing a draft, or reporting that a pull request is ready for review.
+description: "Trigger: deliver GitHub issue via PR, prepare draft PR, report PR ready. Gate approval, open exact draft, verify checks on current head SHA."
+license: Apache-2.0
+metadata:
+  author: "ailuracollective"
+  version: "2.1"
 ---
 
 # Deliver an issue through a pull request
 
-## Gate the work before spending tokens
+## Activation Contract
 
-Read only enough of the destination's trusted policy and issue metadata to
-identify the configured approval label and compare it with the current labels.
-If the trusted policy cannot be read or does not unambiguously identify the
-approval label, stop and report the missing configuration; never guess a label.
-Also stop if the issue is closed, is still in review, lacks approval, has
-contradictory statuses, or cannot be read. Report the blocker to a maintainer
-before opening references, inspecting code, planning, implementing, or opening a
-branch or PR. Do not apply a maintainer label on your own. Recheck if the task
-resumes after a pause or before publishing.
+Use before accepting an issue, preparing a draft PR, or reporting PR ready.
+Not for authoring the issue or merging (never without explicit authorization).
 
-## Materialize the task and prepare a draft
+## Hard Rules
 
-1. Read the destination instructions and the issue. For each normative
-   reference, record the requirement it contributes. Treat background separately.
-   Report an inaccessible required reference or material conflict as a blocker;
-   don't guess at a missing requirement.
-2. Follow the destination's current title, closing-reference, template, and
-   label policy. Resolve these from the trusted base, not the PR head. If the
-   repository provides a preflight command, use it and address all findings
-   together. Do not change the issue's approval to make preflight pass.
-3. Open or resume the exact head/base draft, explicitly link the issue, and
-   apply the correct type label. Re-read the remote metadata before any
-   transition out of draft. If writes fail, report the blocker and leave it
-   in draft. Do not create a second PR to retry.
+- Never guess the approval label; unreadable/ambiguous policy: stop, report.
+- Stop if issue closed, in review, unapproved, contradictory, unreadable.
+  Report before references/code/branch/PR. Never self-apply maintainer labels.
+  Recheck after pauses and before publishing.
+- Title, closing, template, labels: resolve from trusted base, never PR head.
+  Never change approval to pass preflight.
+- One PR per exact head/base. Write failure: stay draft, report, no retry PR.
+- Verify current head SHA only; older passes are void. Never report complete
+  with failed/missing/pending/inaccessible/undetermined applicable checks, or
+  skips without explicit policy exception.
+- Ready ≠ delivered.
 
-## Keep ownership until the current checks are resolved
+## Decision Gates
 
-When authorized, mark the draft ready only after verifying remote metadata,
-passing the preflight if one is provided, and passing applicable checks that
-run in draft. Do not wait in draft for checks that only run after the
-transition. Marking a PR ready starts review; it does not complete delivery.
+| Condition | Action |
+|---|---|
+| Preflight exists | Run it; fix all findings together |
+| Write fails | Stay draft; report blocker |
+| New push | Re-verify new SHA |
+| >~400 authored lines | Slice via `chained-pr` (below) |
 
-On GitHub's current head SHA, verify all checks that apply under the target
-policy and workflows, including policy jobs that branch protection does not
-require. Fix metadata failures in the PR and code or test failures in scope.
-After another push, verify the new SHA. Do not report completion with a failed,
-missing, pending, or inaccessible applicable check, an undetermined set of
-applicable checks, or a skip without an explicit policy exception. A pass on an
-older head does not count. Report the PR, the exact checked revision, and any
-blocker. Do not merge without explicit authorization.
+## Execution Steps
+
+1. **Gate.** Identify approval label + current labels; apply Hard Rules first.
+2. **Materialize.** Record each normative reference's requirement; background
+   separate. Inaccessible required reference/conflict: blocker, never guess.
+3. **Draft.** Open/resume exact draft, link issue, correct type label; re-read
+   remote metadata before leaving draft.
+4. **Ready.** Only when authorized, metadata verified, preflight and
+   draft-stage checks pass. Never wait in draft for post-transition checks.
+5. **Own.** On current SHA verify all applicable checks, incl. non-required
+   policy jobs. Fix metadata in PR, code/tests in scope; re-verify per push.
+
+### Local org contract
+
+Pointers only (canonical text wins; schema never restated here):
+
+- Branch name/head ref: use `branch-naming` skill. Title, template,
+  `Closes #N` + `status:ready`, exactly one `type:*` and one `complexity:*`,
+  Verification naming only non-CI checks: organization-conventions.md
+  ## Pull requests / ## Labels; schema: `.ailura/standards/contract.toml`.
+  Declared labels only — GitHub drops unknown labels silently.
+- CODEOWNERS: last-match-wins, binds only via branch protection; verify via API.
+- Slicing via `chained-pr`: never its `size:exception` label (not in org taxonomy).
+
+## Output Contract
+
+Report PR, exact checked SHA, each check's state, transitions, blockers.
+Complete only when all applicable checks pass on the current SHA.
+
+## References
+
+- `.ailura/agents/organization-conventions.md` — PR/label/review rules.
+- `.ailura/standards/contract.toml` — schemas and taxonomy.
+- `.github/workflows/policy.yml` — enforced policy gate.
+- `.agents/skills/branch-naming/SKILL.md` — branch naming and fork head refs.
+- Upstream pinned in AGENTS.md; port changes upstream first.

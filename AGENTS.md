@@ -56,19 +56,27 @@ optional (no mandatory Tokio); do not introduce TUI, speculative abstractions
 or unused capability scaffolds. Do not confuse reserved JSON feature wiring
 with an implementation.
 
+## Issue skill
+
+- [issue-authoring](.agents/skills/issue-authoring/SKILL.md) for creating or
+  editing GitHub issues that meet the org contract (template, type, sections,
+  labels, `status:ready` requirements).
+
 ## PR delivery skill
 
 - [pr-delivery](.agents/skills/pr-delivery/SKILL.md) for checking issue approval,
   preparing a PR, and verifying the current head's applicable checks.
+- [branch-naming](.agents/skills/branch-naming/SKILL.md) for deriving and
+  validating branch names and fork head refs.
 - Upstream: [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
 
 ## Rust agent skills
 
-Use these repo-local workflows alongside the instructions above:
-
-- [rust-implement](.agents/skills/rust-implement/SKILL.md) for implementing or refactoring Rust.
-- [rust-review](.agents/skills/rust-review/SKILL.md) for reviewing code and PRs.
-- [rust-verify](.agents/skills/rust-verify/SKILL.md) for local checks and verifying the latest GitHub run.
+- [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md) (vendored
+  from `apollographql/skills@02e1fc5`, MIT) for writing and reviewing idiomatic
+  Rust; detail in its `references/chapter_01.md`–`chapter_09.md`.
+- Local verification lives in [docs/quality.md](docs/quality.md) and
+  [docs/ci.md](docs/ci.md); run the commands in § Development and verification.
 
 These skills do not replace the specification, ADRs, or repository checks.
 
