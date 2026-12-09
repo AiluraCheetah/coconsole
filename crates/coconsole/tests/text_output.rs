@@ -13,14 +13,36 @@ fn render(outcome: CommandOutcome<String>) -> (ExitCode, Vec<u8>, Vec<u8>) {
 }
 
 #[test]
-fn native_strings_keep_exact_bytes_and_unit_or_status_stay_silent() {
+fn native_strings_are_newline_terminated_once_and_unit_or_status_stay_silent() {
     type AppResult = CommandResult<String>;
 
-    // Native aliases use their Rust identity; no result envelope or extra newline.
+    // Native aliases use their Rust identity; no result envelope. A String
+    // return is newline-terminated exactly once: interior bytes are
+    // verbatim, an existing terminator is never doubled, and an empty
+    // String stays silent like ().
     let returned: AppResult = Ok("hello\nworld".into());
     assert_eq!(
         render(normalize_native_return(Box::new(returned))),
-        (ExitCode::SUCCESS, b"hello\nworld".to_vec(), Vec::new())
+        (ExitCode::SUCCESS, b"hello\nworld\n".to_vec(), Vec::new())
+    );
+    assert_eq!(
+        render(normalize_native_return(Box::new(
+            "Hello, World!".to_owned()
+        ))),
+        (ExitCode::SUCCESS, b"Hello, World!\n".to_vec(), Vec::new())
+    );
+    assert_eq!(
+        render(normalize_native_return(Box::new("plain\n".to_owned()))),
+        (ExitCode::SUCCESS, b"plain\n".to_vec(), Vec::new())
+    );
+    assert_eq!(
+        render(normalize_native_return(Box::new(String::new()))),
+        (ExitCode::SUCCESS, Vec::new(), Vec::new())
+    );
+    // An already-terminated payload is never collapsed or doubled.
+    assert_eq!(
+        render(normalize_native_return(Box::new("x\n\n".to_owned()))),
+        (ExitCode::SUCCESS, b"x\n\n".to_vec(), Vec::new())
     );
     assert_eq!(
         render(normalize_native_return(Box::new(()))),
@@ -39,10 +61,19 @@ fn native_strings_keep_exact_bytes_and_unit_or_status_stay_silent() {
 
 #[test]
 fn help_or_version_text_is_success_and_never_writes_stderr() {
-    // The display fast path already includes its own formatting.
+    // The display fast path already includes its own formatting and is
+    // written verbatim: the native String policy never touches it.
     assert_eq!(
         render(CommandOutcome::Success("tool 1.0\n".into())),
         (ExitCode::SUCCESS, b"tool 1.0\n".to_vec(), Vec::new())
+    );
+    assert_eq!(
+        render(CommandOutcome::Success("no trailing newline".into())),
+        (
+            ExitCode::SUCCESS,
+            b"no trailing newline".to_vec(),
+            Vec::new()
+        )
     );
 }
 

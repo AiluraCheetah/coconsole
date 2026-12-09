@@ -237,3 +237,6 @@ fn greet(#[arg] name: String, console: Console) -> String {
 Only the parameter-source distinction and compatible return form are normative
 here. This snippet does not specify how to register a descriptor or import
 types; see the [illustrative reference examples](../../references/api-examples.md).
+A returned `String` is rendered as terminal text: it is newline-terminated
+exactly once when non-empty and not already terminated; `()` and an empty
+`String` render nothing.

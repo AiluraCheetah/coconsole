@@ -115,7 +115,8 @@ fn boom(#[arg] marker: String, broken: Broken) -> String {
 
 #[command]
 fn plain() -> String {
-    "plain\n".to_owned()
+    // No trailing newline: the framework terminates native String returns.
+    "plain".to_owned()
 }
 
 fn registry() -> coconsole::FrozenServices {

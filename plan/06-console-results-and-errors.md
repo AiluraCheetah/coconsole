@@ -35,6 +35,16 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 06.17 | Output failure handling | Broken pipes and write errors |
 | 06.18 | Output integration | Integrate lifecycle and results |
 
+## Native return line termination
+
+06.08 owns terminal-text termination for native returns: a non-empty
+`String` is written verbatim except that one trailing `\n` is added when it is
+missing; interior bytes and an existing terminator are unchanged, never
+doubled. `()` and an empty `String` write nothing; `ExitCode` writes nothing.
+The terminator is framing of the text path only. 06.13 machine framing, when
+specified, states its own payload terminator and inherits no decorative text
+beyond it.
+
 ## Prompt provider boundary
 
 Preserve the root-only immutable provider contract in the Console facade and noninteractive policy. Do not implement Inquire or advanced prompts in Stage 06; Stage 12 owns the optional provider implementation and conformance suite. No runtime provider replacement or parser coupling.

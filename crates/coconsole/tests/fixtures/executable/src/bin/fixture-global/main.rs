@@ -38,7 +38,8 @@ fn mismatch(#[globals] flags: OtherFlags) {
 
 #[command]
 fn plain() -> String {
-    "plain\n".to_owned()
+    // No trailing newline: the framework terminates native String returns.
+    "plain".to_owned()
 }
 
 fn main() -> Result<ExitCode, RegistrationError> {

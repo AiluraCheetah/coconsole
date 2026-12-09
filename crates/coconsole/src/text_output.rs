@@ -87,7 +87,13 @@ impl NativeText for () {
 }
 
 impl NativeText for String {
-    fn outcome(self) -> CommandOutcome<String> {
+    fn outcome(mut self) -> CommandOutcome<String> {
+        // Terminal text ends with a newline. Terminate exactly once,
+        // preserving interior bytes and an existing terminator; an empty
+        // String stays silent like ().
+        if !self.is_empty() && !self.ends_with('\n') {
+            self.push('\n');
+        }
         CommandOutcome::Success(self)
     }
 }
@@ -109,7 +115,9 @@ impl<T: NativeText> NativeText for CommandResult<T> {
 
 /// Write a native outcome to the appropriate stream and choose its process
 /// status. Write failures propagate; no formatting or machine envelope is
-/// added to successful text.
+/// added here. Native `String` returns arrive already newline-terminated
+/// (see `NativeText for String`); display text (help/version) is written
+/// verbatim.
 #[doc(hidden)]
 pub fn render_text(
     result: CommandOutcome<String>,
