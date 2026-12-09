@@ -42,6 +42,7 @@ pub use coconsole_macros::console;
 
 mod application;
 mod commands;
+mod dispatch;
 mod execution;
 mod flag_rules;
 mod hooks;

@@ -3,10 +3,12 @@
 //! The `#[before]`, `#[after]`, and `#[finally]` attributes emit one
 //! [`HookDescriptor`] companion per annotated function. The generated
 //! adapter carries the function itself, resolved from the frozen service
-//! registry only (see [`SyncHookAdapter`]); how an execution context would
-//! reach a hook is decided with dispatch in later issues (#206–#208).
-//! Registering those companions through [`Hooks`] preserves registration
-//! order in a validated [`HookSet`].
+//! registry only (see [`SyncHookAdapter`]). Registering those companions
+//! through [`Hooks`] preserves registration order in a validated
+//! [`HookSet`], which applications supply through
+//! [`Application::hooks`](crate::Application::hooks). Before hooks are
+//! dispatched in registration order before the handler (#206); after and
+//! finally dispatch follow in #207/#208.
 
 use core::fmt;
 use std::future::Future;
@@ -22,7 +24,8 @@ use coconsole_core::lifecycle::{HookKind, HookMetadata};
 /// The argument is the application's frozen registry, present only when the
 /// application supplied one; generated adapters resolve injected parameters
 /// from it before the hook runs. An execution context is deliberately not
-/// passed: context delivery to hooks is decided with dispatch (#206–#208).
+/// passed: it stays dispatcher-owned (dispatch advances its phase around
+/// the hooks) and hooks receive the frozen registry only.
 #[doc(hidden)]
 pub type SyncHookAdapter = fn(Option<&FrozenServices>) -> Result<(), CommandError>;
 

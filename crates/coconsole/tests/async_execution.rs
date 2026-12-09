@@ -141,6 +141,7 @@ fn async_singleton_dependency_is_shared_across_executions() {
             &[],
             Some(&registry),
             None,
+            None,
             ["tool", "show"],
         ))
         .unwrap();
@@ -168,6 +169,7 @@ fn sync_leaf_runs_on_the_async_path() {
         "tool",
         &commands,
         &[],
+        None,
         None,
         None,
         ["tool", "plain"],
@@ -274,6 +276,7 @@ fn dropping_the_execution_future_cancels_the_handler() {
         &[],
         None,
         None,
+        None,
         ["tool", "hang"],
     ));
     assert!(matches!(poll(&mut execution), Poll::Pending));
@@ -298,7 +301,16 @@ fn sync_path_still_rejects_async_handlers_without_polling() {
     })
     .unwrap();
 
-    let err = execute_nested("tool", &commands, &[], None, None, ["tool", "deferred"]).unwrap_err();
+    let err = execute_nested(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        None,
+        ["tool", "deferred"],
+    )
+    .unwrap_err();
     assert_eq!(err.exit_code(), 1);
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 }
@@ -489,6 +501,7 @@ fn async_optional_dependency_is_none_only_when_absent() {
         &[],
         None,
         None,
+        None,
         ["tool", "show"],
     ))
     .unwrap();
@@ -505,6 +518,7 @@ fn async_optional_dependency_is_none_only_when_absent() {
         &commands,
         &[],
         Some(&registry),
+        None,
         None,
         ["tool", "show"],
     ))

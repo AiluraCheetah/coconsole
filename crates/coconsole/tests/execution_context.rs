@@ -51,7 +51,7 @@ fn generated_context_carries_dispatch_metadata_and_mode_capability() {
     assert_eq!(sync.identity().name(), "tool");
     assert!(sync.command_path().is_empty());
     assert_eq!(sync.mode(), ExecutionMode::Sync);
-    assert_eq!(sync.phase(), LifecyclePhase::Handler);
+    assert_eq!(sync.phase(), LifecyclePhase::Before);
     assert_eq!(
         sync.capability(Capability::Async),
         Some(Availability::Unavailable)
@@ -66,7 +66,7 @@ fn generated_context_carries_dispatch_metadata_and_mode_capability() {
 
     // Mutating one context leaves the other untouched.
     assert!(async_context.set_phase(LifecyclePhase::After));
-    assert_eq!(sync.phase(), LifecyclePhase::Handler);
+    assert_eq!(sync.phase(), LifecyclePhase::Before);
     assert_eq!(async_context.phase(), LifecyclePhase::After);
 }
 
@@ -99,6 +99,7 @@ fn facade_invocations_keep_executing_with_a_context_per_invocation() {
         &[],
         None,
         None,
+        None,
         ["tool", "sync-leaf", "a"],
     )
     .unwrap();
@@ -113,6 +114,7 @@ fn facade_invocations_keep_executing_with_a_context_per_invocation() {
         &[],
         None,
         None,
+        None,
         ["tool", "async-leaf", "b"],
     ))
     .unwrap();
@@ -125,11 +127,12 @@ fn facade_invocations_keep_executing_with_a_context_per_invocation() {
 
     // Help on either path stays display-only and constructs no invocation.
     for outcome in [
-        execute_nested("tool", &commands, &[], None, None, ["tool", "--help"]).unwrap(),
+        execute_nested("tool", &commands, &[], None, None, None, ["tool", "--help"]).unwrap(),
         block_on(execute_nested_async(
             "tool",
             &commands,
             &[],
+            None,
             None,
             None,
             ["tool", "--help"],
@@ -218,6 +221,7 @@ fn concurrent_invocations_do_not_share_context_state() {
                     "tool",
                     &commands,
                     &[],
+                    None,
                     None,
                     None,
                     ["tool", "leaf", label.as_str()],

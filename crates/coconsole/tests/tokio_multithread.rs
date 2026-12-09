@@ -86,6 +86,7 @@ fn nested_opt_in_creates_a_multi_thread_runtime() {
         &[],
         None,
         None,
+        None,
         TokioFlavor::MultiThread,
         ["tool", "show"],
     )
@@ -112,6 +113,7 @@ fn nested_sync_leaf_keeps_the_synchronous_result_on_multi_thread() {
         "tool",
         &commands,
         &[],
+        None,
         None,
         None,
         TokioFlavor::MultiThread,

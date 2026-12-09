@@ -4,8 +4,8 @@
 //! commands and services: a sync or async function taking no parameters, or
 //! owned dependency parameters only (no CLI markers, no borrowed parameters),
 //! returning `Result<(), CommandError>`. The generated erased adapter
-//! resolves those parameters from the frozen service registry only; how an
-//! execution context reaches a hook is deferred to dispatch (#206–#208).
+//! resolves those parameters from the frozen service registry only; the
+//! execution context stays dispatcher-owned and is never passed to hooks.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};

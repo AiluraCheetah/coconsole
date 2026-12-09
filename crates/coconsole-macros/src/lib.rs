@@ -91,11 +91,13 @@ pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// The function takes no parameters or owned dependency parameters only and
 /// returns `Result<(), CommandError>`. Register the generated
-/// `<name>::HOOK` companion through `Hooks::register`. The companion also
-/// carries a generated adapter that resolves the parameters from the frozen
-/// service registry (identity by parameter name, like command injection);
-/// no execution context is passed to hooks yet — context delivery is
-/// decided with dispatch in later stages.
+/// `<name>::HOOK` companion through `Hooks::register` and supply the
+/// composed set through `Application::hooks`: before hooks then run in
+/// registration order before the handler, and a failure prevents handler
+/// execution. The companion also carries a generated adapter that resolves
+/// the parameters from the frozen service registry (identity by parameter
+/// name, like command injection); no execution context is passed to hooks —
+/// the dispatcher owns it.
 #[proc_macro_attribute]
 pub fn before(args: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as Item);

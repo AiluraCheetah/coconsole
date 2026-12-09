@@ -7,7 +7,7 @@ use coconsole_container::FrozenServices;
 use coconsole_core::{ApplicationIdentity, metadata::CommandName};
 
 use crate::{
-    CommandSet,
+    CommandSet, HookSet,
     commands::{CommandDescriptor, RegistrationError, validate_single_command},
     execution::{execute_application, execute_application_async, execute_root, execute_root_async},
     text_output::write_process_result,
@@ -33,10 +33,10 @@ fn validate_application_name(name: &str) -> Result<(), RegistrationError> {
 ///
 /// This is the one explicit entrypoint for application composition.
 /// `Application::new` receives the invocation name; optional `.version(..)`,
-/// `.services(..)`, and — with the `tokio-multithread` feature —
+/// `.services(..)`, `.hooks(..)`, and — with the `tokio-multithread` feature —
 /// `.tokio_multithread()` supply root metadata, the frozen service
-/// registry, and the declarative Tokio runtime flavor; exactly one
-/// terminal selection completes the composition:
+/// registry, the validated lifecycle hook set, and the declarative Tokio
+/// runtime flavor; exactly one terminal selection completes the composition:
 ///
 /// - [`root`](Self::root) selects one generated command declaration as a
 ///   standalone root without subcommands.
@@ -61,6 +61,7 @@ pub struct Application {
     identity: ApplicationIdentity,
     version: Option<String>,
     services: Option<FrozenServices>,
+    hooks: Option<HookSet>,
     #[cfg(feature = "tokio")]
     tokio_flavor: TokioFlavor,
 }
@@ -72,6 +73,7 @@ impl Application {
             identity: ApplicationIdentity::new(name),
             version: None,
             services: None,
+            hooks: None,
             #[cfg(feature = "tokio")]
             tokio_flavor: TokioFlavor::CurrentThread,
         }
@@ -90,6 +92,26 @@ impl Application {
     /// instead of blocking or switching execution modes.
     pub fn services(mut self, services: FrozenServices) -> Self {
         self.services = Some(services);
+        self
+    }
+
+    /// Supply the validated lifecycle hook set for every invocation.
+    ///
+    /// The set arrives already validated by
+    /// [`Hooks::compose`](crate::Hooks::compose). Before hooks run in
+    /// registration order after parsing and global binding and before the
+    /// selected handler, on the synchronous, asynchronous, and Tokio entry
+    /// points alike; injected hook parameters resolve from the same frozen
+    /// registry as handler parameters. A failing before hook is returned as
+    /// the invocation's primary failure: later before hooks and the handler
+    /// do not run. An asynchronous before hook on the synchronous path is
+    /// rejected without being polled — use [`run_async`](RootApplication::run_async)
+    /// there — while synchronous hooks run inline on the asynchronous path.
+    /// Help and version run no hooks. After and finally hooks are stored in
+    /// the set but their dispatch lands separately (#207/#208). Calling this
+    /// twice replaces the previously supplied set.
+    pub fn hooks(mut self, hooks: HookSet) -> Self {
+        self.hooks = Some(hooks);
         self
     }
 
@@ -201,6 +223,10 @@ impl<D> RootApplication<D> {
         self.application.services.as_ref()
     }
 
+    pub(crate) fn hooks(&self) -> Option<&HookSet> {
+        self.application.hooks.as_ref()
+    }
+
     #[cfg(feature = "tokio")]
     pub(crate) fn tokio_flavor(&self) -> TokioFlavor {
         self.application.tokio_flavor
@@ -297,6 +323,7 @@ impl CommandApplication {
             &self.commands,
             self.commands.global_flags(),
             self.application.services.as_ref(),
+            self.application.hooks.as_ref(),
             self.application.version.as_deref(),
             std::env::args_os(),
         ))
@@ -319,6 +346,7 @@ impl CommandApplication {
                 &self.commands,
                 self.commands.global_flags(),
                 self.application.services.as_ref(),
+                self.application.hooks.as_ref(),
                 self.application.version.as_deref(),
                 args,
             )
@@ -345,6 +373,7 @@ impl CommandApplication {
             &self.commands,
             self.commands.global_flags(),
             self.application.services.as_ref(),
+            self.application.hooks.as_ref(),
             self.application.version.as_deref(),
             self.application.tokio_flavor,
             std::env::args_os(),

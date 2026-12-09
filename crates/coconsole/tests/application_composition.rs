@@ -136,12 +136,21 @@ fn an_application_with_no_commands_only_displays_help() {
     assert_eq!(commands.names().next(), None);
     assert_eq!(commands.resolve("anything"), None);
 
-    let help = execute_nested("tool", &commands, &[], None, None, ["tool", "--help"]).unwrap();
+    let help =
+        execute_nested("tool", &commands, &[], None, None, None, ["tool", "--help"]).unwrap();
     assert!(matches!(help, SyncOutcome::Display(text) if text.contains("Usage: tool")));
 
     for args in [&["tool"][..], &["tool", "anything"][..]] {
-        let error =
-            execute_nested("tool", &commands, &[], None, None, args.iter().copied()).unwrap_err();
+        let error = execute_nested(
+            "tool",
+            &commands,
+            &[],
+            None,
+            None,
+            None,
+            args.iter().copied(),
+        )
+        .unwrap_err();
         assert_eq!(error.exit_code(), 2, "{args:?}: {error}");
     }
 }
@@ -156,13 +165,22 @@ fn an_empty_group_has_no_leaf_to_invoke() {
         &[],
         None,
         None,
+        None,
         ["tool", "project", "--help"],
     )
     .unwrap();
     assert!(matches!(help, SyncOutcome::Display(text) if text.contains("Usage: tool project")));
 
-    let error =
-        execute_nested("tool", &commands, &[], None, None, ["tool", "project"]).unwrap_err();
+    let error = execute_nested(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        None,
+        ["tool", "project"],
+    )
+    .unwrap_err();
     assert_eq!(error.exit_code(), 2);
     assert!(error.message().contains("tool project"), "{error}");
 }
@@ -186,10 +204,10 @@ fn one_and_multiple_commands_execute_only_the_selected_leaf() {
 
     // One command: it runs; any other spelling is a usage error.
     let one = Commands::compose(|scope| scope.register(alpha::COMMAND)).unwrap();
-    let error = execute_nested("tool", &one, &[], None, None, ["tool", "beta"]).unwrap_err();
+    let error = execute_nested("tool", &one, &[], None, None, None, ["tool", "beta"]).unwrap_err();
     assert_eq!(error.exit_code(), 2);
     assert_eq!(ALPHA_CALLS.load(std::sync::atomic::Ordering::SeqCst), 0);
-    let outcome = execute_nested("tool", &one, &[], None, None, ["tool", "alpha"]).unwrap();
+    let outcome = execute_nested("tool", &one, &[], None, None, None, ["tool", "alpha"]).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -207,12 +225,12 @@ fn one_and_multiple_commands_execute_only_the_selected_leaf() {
         ["alpha", "beta"],
         "registration order is the composed order"
     );
-    let help = execute_nested("tool", &many, &[], None, None, ["tool", "--help"]).unwrap();
+    let help = execute_nested("tool", &many, &[], None, None, None, ["tool", "--help"]).unwrap();
     assert!(
         matches!(help, SyncOutcome::Display(text) if text.contains("alpha") && text.contains("beta"))
     );
 
-    let outcome = execute_nested("tool", &many, &[], None, None, ["tool", "beta"]).unwrap();
+    let outcome = execute_nested("tool", &many, &[], None, None, None, ["tool", "beta"]).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };

@@ -71,6 +71,7 @@ fn tokio_nested_creates_a_current_thread_runtime() {
         &[],
         None,
         None,
+        None,
         TokioFlavor::CurrentThread,
         ["tool", "show"],
     )
@@ -97,6 +98,7 @@ fn tokio_nested_sync_leaf_keeps_the_synchronous_result() {
         "tool",
         &commands,
         &[],
+        None,
         None,
         None,
         TokioFlavor::CurrentThread,
@@ -190,6 +192,7 @@ fn multithread_flavor_without_the_feature_fails_without_polling() {
         "tool",
         &commands,
         &[],
+        None,
         None,
         None,
         TokioFlavor::MultiThread,

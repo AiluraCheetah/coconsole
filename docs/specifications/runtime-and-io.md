@@ -81,16 +81,14 @@ that invocation, a capability-boundary snapshot (asynchronous execution
 is available exactly on the asynchronous path), and the dispatch phase
 reached so far. Internal dispatch threads it through the sync and
 asynchronous invoke functions, and only the dispatcher advances its
-phase, forward only, from `Handler` to `After` once the handler outcome
-exists in the current paths; its accessors are the contract execution
-and lifecycle adapters consume as hook dispatch and cancellation land,
-and no adapter reads beyond the dispatcher yet. The context is an owned value with no global or thread-local
+phase, forward only: it starts at `Before`, advances to `Handler` once
+every before hook has succeeded (#206), and to `After` once the handler
+outcome exists; after/finally dispatch and cancellation will consume
+this same context rather than adding a parallel one. The context is an owned value with no global or thread-local
 state, no registry, and no lookup by type or name, so it is not a
 service locator: injected services keep resolving through the frozen
 registry adapters already receive, and concurrent invocations cannot
-observe or mutate each other's context. Hook dispatch (#206-#208) and
-cancellation (#211) will consume this same context rather than adding a
-parallel one.
+observe or mutate each other's context.
 Verify with `cargo test -p coconsole-core --locked lifecycle` and
 `cargo test -p coconsole --test execution_context --locked`.
 
@@ -133,9 +131,29 @@ injection: a missing registry for a required parameter is a typed
 dependencies reach an async-only service is rejected before any service is
 constructed. The async adapter returns an unpolled `Send` future borrowing
 the registry; polling is the caller's executor job. An execution context is
-not passed to hooks and is not an injectable parameter type: how context
-reaches hooks is decided with dispatch in #206–#208, together with pairing,
-ordering, and secondary-error precedence.
+not passed to hooks and is not an injectable parameter type.
+
+**Before-hook dispatch (implemented, #206).** Supply the validated set at
+composition through `Application::hooks(HookSet)` (standalone root and
+command-tree applications alike; the nested `__internal` executors receive
+the set as a parameter). After parsing and global binding, dispatch runs
+the registered before hooks in registration order before the handler
+adapter, resolving their parameters from the application's frozen registry.
+The synchronous path runs synchronous adapters only: an asynchronous before
+hook is rejected by name without being polled, mirroring an asynchronous
+handler on that path. The asynchronous and Tokio paths run synchronous
+hooks inline and await asynchronous ones through the caller's executor,
+preserving the mode selected for the invocation. The first failure stops
+dispatch — later before hooks and the handler never run — and the hook's
+`CommandError` is returned verbatim as the primary failure. Help and
+version invocations run no hooks. The invocation context stays
+dispatcher-owned: it starts at `Before`, advances to `Handler` only once
+every before hook has succeeded, and to `After` once the handler outcome
+exists; it is not delivered to hook adapters. After/finally dispatch
+(#207/#208) and secondary-failure reporting (#209) are still pending:
+those kinds can be registered in the set, but dispatch does not run them
+yet. Verify with `cargo test -p coconsole --test before_hook_dispatch --locked`
+and, with the Tokio feature, `--test before_hook_tokio`.
 
 ### SPEC-16
 

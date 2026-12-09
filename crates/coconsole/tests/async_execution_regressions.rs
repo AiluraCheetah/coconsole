@@ -30,7 +30,7 @@ fn run_string(
     registry: Option<&coconsole::FrozenServices>,
     args: &[&str],
 ) -> Result<String, coconsole::__internal::CommandError> {
-    let outcome = execute_nested("tool", commands, &[], registry, None, args)?;
+    let outcome = execute_nested("tool", commands, &[], registry, None, None, args)?;
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected returned value")
     };
@@ -106,6 +106,7 @@ fn drop_execution_releases_gated_singleton_lease() {
         &[],
         Some(&registry),
         None,
+        None,
         ["tool", "show"],
     ));
     assert!(
@@ -124,6 +125,7 @@ fn drop_execution_releases_gated_singleton_lease() {
         &commands,
         &[],
         Some(&registry),
+        None,
         None,
         ["tool", "show"],
     ))
@@ -191,6 +193,7 @@ fn sync_transitive_async_rejected_on_both_paths() {
         &[],
         Some(&registry),
         None,
+        None,
         ["tool", "show-sync"],
     )
     .unwrap_err();
@@ -222,6 +225,7 @@ fn sync_transitive_async_rejected_on_both_paths() {
         &commands,
         &[],
         Some(&registry),
+        None,
         None,
         ["tool", "show-async"],
     ))
@@ -333,6 +337,7 @@ fn sync_handler_direct_async_rejected_before_any_construction() {
         &[],
         Some(&registry),
         None,
+        None,
         ["tool", "direct-show"],
     )
     .unwrap_err();
@@ -411,6 +416,7 @@ fn sync_handler_transitive_async_identifies_handler_and_path() {
         &[],
         Some(&registry),
         None,
+        None,
         ["tool", "transitive-show"],
     )
     .unwrap_err();
@@ -485,6 +491,7 @@ fn sync_handler_shared_valid_graph_accepted() {
         &[],
         Some(&registry),
         None,
+        None,
         ["tool", "diamond-show"],
     )
     .unwrap();
@@ -540,6 +547,7 @@ fn sync_handler_cycle_rejected_without_construction() {
         &commands,
         &[],
         Some(&registry),
+        None,
         None,
         ["tool", "cycle-show"],
     )
@@ -609,6 +617,7 @@ fn async_handler_valid_transitive_graph_accepted() {
         &commands,
         &[],
         Some(&registry),
+        None,
         None,
         ["tool", "async-show"],
     ))
