@@ -25,3 +25,5 @@ rustc-ice-*.txt
 
 # Local Python architecture-check bytecode
 __pycache__/
+# Local AI runtime state
+.atl/
