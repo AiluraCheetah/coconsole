@@ -94,9 +94,12 @@ errors construct nothing; an `InvalidUsage` error returned by the handler
 after construction is not covered by that guarantee. Without a supplied
 registry a required parameter fails with a
 general error and an optional parameter resolves to `None`. A synchronous
-handler MUST NOT receive an asynchronous service: erased resolution reports
-the mode mismatch, and asynchronous handlers have no sync adapter; they run
-only through the caller-polled async path, whose generated adapter resolves
+handler MUST NOT receive an asynchronous service: the declared graph reachable
+from its injected parameters, direct and transitive alike, is validated before
+any service in the invocation is constructed, and a reachable async service
+rejects the invocation naming the handler and the dependency path; erased
+resolution reports the mode mismatch, and asynchronous handlers have no sync
+adapter; they run only through the caller-polled async path, whose generated adapter resolves
 the same parameters through the asynchronous resolution paths. Service
 constructors that themselves declare
 dependencies resolve through the same erased path, so transitive dependencies
@@ -121,7 +124,7 @@ the categories are:
 | `NotGenerated`, `Duplicate`, `Missing`, `Binding` | `Services::register` / `replace` | the rejected declaration name |
 | `MissingRequired` | graph validation | requesting service and missing dependency |
 | `TypeMismatch`, `OwnershipMismatch` | graph validation | requesting service, dependency, and both sides of the mismatch (expected/found type identity, requested ownership/found lifetime) |
-| `SyncAsyncIncompatibility` | graph validation | the full chain from the synchronous root to the async target |
+| `SyncAsyncIncompatibility` | graph validation | the full chain from the synchronous root — or the affected handler, for handler-reachable async dependencies — to the async target |
 | `Cycle` | graph validation | the full declared path around the cycle |
 | `Missing`, `TypeMismatch`, `LifetimeMismatch`, `ModeMismatch` | resolution | the requested service name and, for mismatches, the found shape |
 | `Graph` | resolution | wraps the validation failure above under an `invalid declared dependency graph:` prefix; nothing is constructed |

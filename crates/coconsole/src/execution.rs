@@ -49,6 +49,28 @@ pub fn missing_service_registry(service: &'static str) -> CommandError {
     ))
 }
 
+/// Reject a synchronous handler whose injected dependencies reach an
+/// async-only service, before any service in the invocation is constructed.
+///
+/// Without a frozen registry there is nothing to validate; the generated
+/// resolution keeps reporting the missing registry as before.
+#[doc(hidden)]
+pub fn validate_sync_handler(
+    services: Option<&FrozenServices>,
+    handler: &'static str,
+    roots: &[&'static str],
+) -> Result<(), CommandError> {
+    let Some(services) = services else {
+        return Ok(());
+    };
+    services
+        .validate_sync_handler(handler, roots)
+        .map_err(|error| {
+            CommandError::general(format!("invalid declared dependency graph: {error}"))
+                .with_source(error)
+        })
+}
+
 /// Map a service resolution failure to a general command failure.
 ///
 /// The rendered message is unchanged, and the resolution failure itself

@@ -1,0 +1,30 @@
+# Issue #202 — Validate execution mode against transitive async dependencies (Stage 05.06)
+
+Branch: `SiddharthaGF/feat-issue-202`. Delivery: work-unit commits on the feature branch.
+Test runner: `cargo test --workspace --locked` (plus `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`).
+Design: handler-rooted reachability over the existing Stage 04 `DependencyGraph` (no second graph model); sync adapter pre-check before any resolution.
+
+## Specs
+
+- S1: "Validation examines transitive dependencies rather than only direct handler parameters."
+- S2: "A synchronous handler with an async-only dependency is rejected before any service in that invocation is constructed."
+- S3: "Diagnostics identify the affected handler and the dependency path that causes the incompatibility."
+- S4: "Tests cover direct and transitive dependencies, shared dependencies and cycles according to the DI contract."
+- S5: "Valid sync and async graphs remain accepted."
+
+## Tasks
+
+- T1 (S1, S3): Container handler-rooted validation — `DependencyGraph` reachability from handler-declared dependency roots over the existing graph (sync/async nodes, binding targets), `FrozenServices` entry point, handler-prefixed `SyncAsyncIncompatibility` path. Route: inline. Status: done (RED observed pre-fix, GREEN after).
+- T2 (S1, S2, S3): Facade `__internal` wrapper + macro sync-adapter pre-check emitted before any injected resolution (direct async param caught regardless of parameter order; absent registry keeps existing missing-registry error). Route: inline. Status: done.
+- T3 (S4, S5): Tests — direct async (sync param first, counters stay 0), transitive through sync service, shared/diamond valid sync graph, cycle per DI contract, valid async handler with async deps. Route: inline. Status: done (13 new tests in `async_execution_regressions.rs`: 5 written for RED plus 8 verifier probes adopted as regressions covering optional present/absent, no-registry, async `Arc` singleton, async/sync trait bindings, deterministic diamond path, unrelated invalid chain; `handler_injection.rs` sync-rejection assertion updated to the attributable path).
+- T4 (S5): Spec/rustdoc alignment if wording changes; full verification suite. Route: inline, independent verifier for Risk item 3. Status: done (suite + verifier pass, no blockers).
+
+## Log
+
+- L1: "Implementa la issue 202"
+- L2: Issue #202 still carries `status:needs-review` (not `status:ready`); per pr-delivery the label is maintainer-owned and is not applied by the agent. Local implementation proceeds on the existing feature branch at the user's explicit request; PR publication requires the maintainer label flip first. Blockers #198/#199 are closed.
+- L3: Exploration evidence: global `DependencyGraph::validate` already rejects sync-service→async-service chains graph-wide, but handlers are not graph roots, so a direct async handler parameter is only caught late (after earlier parameters construct; resolutions are sequential `let`s in the generated sync adapter, `crates/coconsole-macros/src/inputs.rs:618-634`). Design: add handler-rooted reachability on the same graph and emit the check in the generated sync adapter before resolutions; global service-level validation and its pinned paths stay unchanged.
+- L4: RED observed on base `45b56f8`: `sync_handler_direct_async_rejected_before_any_construction` failed with the late `ModeMismatch` message ("service 'leaf' has constructor mode Async…", no handler/path) and `sync_handler_transitive_async_identifies_handler_and_path` failed with service-rooted path `mid -> leaf` (no handler); shared/cycle/async-valid guards already passed. GREEN after implementation: all 8 tests in `async_execution_regressions.rs` pass.
+- L5: Verification observed: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo check --workspace --locked`, `cargo check -p coconsole --no-default-features --locked`, `cargo test --workspace --locked` (all suites ok), `python3 -m unittest discover -s scripts -p "test_*.py"` (10 ok), `python3 scripts/check_architecture.py` (passed), `git diff --check` (ok). DI spec diagnostics wording updated for handler-rooted attribution. Risk: item 3 (new public `FrozenServices::validate_sync_handler`, generated-adapter `__internal` ABI, and the sync-handler diagnostic now names handler+path instead of the late mode mismatch).
+- L6: Independent verification (gentle-ai-verify) passed S1-S5 with no blockers; its 13 adversarial probes ran on the change (exit 0) and on baseline `45b56f8` (6 failed / 7 passed: late mode mismatch or handler-less paths), confirming the gap and the fix. Eight probes adopted as permanent regressions; scratch removed by parent. Post-adoption checks: fmt --check, clippy -D warnings and `async_execution_regressions` (16 passed) re-observed green. Advisories accepted: (a) the name-only pre-check can reattribute a same-name/different-type registration from type-mismatch to async-path (both reject before construction; graph keying was already name-only); (b) `validate_sync_handler` re-projects the graph per invocation (small frozen graphs; no construction). Diff size is mostly tests (one behavior unit; the ~400-line heuristic is advisory only).
+- L7: Work-unit commit `2aee70c` (`feat(runtime): validate sync handlers against transitive async dependencies`). Native RDD review over `45b56f8..2aee70c` (escalated Risk item 3; lenses risk/readability/reliability): consent granted by the user, final capture `approved`, acknowledgement burned (`gentle-ai.review-acknowledged/v1`, lineage `review-657be42b23eab32b`). Readability advisories (non-blocking, informational; no correction offered): duplicated error construction in `validate_sync_handler`, `optional_absent_unregistered_is_none` naming/setup clarity, `run_string` helper idiom, dead `_registry` setup, cycle test layering comment. Remaining: push/PR require the maintainer `status:ready` flip on #202 (still `status:needs-review`) and ordinary repository policy; branch is local.

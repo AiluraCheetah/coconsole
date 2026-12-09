@@ -61,7 +61,7 @@ pub mod __internal {
     pub use crate::execution::{
         AsyncAdapter, GlobalFlags, SyncAdapter, SyncOutcome, execute_nested, execute_nested_async,
         execute_root, execute_root_async, generated_globals, missing_service_registry,
-        resolve_service_error, take_globals,
+        resolve_service_error, take_globals, validate_sync_handler,
     };
     #[cfg(feature = "tokio")]
     pub use crate::execution::{execute_nested_tokio, execute_root_tokio};

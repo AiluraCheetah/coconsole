@@ -267,6 +267,46 @@ impl DependencyGraph {
 
         Ok(())
     }
+
+    /// Validate the dependencies reachable from a synchronous handler
+    /// without constructing services.
+    ///
+    /// Each root is one injected handler dependency identity, examined in
+    /// declaration order. A root whose registered constructor is async, or
+    /// a sync dependency chain from a root to an async service (following
+    /// binding targets), is rejected with the handler name prepended to
+    /// the dependency path. Roots with no registered node are left to
+    /// resolution, which reports the missing registration.
+    pub fn validate_sync_handler(
+        &self,
+        handler: &'static str,
+        roots: &[&'static str],
+    ) -> Result<(), DependencyGraphError> {
+        use std::collections::BTreeMap;
+        let mut nodes: BTreeMap<&'static str, &DependencyNode> = BTreeMap::new();
+        for node in &self.nodes {
+            nodes.insert(node.name, node);
+        }
+
+        for root_name in roots {
+            let Some(root) = nodes.get(root_name).copied() else {
+                continue;
+            };
+            if root.constructor_mode == crate::ConstructorMode::Async {
+                return Err(DependencyGraphError::SyncAsyncIncompatibility {
+                    path: vec![handler, root.name],
+                });
+            }
+            if let Some(mut path) = sync_async_path(root, &nodes) {
+                let mut handler_path = Vec::with_capacity(path.len() + 1);
+                handler_path.push(handler);
+                handler_path.append(&mut path);
+                return Err(DependencyGraphError::SyncAsyncIncompatibility { path: handler_path });
+            }
+        }
+
+        Ok(())
+    }
 }
 
 fn sync_async_path(
@@ -338,6 +378,20 @@ impl crate::FrozenServices {
         self.graph_validation
             .get_or_init(|| self.dependency_graph().validate())
             .clone()
+    }
+
+    /// Validate the dependencies reachable from a synchronous handler
+    /// declared by `roots`, without constructing any service.
+    ///
+    /// The diagnostic path starts at the handler name and continues
+    /// through the dependency chain to the async service.
+    pub fn validate_sync_handler(
+        &self,
+        handler: &'static str,
+        roots: &[&'static str],
+    ) -> Result<(), DependencyGraphError> {
+        self.dependency_graph()
+            .validate_sync_handler(handler, roots)
     }
 }
 

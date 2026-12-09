@@ -561,6 +561,7 @@ fn adapter_impl(
     let mut assertions = Vec::new();
     let mut resolutions = Vec::new();
     let mut injected_locals: Vec<Option<Ident>> = Vec::new();
+    let mut handler_roots: Vec<LitStr> = Vec::new();
     for (index, parameter) in analysis.parameters.iter().enumerate() {
         if parameter.source != signature::Source::Injected {
             injected_locals.push(None);
@@ -572,6 +573,7 @@ fn adapter_impl(
         let raw = parameter.name.to_string();
         let declared = raw.strip_prefix("r#").unwrap_or(&raw);
         let dep_name = LitStr::new(declared, parameter.name.span());
+        handler_roots.push(dep_name.clone());
         if ownership == DepOwnership::Shared {
             assertions.push(shared_assertion(parameter.ty, kind, &service_ty));
         }
@@ -715,6 +717,23 @@ fn adapter_impl(
         })
         .collect::<Vec<_>>();
 
+    let handler_raw = handler.to_string();
+    let handler_name = LitStr::new(
+        handler_raw.strip_prefix("r#").unwrap_or(&handler_raw),
+        handler.span(),
+    );
+    let sync_precheck = if asynchronous || handler_roots.is_empty() {
+        TokenStream::new()
+    } else {
+        quote! {
+            #facade::__internal::validate_sync_handler(
+                #services,
+                #handler_name,
+                &[#(#handler_roots),*],
+            )?;
+        }
+    };
+
     if asynchronous {
         // Bind opted-in globals before the `Send` future captures them: the
         // boxed value is not `Send`. A failed downcast reports at binding.
@@ -773,6 +792,7 @@ fn adapter_impl(
             #facade::__internal::invoke_native(|| {
                 #(#bind)*
                 #globals_stmt
+                #sync_precheck
                 #(#resolutions)*
                 ::core::result::Result::Ok(#handler(#(#handler_arguments),*))
             })

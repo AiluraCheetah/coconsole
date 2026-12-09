@@ -683,7 +683,10 @@ fn sync_path_rejects_async_dependencies_and_async_handlers_without_polling() {
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
     assert_eq!(err.exit_code(), 1);
-    assert!(err.message().contains("Async"), "{err}");
+    assert!(
+        err.message().contains("wants_slow -> slow"),
+        "diagnostics identify the handler and dependency path: {err}"
+    );
 
     // The async handler is valid work for the async path (see
     // async_execution.rs); the sync executor rejects it without polling.
