@@ -1,4 +1,4 @@
-//! Declared dependency cycle diagnostics (issue #139 / 04.12).
+//! Declared dependency cycle diagnostics.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -50,7 +50,7 @@ fn direct_declared_cycle_is_reported_with_path() {
     let err = registry.validate().unwrap_err();
     match err {
         DependencyGraphError::Cycle { path } => {
-            // direct cycle a -> b (and back to a)
+            // The direct cycle is a -> b and back to a.
             assert_eq!(path, vec!["a", "b", "a"]);
         }
         other => panic!("unexpected: {other:?}"),
@@ -197,7 +197,7 @@ fn alias_cycle_is_reported() {
     let err = registry.validate().unwrap_err();
     match err {
         DependencyGraphError::Cycle { path } => {
-            // alias edge r -> b plus declared edge b -> r closes a cycle
+            // The alias edge r -> b plus the declared edge b -> r closes a cycle.
             assert!(path.contains(&"r") && path.contains(&"b"));
         }
         other => panic!("unexpected: {other:?}"),

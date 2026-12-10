@@ -1,4 +1,4 @@
-//! Freeze semantics for the service registry (issue #132 / 04.05).
+//! Freeze semantics for the service registry.
 
 use std::any::TypeId;
 use std::sync::atomic::{AtomicUsize, Ordering};

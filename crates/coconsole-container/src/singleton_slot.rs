@@ -1,5 +1,5 @@
 //! Singleton slot state, owner lease, waiter registration, and the shared
-//! coordination used by typed and erased singleton resolution (04.14-04.16).
+//! coordination used by typed and erased singleton resolution.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -42,7 +42,7 @@ pub(crate) struct SingletonSlot {
     pub(crate) coordinator: Mutex<Coordinator>,
 }
 
-/// Outcome of the atomic waiter-to-owner handoff (04.20, issue #181).
+/// Outcome of the atomic waiter-to-owner handoff.
 pub(crate) enum SingletonLeaseHandoff<'a> {
     /// The caller is now the constructing owner; its waiter registration
     /// ended in the same lock hold that granted the lease.
@@ -74,12 +74,12 @@ impl SingletonSlot {
         }
     }
 
-    /// Adopt the frozen registry's wait-graph coordinator (called at freeze).
+    /// Adopts the frozen registry's wait-graph coordinator (called at freeze).
     pub(crate) fn set_coordinator(&self, coordinator: &Coordinator) {
         *self.coordinator.lock().unwrap_or_else(|p| p.into_inner()) = coordinator.clone();
     }
 
-    /// Retire wait edges awaiting this slot's lease `token`.
+    /// Retires wait edges awaiting this slot's lease `token`.
     fn invalidate_edges(&self, token: u64) {
         self.coordinator
             .lock()
@@ -135,11 +135,10 @@ impl SingletonSlot {
 
     /// Atomically hands the building lease to a registered waiter.
     ///
-    /// Linearization point (04.20): the single state-lock hold below
-    /// observes the waiter's cancellation marker, ends its waiter
-    /// registration, and grants the owner lease, with no lock release in
-    /// between, so `cancel_waiter` — which takes the same lock — cannot
-    /// interleave. The invariants on each side of that point are:
+    /// The single state-lock hold observes the waiter's cancellation marker,
+    /// ends its waiter registration, and grants the owner lease, with no lock
+    /// release in between, so `cancel_waiter` — which takes the same lock —
+    /// cannot interleave. The invariants on each side of that point are:
     ///
     /// - Cancellation recorded before the hold: the marker is observed and
     ///   [`SingletonLeaseHandoff::Cancelled`] is returned. No lease is
@@ -160,6 +159,7 @@ impl SingletonSlot {
         &self,
         waiter_token: u64,
     ) -> SingletonLeaseHandoff<'_> {
+        // Linearization point (04.20).
         let mut guard = self.lock_state();
         if guard.building || guard.value.is_some() {
             return SingletonLeaseHandoff::Busy;
@@ -181,13 +181,13 @@ impl SingletonSlot {
     /// Cancels one registered waiter: it returns without touching the active
     /// owner's lease, and surviving waiters keep waiting. Cancelling a token
     /// that is no longer registered (already served or deregistered) is a
-    /// no-op. Staged for the async execution boundary (05.15); the
-    /// synchronous API exposes no cancellation trigger yet.
+    /// no-op.
     #[cfg_attr(
         not(test),
-        allow(dead_code, reason = "Staged for the async execution boundary (05.15)")
+        allow(dead_code, reason = "Retained for waiter cancellation")
     )]
     pub(crate) fn cancel_waiter(&self, token: u64) {
+        // Staged for the async execution boundary (05.15).
         let waker = {
             let mut guard = self.lock_state();
             match guard.waiters.get(&token).cloned() {
@@ -231,7 +231,7 @@ impl SingletonSlot {
     }
 }
 
-/// Ownership-aware building lease for one singleton attempt (04.16).
+/// Ownership-aware building lease for one singleton attempt.
 ///
 /// Dropping an armed lease — on failure, cooperative cancellation, panic
 /// unwinding, or any other exit from the owning attempt — releases the slot

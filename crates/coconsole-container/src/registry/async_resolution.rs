@@ -1,8 +1,4 @@
 //! Asynchronous entry points of [`FrozenServices`].
-//!
-//! These methods live beside `registry` (as its `async_resolution`
-//! submodule) rather than inside it, keeping each module under the
-//! code-analysis size gate; the inherent impl is unchanged.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -63,7 +59,8 @@ impl FrozenServices {
         .await
     }
 
-    /// Async erased transient. See [`resolve_transient_async`](Self::resolve_transient_async).
+    /// Resolves an asynchronous erased transient service, constructing a new
+    /// owned `T`. See [`resolve_transient_async`](Self::resolve_transient_async).
     pub async fn resolve_transient_erased_async<T: 'static>(
         &self,
         identity: ServiceIdentity<T>,
@@ -77,7 +74,8 @@ impl FrozenServices {
         .await
     }
 
-    /// Async erased singleton. See [`resolve_singleton_async`](Self::resolve_singleton_async).
+    /// Resolves an asynchronous erased singleton service, returning a shared
+    /// `Arc<T>`. See [`resolve_singleton_async`](Self::resolve_singleton_async).
     pub async fn resolve_singleton_erased_async<T: 'static + Send + Sync>(
         &self,
         identity: ServiceIdentity<T>,

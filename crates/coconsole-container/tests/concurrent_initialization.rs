@@ -1,7 +1,6 @@
-//! Concurrent singleton initialization and cross-task cycle coordination
-//! (issue #143 / 04.14).
+//! Concurrent singleton initialization and cross-task cycle coordination.
 //!
-//! Proves the integrated wait-edge protocol on the public registry boundary:
+//! Covers the integrated wait-edge protocol on the public registry boundary:
 //! a deterministic multi-worker race publishes exactly one instance shared by
 //! every caller, independent keys keep making progress while another key's
 //! constructor is blocked (no coordination lock wraps user constructors), and

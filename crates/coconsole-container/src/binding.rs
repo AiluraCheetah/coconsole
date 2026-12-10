@@ -96,7 +96,7 @@ impl Error for ConstructorFailure {
 pub struct ConstructorFailureValue<E>(Cell<Option<E>>);
 
 impl<E> ConstructorFailureValue<E> {
-    /// Wrap a constructor error for capture as a [`ConstructorFailure`].
+    /// Wraps a constructor error for capture as a [`ConstructorFailure`].
     #[doc(hidden)]
     pub fn new(error: E) -> Self {
         Self(Cell::new(Some(error)))
@@ -104,7 +104,7 @@ impl<E> ConstructorFailureValue<E> {
 }
 
 impl<E: Into<Box<dyn Error>>> ConstructorFailureValue<E> {
-    /// Capture the wrapped error as a plain boxed standard error.
+    /// Captures the wrapped error as a plain boxed standard error.
     #[doc(hidden)]
     pub fn capture_constructor_failure(&self) -> ConstructorFailure {
         match self.0.take() {
@@ -114,11 +114,11 @@ impl<E: Into<Box<dyn Error>>> ConstructorFailureValue<E> {
     }
 }
 
-/// Capture a constructor error that converts into
+/// Captures a constructor error that converts into
 /// `Box<dyn Error + Send + Sync>` as a [`ConstructorFailure`].
 #[doc(hidden)]
 pub trait CaptureConstructorFailure {
-    /// Capture the wrapped error, preserving its `Send + Sync` form.
+    /// Captures the wrapped error, preserving its `Send + Sync` form.
     fn capture_constructor_failure(self) -> ConstructorFailure;
 }
 
@@ -245,7 +245,7 @@ impl crate::ServiceDescriptorMetadata for GeneratedBinding {
     }
 }
 
-/// Store the macro's typed resolver, not an instance of the service.
+/// Stores the macro's typed resolver, not an instance of the service.
 #[doc(hidden)]
 pub fn erase_binding<T: ?Sized + 'static>(
     resolve: ResolveBinding<T>,
@@ -253,7 +253,7 @@ pub fn erase_binding<T: ?Sized + 'static>(
     Box::new(resolve) as Box<dyn core::any::Any + Send + Sync>
 }
 
-/// Store the macro's typed asynchronous resolver, not an instance.
+/// Stores the macro's typed asynchronous resolver, not an instance.
 #[doc(hidden)]
 pub fn erase_binding_async<T: ?Sized + 'static>(
     resolve: AsyncResolveBinding<T>,
@@ -262,7 +262,7 @@ pub fn erase_binding_async<T: ?Sized + 'static>(
 }
 
 impl<T: ?Sized, I> ServiceDescriptor<T, I> {
-    /// Attach only the views emitted by the singleton declaration.
+    /// Attaches only the views emitted by the singleton declaration.
     #[doc(hidden)]
     pub const fn with_generated_bindings(mut self, bindings: &'static [GeneratedBinding]) -> Self {
         self.bindings = bindings;
@@ -271,7 +271,7 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
 }
 
 impl FrozenServices {
-    /// Resolve a declared trait key without naming the implementation or constructor.
+    /// Resolves a declared trait key without naming the implementation or constructor.
     pub fn resolve_singleton_trait<T: ?Sized + 'static>(
         &self,
         name: &'static str,
@@ -288,7 +288,7 @@ impl FrozenServices {
         resolve(self)
     }
 
-    /// Resolve a declared trait key asynchronously without naming the
+    /// Resolves a declared trait key asynchronously without naming the
     /// implementation or constructor.
     ///
     /// Dispatch is by the resolver the binding registered, not by the

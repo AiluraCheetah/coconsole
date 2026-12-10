@@ -1,14 +1,14 @@
-//! Singleton constructor failure and retry (issue #144 / 04.15).
+//! Singleton constructor failure and retry.
 //!
-//! Proves SPEC-12 failure recovery on the typed path: a failed first attempt
-//! is observable with its source error, releases only that attempt's
+//! Covers failure recovery on the typed path: a failed first attempt is
+//! observable with its source error, releases only that attempt's
 //! initialization state, and lets blocked waiters and later resolutions
 //! publish exactly one shared success. A registered optional singleton whose
 //! constructor fails is an error, never `None`.
 //!
 //! The gate rendezvous is deterministic: the first constructor attempt blocks
 //! until every competing caller has announced its resolution, then the attempt
-//! count pins exactly how many constructor runs happened. No sleeps and no
+//! count records exactly how many constructor runs happened. No sleeps and no
 //! timing assumptions. Each concurrent scenario runs under a bounded watchdog,
 //! so a hypothetical deadlock fails the test explicitly instead of hanging it.
 //!
@@ -19,9 +19,7 @@
 //! When a caller is parked, the watchdog turns a missing wakeup into an
 //! explicit failure instead of a hang. Forcing the parked state would need
 //! waiter bookkeeping inside the private slot, which an integration test
-//! cannot observe without a new test-only public API, and a chosen wakeup
-//! policy is open per SPEC-12/POC-02; 04.15 therefore documents the boundary
-//! instead of adding test-only production state.
+//! cannot observe without a new test-only public API.
 
 use std::any::Any;
 use std::sync::Arc;

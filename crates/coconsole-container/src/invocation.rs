@@ -44,7 +44,7 @@ impl<E: std::error::Error + 'static> std::error::Error for TypedInvokeError<E> {
     }
 }
 
-/// Erase a trait dependency resolution failure's constructor errors.
+/// Erases a trait dependency resolution failure's constructor errors.
 ///
 /// Generated typed invokers route trait-binding dependency failures through
 /// here so the carried [`TypedInvokeError::Dependency`] failure matches the

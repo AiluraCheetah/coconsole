@@ -75,7 +75,7 @@ impl std::ops::Deref for DependencyGraph {
 }
 
 impl FrozenServices {
-    /// Project the frozen declared dependency graph without constructing services.
+    /// Projects the frozen declared dependency graph without constructing services.
     pub fn dependency_graph(&self) -> DependencyGraph {
         let mut nodes = Vec::with_capacity(self.entries.len());
         for entry in &self.entries {
@@ -190,16 +190,17 @@ impl core::fmt::Display for DependencyGraphError {
 impl std::error::Error for DependencyGraphError {}
 
 impl DependencyGraph {
-    /// Validate the declared graph without constructing services.
+    /// Validates the declared graph without constructing services.
     pub fn validate(&self) -> Result<(), DependencyGraphError> {
-        // Map name -> node.
+        // The code maps each node name to its node.
         use std::collections::BTreeMap;
         let mut nodes: BTreeMap<&'static str, &DependencyNode> = BTreeMap::new();
         for node in &self.nodes {
             nodes.insert(node.name, node);
         }
 
-        // Required targets, type and ownership compatibility.
+        // This section checks that required targets exist and that type and
+        // ownership are compatible.
         for node in &self.nodes {
             for dep in node.dependencies {
                 let target_name = dep.identity().name();
@@ -250,7 +251,7 @@ impl DependencyGraph {
             }
         }
 
-        // Transitive sync-to-async incompatibility.
+        // This section checks for transitive sync-to-async incompatibility.
         for root in &self.nodes {
             if root.constructor_mode != crate::ConstructorMode::Sync {
                 continue;
@@ -260,7 +261,7 @@ impl DependencyGraph {
             }
         }
 
-        // Declared dependency cycles.
+        // This section checks for declared dependency cycles.
         if let Some(path) = declared_cycle_path(&nodes) {
             return Err(DependencyGraphError::Cycle { path });
         }
@@ -268,7 +269,7 @@ impl DependencyGraph {
         Ok(())
     }
 
-    /// Validate the dependencies reachable from a synchronous handler
+    /// Validates the dependencies reachable from a synchronous handler
     /// without constructing services.
     ///
     /// Each root is one injected handler dependency identity, examined in
@@ -339,7 +340,7 @@ fn sync_async_path(
                 path.pop();
             }
         }
-        // Follow declared alias (binding) edges as well.
+        // The traversal follows declared alias (binding) edges as well.
         if let Some(target_name) = current.binding_target
             && let Some(target) = nodes.get(target_name).copied()
         {
@@ -368,7 +369,7 @@ fn sync_async_path(
 }
 
 impl crate::FrozenServices {
-    /// Validate the declared dependency graph without constructing services.
+    /// Validates the declared dependency graph without constructing services.
     ///
     /// The graph is immutable after freeze, so the result is memoized on
     /// first use and reused by every later validation. Resolution paths
@@ -380,7 +381,7 @@ impl crate::FrozenServices {
             .clone()
     }
 
-    /// Validate the dependencies reachable from a synchronous handler
+    /// Validates the dependencies reachable from a synchronous handler
     /// declared by `roots`, without constructing any service.
     ///
     /// The diagnostic path starts at the handler name and continues
@@ -399,7 +400,7 @@ fn declared_cycle_path(
     nodes: &std::collections::BTreeMap<&'static str, &DependencyNode>,
 ) -> Option<Vec<&'static str>> {
     use std::collections::BTreeMap;
-    // color: 0 unvisited, 1 visiting, 2 done
+    // The color codes are 0 for unvisited, 1 for visiting, and 2 for done.
     let mut color: BTreeMap<&'static str, u8> = BTreeMap::new();
     let mut stack: Vec<&'static str> = Vec::new();
 
@@ -412,7 +413,7 @@ fn declared_cycle_path(
         color.insert(current, 1);
         stack.push(current);
         if let Some(node) = nodes.get(current).copied() {
-            // Declared dependency edges.
+            // The traversal follows declared dependency edges.
             for dep in node.dependencies {
                 let target = dep.identity().name();
                 if !nodes.contains_key(target) {
@@ -433,7 +434,7 @@ fn declared_cycle_path(
                     _ => {}
                 }
             }
-            // Declared alias (binding) edges.
+            // The traversal follows declared alias (binding) edges.
             if let Some(target) = node.binding_target
                 && nodes.contains_key(target)
             {

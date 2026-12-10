@@ -1,6 +1,6 @@
-//! Transient resolution (issue #134 / 04.06).
+//! Transient resolution.
 //!
-//! Proves owned transient resolution through the frozen registry: separate
+//! Covers owned transient resolution through the frozen registry: separate
 //! requests produce separately constructed values, unrequested transients are
 //! not constructed, and constructor failures reach the caller with no fallback
 //! instance.

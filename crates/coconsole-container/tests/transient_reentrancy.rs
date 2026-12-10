@@ -1,4 +1,4 @@
-//! Transient reentrancy bound (issue #233).
+//! Transient reentrancy bound.
 //!
 //! A transient constructor that re-enters resolution of its own service
 //! without a declared dependency bypasses the static graph validation: the

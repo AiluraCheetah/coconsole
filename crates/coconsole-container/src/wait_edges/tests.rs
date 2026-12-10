@@ -1,4 +1,4 @@
-//! Runtime wait-edge cycle protocol (issue #139 / 04.12).
+//! Runtime wait-edge cycle protocol.
 
 use std::sync::mpsc;
 use std::thread;
@@ -29,7 +29,7 @@ fn direct_cycle_is_rejected_without_residue() {
     assert_eq!(c.wait_edge_count(), 1);
     drop(edge);
     assert_eq!(c.wait_edge_count(), 0);
-    // successful retry after cleanup
+    // A successful retry follows the cleanup.
     let a2 = c.attempt();
     let b2 = c.attempt();
     let e = c
@@ -92,13 +92,13 @@ fn cross_attempt_cleanup_and_retry() {
         )
         .unwrap();
     assert_eq!(c.wait_edge_count(), 1);
-    // drop waiter attempt cleans its edges
+    // Dropping the waiter attempt cleans its edges.
     drop(waiter);
     assert_eq!(c.wait_edge_count(), 0);
-    // owner still usable
+    // The owner remains usable.
     let _ = c.wait_edge_count();
     drop(edge);
-    // retry succeeds
+    // The retry succeeds.
     let a = c.attempt();
     let b = c.attempt();
     let e = c
@@ -138,7 +138,7 @@ fn drop_does_not_erase_wrong_edge() {
     assert_eq!(c.wait_edge_count(), 2);
     drop(e1);
     assert_eq!(c.wait_edge_count(), 1);
-    // e2 remains
+    // The e2 edge remains.
     drop(e2);
     assert_eq!(c.wait_edge_count(), 0);
 }

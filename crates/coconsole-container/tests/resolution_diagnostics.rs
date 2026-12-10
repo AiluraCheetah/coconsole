@@ -1,7 +1,7 @@
-//! Consolidated resolution diagnostics contract (issue #146 / 04.19).
+//! Consolidated resolution diagnostics contract.
 //!
-//! Feature suites pin which variant each failure produces; this suite pins
-//! the rendered contract behind those variants: the service and dependency
+//! Feature suites cover which variant each failure produces; this suite
+//! covers the rendered contract behind those variants: the service and dependency
 //! names, dependency paths, and preserved causes a caller can rely on when
 //! reporting a registration, graph, or resolution failure.
 

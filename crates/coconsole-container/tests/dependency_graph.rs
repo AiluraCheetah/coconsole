@@ -1,4 +1,4 @@
-//! Static declared dependency graph projection (issue #133).
+//! Static declared dependency graph projection.
 
 use std::any::TypeId;
 use std::future::Future;
@@ -152,7 +152,7 @@ fn missing_required_target_is_rejected() {
 
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
-    // b requires "missing", which is not registered
+    // The b service requires "missing", which is not registered.
     const B_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
         ServiceIdentityRef::new("missing"),
         TypeId::of::<A>(),
@@ -190,10 +190,10 @@ fn missing_required_target_is_rejected() {
         }
         other => panic!("unexpected error: {other:?}"),
     }
-    // prove no construction
+    // No construction occurs.
     assert_eq!(A_CALLS.load(Ordering::SeqCst), 0);
     assert_eq!(B_CALLS.load(Ordering::SeqCst), 0);
-    // integrated path also fails without constructing
+    // The integrated path also fails without constructing anything.
     let r = registry.resolve_transient::<A, fn() -> A>(A_ID);
     assert!(r.is_err());
     assert_eq!(A_CALLS.load(Ordering::SeqCst), 0);
@@ -207,7 +207,8 @@ fn optional_absent_vs_wrong_type_or_ownership_when_present() {
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
 
-    // a is transient, b depends optionally on a but requests Shared (singleton) ownership
+    // The a service is transient, and b depends optionally on a but requests
+    // Shared (singleton) ownership.
     let mut services = Services::new();
     services
         .register(ServiceDescriptor::generated(
@@ -233,14 +234,14 @@ fn optional_absent_vs_wrong_type_or_ownership_when_present() {
         ))
         .unwrap();
     let registry = services.freeze();
-    // present but ownership mismatch
+    // The target is present, but the ownership mismatches.
     let err = registry.validate().unwrap_err();
     assert!(matches!(
         err,
         coconsole_container::DependencyGraphError::OwnershipMismatch { .. }
     ));
 
-    // absent optional target: no error from graph validation
+    // An absent optional target produces no error from graph validation.
     let mut services2 = Services::new();
     const C_ID: ServiceIdentity<B> = ServiceIdentity::new("c");
     const DEPS2: &[DependencyRequest] = &[DependencyRequest::optional_typed(
@@ -364,7 +365,7 @@ fn successful_mixed_graph_validates() {
         .unwrap();
     let registry = services.freeze();
     assert!(registry.validate().is_ok());
-    // integrated resolution of cache would construct; but validation alone doesn't
+    // Integrated resolution of cache would construct, but validation alone does not.
 }
 
 const NO_DEPS: &[DependencyRequest] = &[];

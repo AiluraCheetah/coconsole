@@ -17,7 +17,7 @@ pub(crate) type CheckedService<'a, T, I> = (&'a ServiceDescriptor<T, I>, &'a Era
 
 /// Canonical metadata shared by every frozen descriptor.
 pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
-    /// Erase to `Any` for typed resolution.
+    /// Erases the descriptor to `Any` for typed resolution.
     fn as_any(&self) -> &dyn core::any::Any;
     /// Type identity of the declared service or trait view.
     fn type_id(&self) -> TypeId;
@@ -36,7 +36,7 @@ pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
         None
     }
 
-    /// Invoke the synchronous constructor erased. Descriptors without one
+    /// Invokes the synchronous constructor erased. Descriptors without one
     /// report [`ErasedInvokeError::Unsupported`].
     fn invoke_erased(
         &self,
@@ -51,7 +51,7 @@ pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
         false
     }
 
-    /// Invoke the async constructor erased. Without an async invoker it
+    /// Invokes the async constructor erased. Without an async invoker it
     /// reports Unsupported; async resolution falls back to sync when present.
     fn invoke_erased_async<'a>(
         &'a self,
@@ -144,8 +144,8 @@ impl Services {
         }
     }
 
-    /// Run an explicit registration function and
-    /// freeze only a valid registry, mirroring `Commands::compose` and
+    /// Runs an explicit registration function and
+    /// freezes only a valid registry, mirroring `Commands::compose` and
     /// `Hooks::compose`. Registration errors propagate instead of
     /// forcing consumers into per-service `.expect()` calls.
     pub fn compose(
@@ -156,7 +156,7 @@ impl Services {
         Ok(services.freeze())
     }
 
-    /// Append one concrete declaration and its generated binding entries.
+    /// Appends one concrete declaration and its generated binding entries.
     fn push_registered<T: ?Sized + 'static, I: 'static + Send + Sync>(
         &mut self,
         name: &'static str,
@@ -346,7 +346,7 @@ pub enum ResolveError<E> {
 }
 
 impl<E> ResolveError<E> {
-    /// Map only the constructor/dependency payload, leaving the
+    /// Maps only the constructor/dependency payload, leaving the
     /// resolution variant (and its name) unchanged.
     #[doc(hidden)]
     pub fn map_constructor<F>(self, map: impl FnOnce(E) -> F) -> ResolveError<F> {
@@ -413,7 +413,7 @@ pub trait SyncTransientConstructor<T> {
     /// Invokes the constructor, resolving declared dependencies through `services`.
     fn call(&self, services: &FrozenServices) -> Result<T, Self::Error>;
 
-    /// Map a failure to its resolution error (default: `Constructor`).
+    /// Maps a failure to its resolution error (default: `Constructor`).
     fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
         ResolveError::Constructor(error)
     }
@@ -462,7 +462,7 @@ pub trait AsyncTransientConstructor<T> {
         services: &'a FrozenServices,
     ) -> Pin<Box<dyn Future<Output = Result<T, Self::Error>> + Send + 'a>>;
 
-    /// Map a failure to its resolution error (default: `Constructor`).
+    /// Maps a failure to its resolution error (default: `Constructor`).
     fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
         ResolveError::Constructor(error)
     }
@@ -674,7 +674,8 @@ impl FrozenServices {
         })
     }
 
-    /// Synchronous erased transient; see [`resolve_transient`](Self::resolve_transient).
+    /// Resolves a synchronous erased transient service, constructing a new
+    /// owned `T`. See [`resolve_transient`](Self::resolve_transient).
     pub fn resolve_transient_erased<T: 'static>(
         &self,
         identity: ServiceIdentity<T>,
@@ -686,7 +687,8 @@ impl FrozenServices {
         invoke_erased_value(metadata, self, identity.name())
     }
 
-    /// Synchronous erased singleton; see [`resolve_singleton`](Self::resolve_singleton).
+    /// Resolves a synchronous erased singleton service as shared `Arc<T>`.
+    /// See [`resolve_singleton`](Self::resolve_singleton).
     pub fn resolve_singleton_erased<T: 'static + Send + Sync>(
         &self,
         identity: ServiceIdentity<T>,
@@ -754,7 +756,7 @@ impl FrozenServices {
     }
 }
 
-/// Map one erased invocation outcome to the typed resolution result.
+/// Maps one erased invocation outcome to the typed resolution result.
 fn erased_outcome<T: 'static>(
     result: Result<Box<dyn core::any::Any>, ErasedInvokeError>,
     name: &'static str,
@@ -774,8 +776,9 @@ fn erased_outcome<T: 'static>(
     }
 }
 
-/// Enter one resolution step or report the reentrancy cycle (issue #233).
+/// Enters one resolution step or reports the reentrancy cycle.
 fn depth_guard_or_cycle<E>(name: &'static str) -> Result<ResolutionDepthGuard, ResolveError<E>> {
+    // Issue #233.
     ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
         error: graph::DependencyGraphError::Cycle { path: vec![name] },
     })

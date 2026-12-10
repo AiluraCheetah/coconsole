@@ -1,5 +1,4 @@
-//! Explicit replacement before freeze (issue #184 / 04.17, hardening the
-//! operation introduced for #140).
+//! Explicit replacement before freeze.
 
 use std::any::{Any, TypeId};
 use std::sync::atomic::{AtomicUsize, Ordering};
