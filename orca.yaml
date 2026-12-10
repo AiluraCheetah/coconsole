@@ -1,0 +1,7 @@
+scripts:
+  setup: |
+    gentle-ai codegraph init --cwd "$ORCA_WORKTREE_PATH"
+    cargo fetch --locked
+  archive: |
+    echo "archiving $ORCA_WORKTREE_PATH (branch: $(git -C "$ORCA_WORKTREE_PATH" branch --show-current 2>/dev/null))"
+    git -C "$ORCA_WORKTREE_PATH" status --porcelain || true

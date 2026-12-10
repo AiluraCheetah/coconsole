@@ -42,6 +42,17 @@ The pre-commit hook checks only staged Rust file contents, without rewriting
 or staging files. The commit-msg hook uses `commitlint-rs` and
 `.commitlintrc.yml`. Both hooks use the tools crate manifest directly.
 
+## Orca worktrees
+
+[`orca.yaml`](../orca.yaml) defines the setup hook Orca runs when it creates a
+worktree from this repository: it initializes the CodeGraph index for the new
+checkout and prefetches locked Cargo dependencies. Orca asks for approval
+before running a repo setup hook whose content changed; pass `--setup skip`
+when creating a worktree to bypass it. The archive hook only logs the branch
+and uncommitted state before removal and always succeeds, so it never blocks
+deletion; removing the worktree itself discards its `.codegraph/` and
+`target/` directories. Both hooks are inert outside Orca.
+
 ## Workspace verification
 
 Run these commands from the workspace root. They use the checkout’s selected toolchain and work from Bash or PowerShell;
