@@ -16,7 +16,10 @@ Closes #
 
 ## Verification
 
-<!-- Record the checks you ran against the linked issue and their results. For documentation or governance changes, name the links, forms, or configuration you verified. For code changes, list commands that exist in this checkout. Identify anything you could not verify. -->
+<!-- Checks run against the linked issue and their results. For documentation
+or governance changes: the links, forms, or configuration verified. For code
+changes: commands that exist in this checkout. Anything that could not be
+verified. -->
 
 ## Output equivalence
 
