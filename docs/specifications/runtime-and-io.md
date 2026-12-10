@@ -161,6 +161,34 @@ supervisor behavior. Verify with
 (live-signal cases run on Unix; the sync, async and Tokio entry paths are
 each exercised against a real child process signal).
 
+**Graceful shutdown (implemented, #213).** A shutdown request is not a
+separate mechanism: it is cooperative cancellation on the active
+invocation's shared token, delivered by the signals bridge above or by a
+token clone the consumer holds. Shutdown during execution gives in-flight
+work the documented opportunity to finish or finalize at its own
+observation points (`is_cancelled()` polling or `cancelled().await`); the
+outcome that work then returns is its own — success stays success and its
+error stays primary — while an invocation already cancelled at entry or
+before the handler still skips the handler, runs finally hooks, and fails
+with `invocation cancelled` (#211). Resource release at the shutdown
+boundary follows the approved order: RAII in handler scope as the
+observing work returns or drops, then finally hooks in reverse
+registration order (#208), with secondary failures reported without
+replacing the primary outcome (#209). Repeated requests are deterministic
+no-ops after the first: requests arriving during finalization never force
+termination, interrupt blocking work, or skip a remaining finally hook.
+Requests after completion are likewise no-ops — the finished token keeps
+its cancelled state but is dead, the signals bridge detaches and forgets
+any remembered signal, and the next invocation starts from a fresh,
+uncancelled token. Dropping the execution future mid-work still runs only
+RAII cleanup, never finally hooks (#211); panics keep natural behavior.
+Nothing here promises interruption of blocking operations or a
+framework-owned supervisor loop: consumers own their loops and choose how
+promptly their work observes the token. Verify with
+`cargo test -p coconsole --test graceful_shutdown --locked` and the
+live-signal suite above, including the second-signal-during-finalization
+case.
+
 ### SPEC-15
 
 **Lifecycle hooks.** Use annotated functions and generated adapters. Run

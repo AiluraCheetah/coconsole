@@ -25,10 +25,24 @@ use std::sync::{
 
 use crate::CancellationToken;
 
-/// Token of the invocation currently dispatching, when one registered.
-static ACTIVE: Mutex<Option<CancellationToken>> = Mutex::new(None);
-/// A supported signal arrived while no token was registered.
-static PENDING: AtomicBool = AtomicBool::new(false);
+/// Bridge state under one lock: a signal handler's
+/// read-decide-store sequence must be atomic with respect to
+/// `begin`/`register`/`clear`. Otherwise a handler stalled between
+/// reading the active token and remembering the signal could store a
+/// stale pending flag after the next invocation reset it, and the
+/// fresh token would be cancelled by a request that predates it.
+struct BridgeState {
+    /// Token of the invocation currently dispatching, when one
+    /// registered.
+    active: Option<CancellationToken>,
+    /// A supported signal arrived while no token was registered.
+    pending: bool,
+}
+
+static STATE: Mutex<BridgeState> = Mutex::new(BridgeState {
+    active: None,
+    pending: false,
+});
 /// The OS handler is installed (once per process; never uninstalled).
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// The invocation entering dispatch opted in. The handler outlives a
@@ -37,10 +51,10 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// be cancelled by a handler installed for an earlier one.
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
-fn lock_active() -> MutexGuard<'static, Option<CancellationToken>> {
+fn lock_state() -> MutexGuard<'static, BridgeState> {
     // A poisoned slot only means a previous holder panicked; the
     // registration state remains usable either way.
-    ACTIVE
+    STATE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -68,16 +82,26 @@ pub(crate) fn install() -> Result<(), String> {
 /// Forget any signal remembered before this invocation starts, so a
 /// signal meant for a previous invocation cannot pre-cancel this one.
 pub(crate) fn begin() {
-    PENDING.store(false, Ordering::SeqCst);
+    lock_state().pending = false;
 }
 
 /// The ctrlc handler body: cancel the active token, or remember the
 /// signal for the next registration when no invocation is dispatching.
+/// The read-decide-store sequence runs under the state lock; the
+/// cancellation itself is requested after releasing it.
 pub(crate) fn request_cancellation() {
-    let active = lock_active().clone();
-    match active {
-        Some(token) => token.cancel(),
-        None => PENDING.store(true, Ordering::SeqCst),
+    let active = {
+        let mut state = lock_state();
+        match state.active.clone() {
+            Some(token) => Some(token),
+            None => {
+                state.pending = true;
+                None
+            }
+        }
+    };
+    if let Some(token) = active {
+        token.cancel();
     }
 }
 
@@ -95,8 +119,12 @@ pub(crate) fn register(token: &CancellationToken) {
     if !INSTALLED.load(Ordering::SeqCst) || !ENABLED.load(Ordering::SeqCst) {
         return;
     }
-    *lock_active() = Some(token.clone());
-    if PENDING.swap(false, Ordering::SeqCst) {
+    let pending = {
+        let mut state = lock_state();
+        state.active = Some(token.clone());
+        std::mem::replace(&mut state.pending, false)
+    };
+    if pending {
         token.cancel();
     }
 }
@@ -104,8 +132,11 @@ pub(crate) fn register(token: &CancellationToken) {
 /// Detach the finished invocation's token, forget any signal that
 /// arrived after dispatch completed, and close the opt-in gate.
 pub(crate) fn clear() {
-    *lock_active() = None;
-    PENDING.store(false, Ordering::SeqCst);
+    {
+        let mut state = lock_state();
+        state.active = None;
+        state.pending = false;
+    }
     ENABLED.store(false, Ordering::SeqCst);
 }
 
@@ -119,8 +150,10 @@ mod tests {
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn reset() {
-        *lock_active() = None;
-        PENDING.store(false, Ordering::SeqCst);
+        *lock_state() = BridgeState {
+            active: None,
+            pending: false,
+        };
         INSTALLED.store(false, Ordering::SeqCst);
         ENABLED.store(false, Ordering::SeqCst);
     }
@@ -237,5 +270,36 @@ mod tests {
         register(&token);
         request_cancellation();
         assert!(!token.is_cancelled());
+    }
+
+    #[test]
+    fn lifecycle_transitions_wait_for_the_state_lock() {
+        let _guard = serialized();
+        INSTALLED.store(true, Ordering::SeqCst);
+        set_enabled(true);
+
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        // Hold the state lock as a signal handler inside its critical
+        // section would: begin/register must not interleave with it,
+        // or a stale pending flag could cross the reset.
+        let state = lock_state();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            begin();
+            let token = CancellationToken::new();
+            register(&token);
+            sender.send(token.is_cancelled()).unwrap();
+        });
+        assert!(
+            receiver.recv_timeout(Duration::from_millis(100)).is_err(),
+            "begin/register must wait for the in-flight signal request"
+        );
+        drop(state);
+        let cancelled = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("begin/register complete once the lock is released");
+        assert!(!cancelled, "a stale pending signal cannot cross begin");
     }
 }

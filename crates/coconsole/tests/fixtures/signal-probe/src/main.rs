@@ -8,7 +8,7 @@
 
 use std::io::Write;
 
-use coconsole::{Application, CancellationToken, CommandError, Commands, command};
+use coconsole::{Application, CancellationToken, CommandError, Commands, Hooks, command, finally};
 
 fn ready() {
     println!("ready");
@@ -31,6 +31,37 @@ async fn wait_async(#[cancellation] token: CancellationToken) -> Result<(), Comm
     token.cancelled().await;
     println!("cancelled-observed");
     Err(CommandError::general("probe cancellation observed"))
+}
+
+/// Finally hook for the `shutdown-finally` mode (#213): announces
+/// finalization, stays active until the parent test releases it, then
+/// completes. Without a release path it falls back to a fixed linger.
+#[finally]
+fn finally_linger(#[cancellation] _token: CancellationToken) -> Result<(), CommandError> {
+    println!("finally-started");
+    let _ = std::io::stdout().flush();
+    wait_for_finalization_release();
+    println!("finally-completed");
+    let _ = std::io::stdout().flush();
+    Ok(())
+}
+
+/// Hold finalization open until the parent creates the release file
+/// named by `COCONSOLE_FINALLY_RELEASE`, so the second test signal
+/// provably arrives mid-finalization regardless of scheduling delays
+/// (bounded so a dead parent cannot wedge the probe forever). A short
+/// grace after release lets the signal handler run before completion.
+fn wait_for_finalization_release() {
+    match std::env::var("COCONSOLE_FINALLY_RELEASE") {
+        Ok(path) => {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            while !std::path::Path::new(&path).exists() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Err(_) => std::thread::sleep(std::time::Duration::from_millis(1500)),
+    }
 }
 
 #[cfg(feature = "tokio")]
@@ -76,6 +107,18 @@ fn main() -> std::process::ExitCode {
                 .commands(commands)
                 .unwrap();
             app.run()
+        }
+        Ok("shutdown-finally") => {
+            let hooks = Hooks::compose(|hooks| {
+                hooks.register(finally_linger::HOOK);
+            })
+            .unwrap();
+            let root = Application::new("signal-probe")
+                .signals()
+                .hooks(hooks)
+                .root(wait_sync::COMMAND)
+                .unwrap();
+            root.run()
         }
         Ok("sync-nooptin") => {
             let root = Application::new("signal-probe")

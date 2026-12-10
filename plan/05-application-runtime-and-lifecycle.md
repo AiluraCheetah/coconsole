@@ -73,7 +73,7 @@ the stage still requires the 05.20 consolidation/audit gate.
 | 05.14 | [#210](https://github.com/ailuracollective/coconsole/issues/210) | pending | Fast paths |
 | 05.15 | [#211](https://github.com/ailuracollective/coconsole/issues/211) | implemented | [odd task](../odd/tasks/cooperative-cancellation-primitives.md) |
 | 05.16 | [#212](https://github.com/ailuracollective/coconsole/issues/212) | implemented | [odd task](../odd/tasks/signal-cancellation-bridge.md) |
-| 05.17 | [#213](https://github.com/ailuracollective/coconsole/issues/213) | pending | Graceful shutdown |
+| 05.17 | [#213](https://github.com/ailuracollective/coconsole/issues/213) | implemented | [odd task](../odd/tasks/graceful-application-shutdown.md) |
 | 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | pending | Persistent applications |
 | 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | pending | Lifecycle integration |
 | 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | pending | Stage consolidation and audit gate |
@@ -93,7 +93,7 @@ The following repository files already exist and MUST be inspected as part of th
 | 05.10–05.13 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole/src/application.rs`; `crates/coconsole/src/text_output.rs`; `crates/coconsole-macros/src/lib.rs`; `experiments/01-08-hooks/README.md` |
 | 05.14 | `crates/coconsole/src/application.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole/src/parser.rs`; `crates/coconsole/src/text_output.rs` |
 | 05.15 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole-container/src/registry.rs`; `crates/coconsole-container/src/singleton_slot.rs`; `experiments/01-07-execution-models/README.md`; `experiments/01-07-execution-models/src/lib.rs` |
-| 05.16–05.18 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/application.rs`; `experiments/01-15-platform-features/README.md`; `experiments/01-15-platform-features/src/main.rs`; `experiments/01-15-platform-features/run-matrix.py`; `references/api-examples.md` |
+| 05.16–05.18 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/application.rs`; `crates/coconsole/tests/graceful_shutdown.rs`; `crates/coconsole/tests/signal_cancellation.rs`; `crates/coconsole/tests/fixtures/signal-probe/src/main.rs`; `experiments/01-15-platform-features/README.md`; `experiments/01-15-platform-features/src/main.rs`; `experiments/01-15-platform-features/run-matrix.py`; `references/api-examples.md` |
 | 05.19 | All source files listed above, plus `crates/coconsole-core/src/outcome.rs`, `docs/specifications/runtime-and-io.md`, and the Stage 06 output/finalization files identified by 06.18 |
 | 05.20 | All Stage 05 source, test, fixture, manifest, documentation and experiment files; `Cargo.toml`; `scripts/check_architecture.py`; `docs/quality.md`; `plan/work-management.md` |
 | 05.21 | `crates/coconsole-core/src/lifecycle.rs`; `crates/coconsole/src/execution.rs`; `crates/coconsole/src/application.rs`; `docs/specifications/runtime-and-io.md` |

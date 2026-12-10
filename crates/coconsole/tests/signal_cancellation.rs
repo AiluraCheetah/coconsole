@@ -53,9 +53,21 @@ fn probe_path() -> PathBuf {
 
 #[cfg(unix)]
 fn spawn_probe(mode: &str, args: &[&str]) -> (Child, Receiver<String>) {
-    let mut child = Command::new(probe_path())
+    spawn_probe_with_env(mode, args, &[])
+}
+
+#[cfg(unix)]
+fn spawn_probe_with_env(
+    mode: &str,
+    args: &[&str],
+    extra_env: &[(&str, &str)],
+) -> (Child, Receiver<String>) {
+    let mut command = Command::new(probe_path());
+    command
         .env("COCONSOLE_SIGNAL_PROBE", mode)
-        .args(args)
+        .envs(extra_env.iter().copied())
+        .args(args);
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -209,5 +221,44 @@ fn without_opt_in_sigint_uses_default_disposition() {
     assert!(
         !output.contains("cancelled-observed"),
         "no-opt-in probe must not observe cancellation:\n{output}"
+    );
+}
+
+/// Graceful shutdown (#213): a second signal delivered while the
+/// finally hook is still finalizing is a repeated request — it must
+/// not force termination. The hook stays active until this test
+/// releases it after the second signal, then completes and the probe
+/// exits 1 with its own cancellation error.
+#[cfg(unix)]
+#[test]
+fn second_signal_during_finalization_never_forces_exit() {
+    let release =
+        std::env::temp_dir().join(format!("coconsole-finally-release-{}", std::process::id()));
+    let _ = std::fs::remove_file(&release);
+    let release_value = release.to_string_lossy().into_owned();
+    let (mut child, receiver) = spawn_probe_with_env(
+        "shutdown-finally",
+        &[],
+        &[("COCONSOLE_FINALLY_RELEASE", &release_value)],
+    );
+    await_line(&receiver, "ready");
+    send_signal(&child, "-INT");
+    await_line(&receiver, "finally-started");
+    send_signal(&child, "-TERM");
+    // Give the child's signal handler a moment to run, then release
+    // finalization: completion is ordered after the second signal.
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::write(&release, b"release").expect("create finally release file");
+    let status = await_exit(&mut child);
+    let _ = std::fs::remove_file(&release);
+    let output = drain(&receiver);
+    assert_eq!(status.code(), Some(1), "probe output:\n{output}");
+    assert!(
+        output.contains("finally-completed"),
+        "finally hook was interrupted:\n{output}"
+    );
+    assert!(
+        output.contains("probe cancellation observed"),
+        "probe error missing from output:\n{output}"
     );
 }
