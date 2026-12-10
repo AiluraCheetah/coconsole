@@ -58,7 +58,7 @@ the stage still requires the 05.20 consolidation/audit gate.
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
 | 05.01 | [#198](https://github.com/ailuracollective/coconsole/issues/198) | implemented | Root composition validation merged in [#217](https://github.com/ailuracollective/coconsole/pull/217) |
-| 05.02 | [#111](https://github.com/ailuracollective/coconsole/issues/111) | pending verification | Synchronous execution predates Stage 05 tracking (scope defined in #197); explicit verification linkage is outstanding |
+| 05.02 | [#111](https://github.com/ailuracollective/coconsole/issues/111) | implemented (audit: pass) | Closed COMPLETED; synchronous executor predates Stage 05 tracking (scope defined in #197) — verified by the 05.20 audit against `sync_execution` and the minimal-feature test run |
 | 05.03 | #199 | implemented | Caller-polled async executor; [odd task](../odd/tasks/async-execution.md) |
 | 05.04 | #200 | implemented | [#249](https://github.com/ailuracollective/coconsole/pull/249); [odd task](../odd/tasks/tokio-runtime-integration.md) |
 | 05.05 | #201 | implemented | [#255](https://github.com/ailuracollective/coconsole/pull/255); [odd task](../odd/tasks/tokio-multithread-optin.md) |
@@ -70,14 +70,19 @@ the stage still requires the 05.20 consolidation/audit gate.
 | 05.11 | #207 | implemented | [#265](https://github.com/ailuracollective/coconsole/pull/265); [odd task](../odd/tasks/after-hook-dispatch.md) |
 | 05.12 | #208 | implemented | [#266](https://github.com/ailuracollective/coconsole/pull/266); [odd task](../odd/tasks/finally-hook-dispatch.md) |
 | 05.13 | #209 | implemented | [#268](https://github.com/ailuracollective/coconsole/pull/268); [odd task](../odd/tasks/preserve-primary-failures.md) |
-| 05.14 | [#210](https://github.com/ailuracollective/coconsole/issues/210) | pending | Fast paths |
+| 05.14 | [#210](https://github.com/ailuracollective/coconsole/issues/210) | implemented (audit: pass) | Closed COMPLETED; `fast_paths` suite plus the 05.19 help/version pins (row was stale `pending` until the 05.20 audit) |
 | 05.15 | [#211](https://github.com/ailuracollective/coconsole/issues/211) | implemented | [odd task](../odd/tasks/cooperative-cancellation-primitives.md) |
 | 05.16 | [#212](https://github.com/ailuracollective/coconsole/issues/212) | implemented | [odd task](../odd/tasks/signal-cancellation-bridge.md) |
 | 05.17 | [#213](https://github.com/ailuracollective/coconsole/issues/213) | implemented | [odd task](../odd/tasks/graceful-application-shutdown.md) |
-| 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | implemented | Reusable borrowed `try_run_with_args` on both composed types + signal bridging in-process; consumer-loop suite and live-signal pin — [odd task](../odd/tasks/consumer-owned-persistent-applications.md) |
-| 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | implemented | Integrated lifecycle suite over composed applications (public captured paths + caller-polled async), sync bind-before-mode-check unification, SPEC-15 boundary paragraph; output commit-order remains POC-04/06.18 — [odd task](../odd/tasks/lifecycle-integration.md) |
-| 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | pending | Stage consolidation and audit gate |
-| 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | pending | Planned execution |
+| 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | implemented (audit: pass; merged in #313) | Reusable borrowed `try_run_with_args` on both composed types + signal bridging in-process; consumer-loop suite and live-signal pin — [odd task](../odd/tasks/consumer-owned-persistent-applications.md) |
+| 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | implemented (audit: pass; merged in #314) | Integrated lifecycle suite over composed applications (public captured paths + caller-polled async), sync bind-before-mode-check unification, SPEC-15 boundary paragraph; output commit-order remains POC-04/06.18 — [odd task](../odd/tasks/lifecycle-integration.md) |
+| 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | in progress (audit executed; stage not consolidated) | Evidence-based audit with per-substage dispositions and filed follow-ups #305–#312 plus reopened #224 — [odd task](../odd/tasks/stage-05-audit.md) |
+| 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | deferred (audit: fail) | Closed COMPLETED without implementation evidence (plan pinning only); reopened by the 05.20 audit to track the substage |
+
+### Audit outcome (05.20, #195)
+
+The consolidation audit ran against the integrated stack head (implementation substages verified individually in the table above; full evidence, quality matrix with exact commands/results, and unavailable coverage in the [audit logbook](../odd/tasks/stage-05-audit.md)). Verdicts: 05.01–05.19 pass (05.18 merged in #313; 05.19 merged in #314); 05.07 advisories from the #203 review converted to follow-ups; 05.21 fails as recorded-complete without implementation and is deferred via reopened #224. Actionable findings, each its own bounded issue in `status:needs-review`: [#305](https://github.com/ailuracollective/coconsole/issues/305) (dispatch phase asserts), [#306](https://github.com/ailuracollective/coconsole/issues/306) (dispatch input split), [#307](https://github.com/ailuracollective/coconsole/issues/307) (shared test helpers), [#308](https://github.com/ailuracollective/coconsole/issues/308) (`tokio_multithread` setter vs SPEC-13), [#309](https://github.com/ailuracollective/coconsole/issues/309) (unused public `LifecycleOutcome`), [#310](https://github.com/ailuracollective/coconsole/issues/310) (all-features clippy), [#311](https://github.com/ailuracollective/coconsole/issues/311) (stale SPEC-13/SPEC-15 sentences), [#312](https://github.com/ailuracollective/coconsole/issues/312) (async binding-failure coverage). The stage is **not consolidated**: #195 stays open until the remediation issues above (and reopened #224) are resolved and the stack PRs land, per the completion gate below.
+
 
 ## Existing implementation files in scope
 
