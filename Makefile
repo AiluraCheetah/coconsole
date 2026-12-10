@@ -10,6 +10,10 @@
 # override when needed, e.g. `make verify PYTHON=python`.
 PYTHON ?= python3
 
+# rumdl runs via uvx by default; override with a native install when
+# available, e.g. `make markdown-check RUMDL=rumdl` after `cargo install rumdl`.
+RUMDL ?= uvx rumdl
+
 help:
 	@echo "Coconsole — available targets:"
 	@echo "  make verify              Run the full local quality gate"
@@ -25,16 +29,20 @@ help:
 	@echo "  make fixtures            Run the downstream macro diagnostic fixtures"
 	@echo "  make test-tools          Test the internal-tools hooks crate"
 	@echo "  make code-analysis       Optional code-metrics gate (needs rust-code-analysis-cli)"
+	@echo "  make markdown-check      Lint Markdown with rumdl (optional)"
+	@echo "  make markdown-fmt        Format Markdown with rumdl (apply fixes)"
 	@echo "  make diff-check          Check for whitespace errors in the diff"
 	@echo "  make clean               Remove build artifacts (cargo clean)"
 	@echo ""
 	@echo "Override the Python executable with PYTHON=..., e.g. make verify PYTHON=python"
 
-.PHONY: help verify fmt fmt-check clippy check test check-minimal test-minimal test-scripts check-architecture fixtures test-tools code-analysis diff-check clean
+.PHONY: help verify fmt fmt-check clippy check test check-minimal test-minimal test-scripts check-architecture fixtures test-tools code-analysis markdown-check markdown-fmt diff-check clean
 
 # Full local quality gate: both feature sets, script tests, architecture
 # guard, macro fixtures, and the diff whitespace check. `code-analysis`
-# stays out: it needs the optional rust-code-analysis-cli binary.
+# and `markdown-check` stay out: they need optional external binaries
+# (rust-code-analysis-cli; rumdl via uvx or cargo), and markdown-check
+# additionally needs a calibrated MD013 line-length baseline first.
 verify: fmt-check clippy check test check-minimal test-minimal test-scripts check-architecture fixtures test-tools diff-check
 
 fmt:
@@ -73,6 +81,12 @@ test-tools:
 
 code-analysis:
 	$(PYTHON) scripts/run_code_analysis.py
+
+markdown-check:
+	$(RUMDL) check .
+
+markdown-fmt:
+	$(RUMDL) fmt .
 
 diff-check:
 	git diff --check

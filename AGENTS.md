@@ -99,6 +99,12 @@ python scripts/check_architecture.py
 git diff --check
 ```
 
+Markdown prose is checked optionally with
+[rumdl](https://rumdl.dev) (`make markdown-check`; config
+[.rumdl.toml](.rumdl.toml), which excludes `.github/`, `.ailura/`, and
+the vendored `.agents/skills/`). It is not part of `make verify` yet;
+see [docs/quality.md](docs/quality.md).
+
 Python's command may be `python3` on your platform. The `coconsole-cli`
 binary is not implemented yet; declarative commands are exercised through
 the library API and the test suite. For behavior changes add acceptance-focused tests

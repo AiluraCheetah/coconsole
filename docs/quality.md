@@ -54,6 +54,20 @@ The Rust code analysis workflow enforces these metrics as a quality gate
 with per-file thresholds calibrated from the measured distribution;
 see the calibration note in that workflow before changing a value.
 
+Optional Markdown lint and format (requires `uvx`, or a native `rumdl`
+binary installed with `cargo install rumdl`):
+
+```sh
+make markdown-check
+make markdown-fmt
+```
+
+The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
+`.ailura/`, and the vendored `.agents/skills/` tree. Like
+`code-analysis`, this stays out of `make verify` for now: the default
+MD013 line-length rule (80 columns) flags many existing long prose
+lines, so it needs a calibrated baseline before it can gate.
+
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are
 offline and compare the compiler diagnostics and primary spans exactly.

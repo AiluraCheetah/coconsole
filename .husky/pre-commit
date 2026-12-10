@@ -2,3 +2,29 @@
 set -e
 
 cargo run --locked --quiet --manifest-path crates/coconsole-internal-tools/Cargo.toml --bin staged-rustfmt
+
+# Staged Markdown: fail if `rumdl fmt` would change anything. This
+# gates fixable formatting only; unfixable rules (such as MD013 line
+# length at the default 80 columns) do not block. Paths excluded in
+# .rumdl.toml (.github/, .ailura/, .agents/skills/) are filtered by
+# rumdl even when named explicitly. Skipped with a warning when
+# neither rumdl nor uvx is available; override the runner with RUMDL
+# (for example RUMDL=rumdl after `cargo install rumdl`).
+staged_md=$(git diff --cached --name-only --diff-filter=ACM -- '*.md' '*.markdown')
+if [ -n "$staged_md" ]; then
+  runner=${RUMDL:-}
+  if [ -z "$runner" ]; then
+    if command -v rumdl >/dev/null 2>&1; then
+      runner=rumdl
+    elif command -v uvx >/dev/null 2>&1; then
+      runner="uvx rumdl"
+    fi
+  fi
+  if [ -z "$runner" ]; then
+    echo "pre-commit: rumdl/uvx not found, skipping Markdown check (install: cargo install rumdl)" >&2
+  else
+    # Intentional word splitting: $runner may be "uvx rumdl", and
+    # staged Markdown paths contain no spaces in this repository.
+    $runner fmt --check $staged_md
+  fi
+fi
