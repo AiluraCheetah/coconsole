@@ -35,5 +35,10 @@ coconsole-macros = { path = "../coconsole-macros" }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time"] }
 ctrlc = { version = "3", optional = true, default-features = false, features = ["termination"] }
 
+[dev-dependencies]
+# Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for
+# in-repo tests; never part of the facade's normal dependency graph.
+coconsole-test-support = { path = "../coconsole-test-support" }
+
 [lints]
 workspace = true

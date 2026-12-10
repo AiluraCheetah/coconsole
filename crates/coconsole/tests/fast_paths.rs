@@ -9,12 +9,7 @@
 //! inside a caller-owned runtime, where an invocation would instead be
 //! refused before creating a second runtime.
 
-use std::{
-    future::Future,
-    pin::Pin,
-    sync::atomic::{AtomicUsize, Ordering},
-    task::{Context, Poll, Waker},
-};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole::{
     __internal::{
@@ -23,22 +18,10 @@ use coconsole::{
     },
     Application, Commands, Services, command,
 };
+use coconsole_test_support::complete;
 
 #[cfg(feature = "tokio")]
 use coconsole::__internal::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future: Pin<Box<F>> = Box::pin(future);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
 
 fn display_text(outcome: SyncOutcome) -> String {
     match outcome {
@@ -164,7 +147,7 @@ fn async_root_display_constructs_no_services() {
         .unwrap();
 
     for flag in ["--help", "--version"] {
-        let outcome = block_on(execute_root_async(&app, Some("1.2.3"), ["tool", flag])).unwrap();
+        let outcome = complete(execute_root_async(&app, Some("1.2.3"), ["tool", flag])).unwrap();
         let text = display_text(outcome);
         if flag == "--help" {
             assert!(text.contains("Usage: tool"), "{text}");
@@ -176,7 +159,7 @@ fn async_root_display_constructs_no_services() {
     assert_eq!(declarations::BASE_BUILDS.load(Ordering::SeqCst), 0);
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 
-    let outcome = block_on(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
     assert_eq!(returned_string(outcome), "42");
     assert_eq!(declarations::DEPOT_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(declarations::BASE_BUILDS.load(Ordering::SeqCst), 1);
@@ -217,7 +200,7 @@ fn async_nested_display_constructs_no_services() {
     .unwrap();
 
     let run = |args: &[&str]| {
-        block_on(execute_nested_async(
+        complete(execute_nested_async(
             "tool",
             &commands,
             &[],

@@ -11,14 +11,16 @@ CONTAINER = "coconsole-container"
 CONFIG = "coconsole-config"
 MACROS = "coconsole-macros"
 TESTING = "coconsole-testing"
+TEST_SUPPORT = "coconsole-test-support"
 CLI = "coconsole-cli"
 ALLOWED = {
     CORE: (set(), set()),
-    CONTAINER: ({CORE}, {CORE}),
+    CONTAINER: ({CORE}, {CORE, TEST_SUPPORT}),
     CONFIG: ({CORE}, {CORE}),
     MACROS: (set(), set()),
-    FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS}),
+    FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS, TEST_SUPPORT}),
     TESTING: ({FACADE, CORE}, {FACADE, CORE}),
+    TEST_SUPPORT: (set(), set()),
     CLI: ({FACADE}, {FACADE, TESTING}),
 }
 CLAP = {"clap", "clap_builder", "clap_derive"}

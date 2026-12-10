@@ -26,6 +26,23 @@ class ArchitectureTests(unittest.TestCase):
         packages[guard.CLI]["dependencies"] = [dependency(guard.TESTING, "dev")]
         self.assertEqual([], guard.declarations(packages.values()))
 
+    def test_test_support_is_dev_only_leaf(self):
+        # (#307) Facade/container tests may dev-use the leaf; normal or leaf-outgoing edges are forbidden.
+        packages = workspace()
+        packages[guard.FACADE]["dependencies"].append(dependency(guard.TEST_SUPPORT, "dev"))
+        packages[guard.CONTAINER]["dependencies"].append(dependency(guard.TEST_SUPPORT, "dev"))
+        self.assertEqual([], guard.declarations(packages.values()))
+        for owner, target, kind in [
+            (guard.FACADE, guard.TEST_SUPPORT, None),
+            (guard.CONTAINER, guard.TEST_SUPPORT, None),
+            (guard.TEST_SUPPORT, guard.CORE, "dev"),
+        ]:
+            with self.subTest(owner=owner, target=target, kind=kind):
+                packages = workspace()
+                packages[owner]["dependencies"].append(dependency(target, kind))
+                self.assertIn(f"Forbidden {kind or 'normal'} edge: {owner} -> {target}",
+                              guard.declarations(packages.values()))
+
     def test_forbidden_edges_including_optional_build_and_dev(self):
         # Optional, build and dev edges must not evade the crate dependency allowlist.
         for owner, target, kind in [

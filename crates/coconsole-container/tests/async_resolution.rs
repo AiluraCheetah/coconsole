@@ -18,6 +18,7 @@ use coconsole_container::{
     FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
     TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker, erase_dependency_error,
 };
+use coconsole_test_support::complete;
 
 #[derive(Debug)]
 struct Local(u32);
@@ -142,23 +143,16 @@ fn registry() -> FrozenServices {
     services.freeze()
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = Box::pin(future);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
-
 fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
     future
         .as_mut()
         .poll(&mut Context::from_waker(Waker::noop()))
+}
+
+#[test]
+#[should_panic(expected = "future did not complete within the block_on deadline")]
+fn complete_panics_when_future_never_completes() {
+    complete(std::future::pending::<()>());
 }
 
 #[test]
@@ -167,8 +161,8 @@ fn erased_async_transient_constructs_each_time() {
     TRANSIENT_BUILDS.store(0, Ordering::SeqCst);
     let registry = registry();
 
-    let first = block_on(registry.resolve_transient_erased_async(ASYNC_TRANSIENT_ID)).unwrap();
-    let second = block_on(registry.resolve_transient_erased_async(ASYNC_TRANSIENT_ID)).unwrap();
+    let first = complete(registry.resolve_transient_erased_async(ASYNC_TRANSIENT_ID)).unwrap();
+    let second = complete(registry.resolve_transient_erased_async(ASYNC_TRANSIENT_ID)).unwrap();
     assert_eq!((first.0, second.0), (1, 2));
 }
 
@@ -178,7 +172,7 @@ fn erased_async_resolution_accepts_sync_services() {
     TRANSIENT_BUILDS.store(0, Ordering::SeqCst);
     let registry = registry();
 
-    let value = block_on(registry.resolve_transient_erased_async(SYNC_TRANSIENT_ID)).unwrap();
+    let value = complete(registry.resolve_transient_erased_async(SYNC_TRANSIENT_ID)).unwrap();
     assert_eq!(value.0, 1);
 }
 
@@ -249,7 +243,7 @@ fn dropping_a_waiter_cancels_only_that_waiter() {
 
     GATE.open();
     assert!(matches!(poll(&mut owner), Poll::Ready(Ok(_))));
-    let cached = block_on(registry.resolve_singleton_erased_async(GATED_ID)).unwrap();
+    let cached = complete(registry.resolve_singleton_erased_async(GATED_ID)).unwrap();
     assert_eq!(cached.0, 9);
     assert_eq!(GATED_BUILDS.load(Ordering::SeqCst), 1);
 }
@@ -267,7 +261,7 @@ fn dropping_the_owner_releases_the_lease_for_a_retry() {
     drop(owner);
 
     GATE.open();
-    let retried = block_on(registry.resolve_singleton_erased_async(GATED_ID)).unwrap();
+    let retried = complete(registry.resolve_singleton_erased_async(GATED_ID)).unwrap();
     assert_eq!(retried.0, 9);
     assert_eq!(GATED_BUILDS.load(Ordering::SeqCst), 2);
 }
@@ -318,7 +312,7 @@ fn async_mode_without_an_async_invoker_reports_a_mode_mismatch() {
     let registry = services.freeze();
 
     FORBIDDEN_SYNC_CALLS.store(0, Ordering::SeqCst);
-    let error = block_on(registry.resolve_transient_erased_async(ASYNC_WITHOUT_ASYNC_INVOKER_ID))
+    let error = complete(registry.resolve_transient_erased_async(ASYNC_WITHOUT_ASYNC_INVOKER_ID))
         .unwrap_err();
     assert!(matches!(
         error,
@@ -351,11 +345,11 @@ fn optional_async_resolution_maps_only_absence_to_none() {
         .unwrap();
     let registry = services.freeze();
 
-    let missing = block_on(registry.resolve_optional_transient_erased_async(MISSING_ID)).unwrap();
+    let missing = complete(registry.resolve_optional_transient_erased_async(MISSING_ID)).unwrap();
     assert!(missing.is_none());
 
     let failing =
-        block_on(registry.resolve_optional_transient_erased_async(FAILING_ID)).unwrap_err();
+        complete(registry.resolve_optional_transient_erased_async(FAILING_ID)).unwrap_err();
     assert!(
         matches!(failing, ResolveError::Constructor(_)),
         "registered failures stay errors: {failing}"
@@ -383,7 +377,7 @@ fn typed_async_transient_resolves_through_its_invoker() {
         .unwrap();
     let registry = services.freeze();
 
-    let value = block_on(
+    let value = complete(
         registry.resolve_transient_async::<Local, TypedAsyncServiceInvoker<Local, Infallible>>(
             ASYNC_TRANSIENT_ID,
         ),
@@ -447,7 +441,7 @@ fn async_services_resolve_async_dependencies_transitively() {
         .unwrap();
     let registry = services.freeze();
 
-    let value = block_on(registry.resolve_transient_erased_async(CHAINED_ID)).unwrap();
+    let value = complete(registry.resolve_transient_erased_async(CHAINED_ID)).unwrap();
     assert_eq!(value.0, 1);
 }
 
@@ -487,12 +481,12 @@ fn async_singleton_accepts_non_send_constructor_error_from_fn_pointer() {
     let registry = services.freeze();
 
     let value =
-        block_on(registry.resolve_singleton_async::<Local, fn() -> Result<Local, RcError>>(ID))
+        complete(registry.resolve_singleton_async::<Local, fn() -> Result<Local, RcError>>(ID))
             .unwrap();
     assert_eq!(value.0, 11);
 
     let failure =
-        block_on(registry.resolve_transient_async::<Local, fn() -> Result<Local, RcError>>(ERR_ID))
+        complete(registry.resolve_transient_async::<Local, fn() -> Result<Local, RcError>>(ERR_ID))
             .unwrap_err();
     let ResolveError::Constructor(RcError(rc)) = failure else {
         panic!("expected the constructor error, got {failure:?}");

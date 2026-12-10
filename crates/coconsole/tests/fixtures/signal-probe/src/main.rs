@@ -191,6 +191,10 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+// Downstream-shaped fixture (own workspace, facade-only path dependency):
+// the park/unpark waker is load-bearing for signal delivery, so this
+// local poll cannot use the shared noop-waker helper; the copy is
+// deliberate (#307).
 /// Minimal caller-owned executor for the async probe: polls until
 /// ready, parking the thread between polls. Token cancellation wakes
 /// the parked poll from the signal-handler thread.

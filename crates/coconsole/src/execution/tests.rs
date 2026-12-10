@@ -6,7 +6,8 @@
 //! failed before hook included — ends at `Finally` (#208).
 
 use super::*;
-use std::task::{Context, Poll, Waker};
+
+use coconsole_test_support::complete;
 
 fn ok_sync(
     _input: &Invocation,
@@ -39,19 +40,6 @@ fn ok_async<'a>(
     _cancellation: CancellationToken,
 ) -> OkFuture<'a> {
     Box::pin(async { Ok::<Box<dyn Any>, CommandError>(Box::new("ok")) })
-}
-
-fn poll_ready<F: Future>(future: F) -> F::Output {
-    let mut future = Box::pin(future);
-    for _ in 0..100 {
-        if let Poll::Ready(output) = future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            return output;
-        }
-    }
-    panic!("future did not complete within bounded polls");
 }
 
 fn sync_dispatch<'a>(
@@ -139,7 +127,7 @@ fn async_adapter_and_sync_fallback_advance_and_finalize() {
     let input = Invocation::default();
 
     let mut context = invocation_context(&input, ExecutionMode::Async);
-    let outcome = poll_ready(invoke_async(async_dispatch(
+    let outcome = complete(invoke_async(async_dispatch(
         &mut context,
         &input,
         None,
@@ -151,7 +139,7 @@ fn async_adapter_and_sync_fallback_advance_and_finalize() {
     assert_eq!(context.phase(), LifecyclePhase::Finally);
 
     let mut context = invocation_context(&input, ExecutionMode::Async);
-    let outcome = poll_ready(invoke_async(async_dispatch(
+    let outcome = complete(invoke_async(async_dispatch(
         &mut context,
         &input,
         Some(ok_sync),
@@ -168,7 +156,7 @@ fn async_without_adapter_finalizes() {
     let input = Invocation::default();
     let mut context = invocation_context(&input, ExecutionMode::Async);
 
-    let error = poll_ready(invoke_async(async_dispatch(
+    let error = complete(invoke_async(async_dispatch(
         &mut context,
         &input,
         None,
@@ -218,7 +206,7 @@ fn before_hook_failure_finalizes_and_skips_handler() {
     let mut context = invocation_context(&input, ExecutionMode::Async);
     let mut async_case = async_dispatch(&mut context, &input, Some(failing_sync), None);
     async_case.hooks = Some(&set);
-    let error = poll_ready(invoke_async(async_case)).0.unwrap_err();
+    let error = complete(invoke_async(async_case)).0.unwrap_err();
     assert_eq!(error.message(), "async before hook failed");
     assert_eq!(context.phase(), LifecyclePhase::Finally);
 }

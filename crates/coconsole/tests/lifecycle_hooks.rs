@@ -2,6 +2,7 @@
 
 use coconsole::__internal::ExecutionMode;
 use coconsole::{CancellationToken, HookKind, HookRegistrationError, Hooks, Services};
+use coconsole_test_support::complete_immediately;
 
 mod hooks {
     use coconsole::{CommandError, after, before, finally};
@@ -95,17 +96,6 @@ mod records {
     pub fn record_finally() -> Result<(), CommandError> {
         CALLS.lock().unwrap().push("finally".to_string());
         Ok(())
-    }
-}
-
-fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    match future
-        .as_mut()
-        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
-    {
-        std::task::Poll::Ready(value) => value,
-        std::task::Poll::Pending => panic!("hook future must complete immediately"),
     }
 }
 
@@ -226,10 +216,10 @@ fn generated_adapters_are_stored_and_invoke_with_frozen_services() {
     );
 
     before.sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
-    complete(after.async_adapter().unwrap()(
-        Some(&registry),
-        CancellationToken::new(),
-    ))
+    complete_immediately(
+        after.async_adapter().unwrap()(Some(&registry), CancellationToken::new()),
+        "hook future must complete immediately",
+    )
     .unwrap();
     finally.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
 

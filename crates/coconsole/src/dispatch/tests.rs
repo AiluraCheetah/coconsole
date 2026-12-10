@@ -14,6 +14,7 @@ use std::task::{Context, Poll, Waker};
 use coconsole_core::command::ExecutionMode;
 use coconsole_core::lifecycle::{CancellationToken, HookMetadata, LifecyclePhase};
 use coconsole_core::metadata::{CommandIdentity, CommandMetadata, CommandName, SchemaVersion};
+use coconsole_test_support::complete;
 
 use super::*;
 use crate::Commands;
@@ -152,19 +153,6 @@ fn sync_after_set() -> HookSet {
         ));
     })
     .unwrap()
-}
-
-fn complete<F: Future>(future: F) -> F::Output {
-    let mut future = Box::pin(future);
-    for _ in 0..100 {
-        if let Poll::Ready(output) = future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            return output;
-        }
-    }
-    panic!("future did not complete within bounded polls");
 }
 
 fn entry_commands() -> crate::commands::CommandSet {

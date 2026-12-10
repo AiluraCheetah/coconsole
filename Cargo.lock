@@ -68,6 +68,7 @@ dependencies = [
  "coconsole-container",
  "coconsole-core",
  "coconsole-macros",
+ "coconsole-test-support",
  "ctrlc",
  "tokio",
 ]
@@ -83,6 +84,9 @@ version = "0.0.0"
 [[package]]
 name = "coconsole-container"
 version = "0.0.0"
+dependencies = [
+ "coconsole-test-support",
+]
 
 [[package]]
 name = "coconsole-core"
@@ -97,6 +101,10 @@ dependencies = [
  "quote",
  "syn",
 ]
+
+[[package]]
+name = "coconsole-test-support"
+version = "0.0.0"
 
 [[package]]
 name = "coconsole-testing"

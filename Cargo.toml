@@ -6,6 +6,7 @@ members = [
     "crates/coconsole-macros",
     "crates/coconsole-config",
     "crates/coconsole-testing",
+    "crates/coconsole-test-support",
     "crates/coconsole-cli",
 ]
 exclude = ["crates/coconsole-internal-tools"]

@@ -9,16 +9,13 @@
 //! failures (S4), service resolution failure inside a finalizer (S6, S7),
 //! and synchronous fallback in the nested async executor (S1).
 
-use std::{
-    cell::RefCell,
-    task::{Context, Poll, Waker},
-    time::{Duration, Instant},
-};
+use std::cell::RefCell;
 
 use coconsole::__internal::{
     CommandResult, SyncOutcome, execute_nested_async, execute_root, execute_root_async,
 };
 use coconsole::{Application, CommandError, Commands, FrozenServices, Hooks, Services, command};
+use coconsole_test_support::complete;
 
 thread_local! {
     static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -30,23 +27,6 @@ fn record(value: impl Into<String>) {
 
 fn take_calls() -> Vec<String> {
     CALLS.with(|calls| core::mem::take(&mut *calls.borrow_mut()))
-}
-
-fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(value) => return value,
-            Poll::Pending => {
-                assert!(Instant::now() < deadline, "future did not complete");
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
 }
 
 mod hooks {

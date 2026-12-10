@@ -2,12 +2,7 @@
 //! invocation at dispatch, adapters can read its metadata and capabilities,
 //! and concurrent invocations never share it.
 
-use std::{
-    future::Future,
-    sync::atomic::{AtomicUsize, Ordering},
-    task::{Context, Poll, Waker},
-    time::{Duration, Instant},
-};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole::{
     __internal::{
@@ -17,31 +12,7 @@ use coconsole::{
     },
     Application, Commands, command,
 };
-
-/// Poll a future that is expected to complete without real I/O.
-///
-/// Bounded on purpose: a stalled future fails the test after the deadline
-/// instead of spinning this thread forever. The futures exercised here
-/// are ready immediately, so the sleep only guards a broken future.
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = Box::pin(future);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(output) => return output,
-            Poll::Pending => {
-                assert!(
-                    Instant::now() < deadline,
-                    "future did not complete within the block_on deadline"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
-}
+use coconsole_test_support::complete;
 
 #[test]
 fn generated_context_carries_dispatch_metadata_and_mode_capability() {
@@ -108,7 +79,7 @@ fn facade_invocations_keep_executing_with_a_context_per_invocation() {
     };
     assert_eq!(*value.downcast::<String>().unwrap(), "sync:a");
 
-    let outcome = block_on(execute_nested_async(
+    let outcome = complete(execute_nested_async(
         "tool",
         &commands,
         &[],
@@ -128,7 +99,7 @@ fn facade_invocations_keep_executing_with_a_context_per_invocation() {
     // Help on either path stays display-only and constructs no invocation.
     for outcome in [
         execute_nested("tool", &commands, &[], None, None, None, ["tool", "--help"]).unwrap(),
-        block_on(execute_nested_async(
+        complete(execute_nested_async(
             "tool",
             &commands,
             &[],
@@ -160,7 +131,7 @@ fn root_invocations_execute_on_both_paths_with_their_own_context() {
     };
     assert_eq!(*value.downcast::<String>().unwrap(), "root");
 
-    let outcome = block_on(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };

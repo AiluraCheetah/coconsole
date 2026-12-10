@@ -43,6 +43,10 @@ mod services {
 
 use services::database as make_database;
 
+// Downstream-shaped fixture: this source is generated into a temp crate
+// whose only workspace dependency is the facade alias (see
+// tests/run-fixtures.py), so it cannot share coconsole-test-support;
+// the single-poll copy is deliberate (#307).
 fn complete<T>(future: impl ::core::future::Future<Output = T>) -> T {
     let mut pin = ::core::pin::pin!(future);
     let mut ctx = ::core::task::Context::from_waker(::core::task::Waker::noop());
@@ -59,10 +63,7 @@ fn main() {
 
     // The generated descriptor is inspectable and transient.
     let descriptor = make_database::SERVICE;
-    assert_eq!(
-        descriptor.identity().name(),
-        "database"
-    );
+    assert_eq!(descriptor.identity().name(), "database");
     assert_eq!(
         descriptor.lifetime(),
         renamed_facade::__internal::ServiceLifetime::Transient
@@ -88,9 +89,15 @@ fn main() {
     let deps = cache_descriptor.dependencies();
     assert_eq!(deps.len(), 2);
     assert_eq!(deps[0].identity().name(), "db");
-    assert_eq!(deps[0].kind(), renamed_facade::__internal::DependencyKind::Required);
+    assert_eq!(
+        deps[0].kind(),
+        renamed_facade::__internal::DependencyKind::Required
+    );
     assert_eq!(deps[1].identity().name(), "label");
-    assert_eq!(deps[1].kind(), renamed_facade::__internal::DependencyKind::Optional);
+    assert_eq!(
+        deps[1].kind(),
+        renamed_facade::__internal::DependencyKind::Optional
+    );
 
     // Calling the original constructor still works.
     let cache = services::cache(services::Database { name: "db2" }, Some("hit"));

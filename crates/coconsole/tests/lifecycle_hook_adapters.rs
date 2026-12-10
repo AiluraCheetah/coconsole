@@ -9,6 +9,7 @@ use coconsole::{
     CancellationToken, CommandError, HookKind, Hooks, Services, after, before, finally, service,
     singleton,
 };
+use coconsole_test_support::complete_immediately;
 
 static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -18,17 +19,6 @@ fn record(value: impl Into<String>) {
 
 fn take_calls() -> Vec<String> {
     core::mem::take(&mut *CALLS.lock().unwrap())
-}
-
-fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    match future
-        .as_mut()
-        .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
-    {
-        std::task::Poll::Ready(value) => value,
-        std::task::Poll::Pending => panic!("probe future must complete immediately"),
-    }
 }
 
 mod modes {
@@ -189,10 +179,10 @@ fn adapter_resolution_contract() {
             ExecutionMode::Async => {
                 assert!(entry.sync_adapter().is_none(), "{}", entry.declared_name());
                 assert!(entry.async_adapter().is_some(), "{}", entry.declared_name());
-                complete(entry.async_adapter().unwrap()(
-                    None,
-                    CancellationToken::new(),
-                ))
+                complete_immediately(
+                    entry.async_adapter().unwrap()(None, CancellationToken::new()),
+                    "probe future must complete immediately",
+                )
                 .unwrap();
             }
         }
@@ -286,10 +276,10 @@ fn adapter_resolution_contract() {
 
     // 5. Async hook may await the same async dependency.
     let set = Hooks::compose(|hooks| hooks.register(deps::awaits_async_number::HOOK)).unwrap();
-    complete(set.entries()[0].async_adapter().unwrap()(
-        Some(&registry),
-        CancellationToken::new(),
-    ))
+    complete_immediately(
+        set.entries()[0].async_adapter().unwrap()(Some(&registry), CancellationToken::new()),
+        "probe future must complete immediately",
+    )
     .unwrap();
     assert_eq!(take_calls(), ["async_num:7"]);
 
@@ -321,10 +311,10 @@ fn adapter_resolution_contract() {
     })
     .unwrap();
     set.entries()[0].sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
-    complete(set.entries()[1].async_adapter().unwrap()(
-        Some(&registry),
-        CancellationToken::new(),
-    ))
+    complete_immediately(
+        set.entries()[1].async_adapter().unwrap()(Some(&registry), CancellationToken::new()),
+        "probe future must complete immediately",
+    )
     .unwrap();
     set.entries()[2].sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
     let empty = Services::new().freeze();

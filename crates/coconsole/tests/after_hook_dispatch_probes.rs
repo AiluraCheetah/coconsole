@@ -4,12 +4,7 @@
 //! parser error (no handler outcome), an async after hook on the sync path,
 //! a synchronous leaf on the async path, and the nested Tokio executor.
 
-use std::{
-    future::Future,
-    sync::Mutex,
-    task::{Context, Poll, Waker},
-    time::{Duration, Instant},
-};
+use std::sync::Mutex;
 
 use coconsole::__internal::{
     SyncOutcome, execute_nested, execute_nested_async, execute_root, execute_root_async,
@@ -17,6 +12,7 @@ use coconsole::__internal::{
 #[cfg(feature = "tokio")]
 use coconsole::__internal::{TokioFlavor, execute_nested_tokio};
 use coconsole::{Application, Commands, Hooks, command};
+use coconsole_test_support::complete;
 
 static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -26,26 +22,6 @@ fn record(value: impl Into<String>) {
 
 fn take_calls() -> Vec<String> {
     core::mem::take(&mut *CALLS.lock().unwrap())
-}
-
-fn complete<T>(future: impl Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(value) => return value,
-            Poll::Pending => {
-                assert!(
-                    Instant::now() < deadline,
-                    "future did not complete within the block_on deadline"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
 }
 
 mod hooks {

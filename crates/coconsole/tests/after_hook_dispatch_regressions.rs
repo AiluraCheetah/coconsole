@@ -3,16 +3,11 @@
 //! and last positions in reverse execution order, dependency injection into
 //! an awaited async after hook, and help on the asynchronous path.
 
-use std::{
-    future::Future,
-    pin::pin,
-    sync::Mutex,
-    task::{Context, Poll, Waker},
-    time::{Duration, Instant},
-};
+use std::sync::Mutex;
 
 use coconsole::__internal::{SyncOutcome, execute_root_async};
 use coconsole::{Application, FrozenServices, Hooks, Services, command};
+use coconsole_test_support::complete;
 
 static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -22,23 +17,6 @@ fn record(value: impl Into<String>) {
 
 fn take_calls() -> Vec<String> {
     std::mem::take(&mut *CALLS.lock().unwrap())
-}
-
-fn complete<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "future did not complete within the block_on deadline"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
 }
 
 mod hook_fns {

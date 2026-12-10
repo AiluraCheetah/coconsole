@@ -18,19 +18,7 @@ use coconsole::{
     },
     Application, Commands, Services, command,
 };
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = Box::pin(future);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
+use coconsole_test_support::{complete, complete_immediately};
 
 fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
     future
@@ -51,11 +39,11 @@ fn async_root_completes_through_the_async_path() {
     let app = Application::new("tool").root(greet::COMMAND).unwrap();
 
     // Help is display-only on the async path too: nothing is polled.
-    let outcome = block_on(execute_root_async(&app, None, ["tool", "--help"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool", "--help"])).unwrap();
     assert!(matches!(outcome, SyncOutcome::Display(text) if text.contains("tool")));
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 
-    let outcome = block_on(execute_root_async(&app, None, ["tool", "World"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool", "World"])).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -95,7 +83,7 @@ fn async_handler_resolves_async_and_sync_dependencies() {
         .services(services.freeze())
         .root(total::COMMAND)
         .unwrap();
-    let outcome = block_on(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -135,7 +123,7 @@ fn async_singleton_dependency_is_shared_across_executions() {
     .unwrap();
 
     for _ in 0..2 {
-        let outcome = block_on(execute_nested_async(
+        let outcome = complete(execute_nested_async(
             "tool",
             &commands,
             &[],
@@ -165,7 +153,7 @@ fn sync_leaf_runs_on_the_async_path() {
     })
     .unwrap();
 
-    let outcome = block_on(execute_nested_async(
+    let outcome = complete(execute_nested_async(
         "tool",
         &commands,
         &[],
@@ -189,7 +177,7 @@ fn async_handler_error_is_returned_as_the_command_result() {
     }
 
     let app = Application::new("tool").root(failing::COMMAND).unwrap();
-    let outcome = block_on(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -239,7 +227,7 @@ fn async_dependency_failure_prevents_the_handler() {
         .services(services.freeze())
         .root(total::COMMAND)
         .unwrap();
-    let err = block_on(execute_root_async(&app, None, ["tool"])).unwrap_err();
+    let err = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
     assert_eq!(err.exit_code(), 1);
     assert!(err.message().contains("depot refused"), "{err}");
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
@@ -324,7 +312,7 @@ fn natural_async_handler_panics_are_not_caught() {
     }
 
     let app = Application::new("tool").root(fail::COMMAND).unwrap();
-    let _ = block_on(execute_root_async(&app, None, ["tool"]));
+    let _ = complete(execute_root_async(&app, None, ["tool"]));
 }
 
 #[test]
@@ -338,7 +326,7 @@ fn unsupported_async_return_type_is_rejected_before_the_handler_runs() {
     }
 
     let app = Application::new("tool").root(weird::COMMAND).unwrap();
-    let err = block_on(execute_root_async(&app, None, ["tool"])).unwrap_err();
+    let err = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
     assert_eq!(err.exit_code(), 1);
     assert!(
         err.message().contains("unsupported handler return"),
@@ -382,7 +370,7 @@ fn async_handler_resolves_async_singleton_through_a_trait_binding() {
         .services(services.freeze())
         .root(show::COMMAND)
         .unwrap();
-    let outcome = block_on(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -424,7 +412,7 @@ fn async_handler_resolves_supertrait_thread_safe_trait_binding() {
         .services(services.freeze())
         .root(show::COMMAND)
         .unwrap();
-    let outcome = block_on(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -463,7 +451,7 @@ fn async_services_resolve_async_dependencies_transitively() {
         .services(services.freeze())
         .root(show::COMMAND)
         .unwrap();
-    let outcome = block_on(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
@@ -495,7 +483,7 @@ fn async_optional_dependency_is_none_only_when_absent() {
         commands.register(show::COMMAND);
     })
     .unwrap();
-    let outcome = block_on(execute_nested_async(
+    let outcome = complete(execute_nested_async(
         "tool",
         &commands,
         &[],
@@ -513,7 +501,7 @@ fn async_optional_dependency_is_none_only_when_absent() {
     let mut services = Services::new();
     services.register(declarations::depot::SERVICE).unwrap();
     let registry = services.freeze();
-    let outcome = block_on(execute_nested_async(
+    let outcome = complete(execute_nested_async(
         "tool",
         &commands,
         &[],
@@ -560,5 +548,20 @@ fn async_handler_receives_opted_in_globals() {
     assert_eq!(
         commands.resolve_path(&["show"]).as_deref(),
         Some(&["show"][..])
+    );
+}
+
+#[test]
+#[should_panic(expected = "future did not complete within the block_on deadline")]
+fn complete_times_out_after_the_deadline() {
+    complete(std::future::pending::<()>());
+}
+
+#[test]
+#[should_panic(expected = "probe future must complete immediately")]
+fn complete_immediately_panics_on_a_pending_future() {
+    complete_immediately(
+        std::future::pending::<()>(),
+        "probe future must complete immediately",
     );
 }

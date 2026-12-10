@@ -8,13 +8,10 @@
 //!
 //! One sequential test owns the recording static so scenarios cannot race.
 
-use std::{
-    sync::Mutex,
-    task::{Context, Poll, Waker},
-    time::{Duration, Instant},
-};
+use std::sync::Mutex;
 
 use coconsole_core::outcome::CommandResult;
+use coconsole_test_support::complete;
 
 use crate::execution::{
     SyncOutcome, execute_nested_full, execute_root, execute_root_async_full, execute_root_full,
@@ -31,26 +28,6 @@ fn record(value: impl Into<String>) {
 
 fn take_calls() -> Vec<String> {
     core::mem::take(&mut *CALLS.lock().unwrap())
-}
-
-fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(value) => return value,
-            Poll::Pending => {
-                assert!(
-                    Instant::now() < deadline,
-                    "future did not complete within the block_on deadline"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
 }
 
 fn reported(failures: &[SecondaryFailure]) -> Vec<(LifecyclePhase, String)> {

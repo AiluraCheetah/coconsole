@@ -13,13 +13,11 @@
 //! Stage 06.18 remains POC-04-gated (SPEC-15).
 
 use std::{
-    future::Future,
     process::ExitCode,
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    task::{Context, Poll, Waker},
     time::{Duration, Instant},
 };
 
@@ -28,6 +26,7 @@ use coconsole::{
     Application, CancellationToken, CommandError, Commands, FrozenServices, HookSet, Hooks,
     Services, after, before, command, finally,
 };
+use coconsole_test_support::complete_immediately;
 
 /// Tests recording through the shared recorder serialize on this
 /// lock so parallel test threads cannot interleave their records.
@@ -570,17 +569,11 @@ fn composed_async_root_completes_on_the_caller_polled_path() {
         .root(greet::COMMAND)
         .unwrap();
 
-    fn complete<T>(future: impl Future<Output = T>) -> T {
-        let mut future = Box::pin(future);
-        let mut context = Context::from_waker(Waker::noop());
-        match future.as_mut().poll(&mut context) {
-            Poll::Ready(value) => value,
-            Poll::Pending => panic!("composed async invocation stayed pending"),
-        }
-    }
-
-    let outcome = complete(execute_root_async(&app, None, ["tool"]))
-        .expect("composed async invocation failed");
+    let outcome = complete_immediately(
+        execute_root_async(&app, None, ["tool"]),
+        "composed async invocation stayed pending",
+    )
+    .expect("composed async invocation failed");
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected the handler result to be returned");
     };

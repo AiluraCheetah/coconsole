@@ -45,6 +45,10 @@ mod handlers {
 
 use handlers::power_on as start;
 
+// Downstream-shaped fixture: this source is generated into a temp crate
+// whose only workspace dependency is the facade alias (see
+// tests/run-fixtures.py), so it cannot share coconsole-test-support;
+// the single-poll copy is deliberate (#307).
 fn complete<T>(future: impl std::future::Future<Output = T>) -> T {
     let mut pin = std::pin::pin!(future);
     let mut ctx = std::task::Context::from_waker(std::task::Waker::noop());
@@ -72,7 +76,10 @@ fn main() {
     #[cfg(any(unix, windows))]
     {
         let restricted = handlers::inspect::COMMAND.__typed();
-        assert_eq!(handlers::inspect(Watts(3)), (restricted.invoker().handler())(Watts(3)));
+        assert_eq!(
+            handlers::inspect(Watts(3)),
+            (restricted.invoker().handler())(Watts(3))
+        );
     }
     handlers::use_private();
 }

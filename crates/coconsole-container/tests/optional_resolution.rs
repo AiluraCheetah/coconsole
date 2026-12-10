@@ -7,7 +7,6 @@ use std::{
     future::Future,
     pin::Pin,
     sync::Arc,
-    task::{Context, Poll, Waker},
 };
 
 use coconsole_container::{
@@ -17,6 +16,7 @@ use coconsole_container::{
     erase_binding, erase_binding_async, erase_binding_none, generated_binding,
     generated_binding_with_async,
 };
+use coconsole_test_support::complete;
 
 #[derive(Debug)]
 struct Local(Arc<()>);
@@ -224,19 +224,6 @@ fn registered_incompatible_requests_are_not_absence() {
     );
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = Box::pin(future);
-    loop {
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
-
 const NO_DEPS: &[DependencyRequest] = &[];
 
 fn build_async_one() -> Pin<Box<dyn Future<Output = u32> + Send>> {
@@ -364,7 +351,7 @@ fn optional_trait_variants_return_present_values() {
     assert_eq!(reader.value(), 7);
 
     let reader =
-        block_on(registry.resolve_optional_singleton_trait_async::<dyn Reader>("reader_async"))
+        complete(registry.resolve_optional_singleton_trait_async::<dyn Reader>("reader_async"))
             .unwrap()
             .expect("present async trait binding");
     assert_eq!(reader.value(), 9);
@@ -432,7 +419,7 @@ fn optional_erased_and_async_variants_return_present_values() {
 
     type AsyncInvoker = TypedAsyncServiceInvoker<u32, std::convert::Infallible>;
     assert_eq!(
-        block_on(
+        complete(
             registry.resolve_optional_transient_async::<u32, AsyncInvoker>(ServiceIdentity::new(
                 "async_transient"
             ))
@@ -441,7 +428,7 @@ fn optional_erased_and_async_variants_return_present_values() {
         Some(1)
     );
     assert_eq!(
-        block_on(registry.resolve_optional_singleton_async::<u32, AsyncInvoker>(async_singleton))
+        complete(registry.resolve_optional_singleton_async::<u32, AsyncInvoker>(async_singleton))
             .unwrap()
             .map(|arc| *arc),
         Some(1)
@@ -462,7 +449,7 @@ fn optional_erased_and_async_variants_return_present_values() {
         .unwrap();
     let registry2 = services2.freeze();
     assert_eq!(
-        block_on(registry2.resolve_optional_singleton_erased_async(erased_singleton))
+        complete(registry2.resolve_optional_singleton_erased_async(erased_singleton))
             .unwrap()
             .map(|arc| *arc),
         Some(12)

@@ -42,6 +42,7 @@ primitives.
 | `coconsole-macros` | Declarative attributes/derives, descriptors and generated adapters |
 | `coconsole-config` | Typed TOML configuration, environment, paths and persistence |
 | `coconsole-testing` | Isolated application fixtures and assertions |
+| `coconsole-test-support` | Dev-only shared bounded-wait helpers for in-repo tests; no runtime role |
 | `coconsole-cli` | Developer tooling and scaffolding; not a generated application's runtime dependency |
 
 Core does not depend on the facade, Clap or Tokio; the container does not depend

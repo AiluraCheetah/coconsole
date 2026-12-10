@@ -3,6 +3,8 @@ use coconsole::{
     __internal::{SyncOutcome, execute_nested, execute_nested_async},
     Commands, Services, command,
 };
+use coconsole_test_support::complete;
+
 use std::{
     future::Future,
     pin::Pin,
@@ -15,15 +17,6 @@ use std::{
 
 fn poll<F: Future>(f: &mut Pin<Box<F>>) -> Poll<F::Output> {
     f.as_mut().poll(&mut Context::from_waker(Waker::noop()))
-}
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut f = Box::pin(future);
-    loop {
-        match poll(&mut f) {
-            Poll::Ready(o) => return o,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
 }
 fn run_string(
     commands: &coconsole::CommandSet,
@@ -120,7 +113,7 @@ fn drop_execution_releases_gated_singleton_lease() {
     );
     drop(exec);
     declarations::GATE.open();
-    let outcome = block_on(execute_nested_async(
+    let outcome = complete(execute_nested_async(
         "tool",
         &commands,
         &[],
@@ -220,7 +213,7 @@ fn sync_transitive_async_rejected_on_both_paths() {
         "P8 handler not run (sync path)"
     );
 
-    let err = block_on(execute_nested_async(
+    let err = complete(execute_nested_async(
         "tool",
         &commands,
         &[],
@@ -285,7 +278,7 @@ fn sync_service_with_non_send_dependency_still_compiles_and_resolves() {
         .unwrap();
     assert_eq!(synced.0, 6);
     let awaited =
-        block_on(registry.resolve_transient_erased_async(declarations::holder::SERVICE.identity()))
+        complete(registry.resolve_transient_erased_async(declarations::holder::SERVICE.identity()))
             .unwrap();
     assert_eq!(
         awaited.0, 6,
@@ -612,7 +605,7 @@ fn async_handler_valid_transitive_graph_accepted() {
     })
     .unwrap();
 
-    let outcome = block_on(execute_nested_async(
+    let outcome = complete(execute_nested_async(
         "tool",
         &commands,
         &[],

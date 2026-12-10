@@ -19,8 +19,10 @@ are deferred; exact discovery invocations and schema layout are not approved.
 
 ### SPEC-22
 
-**Workspace and capabilities.** Maintain the seven-crate split described in
-the [architecture overview](../architecture/README.md#workspace-boundaries).
+**Workspace and capabilities.** Maintain the seven-crate runtime split
+described in the [architecture overview](../architecture/README.md#workspace-boundaries),
+plus the dev-only zero-dependency leaf `coconsole-test-support` (ADR-22
+amendment, #307) that no normal graph may include.
 Macros are mandatory for the public facade, and JSON ships enabled by default
 but must be disableable. Other capabilities are optional; the sync-only app has
 no mandatory Tokio dependency. Do not expose a TUI capability. Exact Cargo
