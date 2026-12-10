@@ -36,11 +36,11 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-`coconsole-cli` is still a stub that prints a not-implemented message; every substage is pending until its issue lands.
+`coconsole-cli` is a stub that prints a not-implemented message; every substage is pending until its issue lands.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
-| 10.01 | — | pending | CLI binary exists as scaffold stub only |
+| 10.01 | — | pending | CLI binary prints a not-implemented message |
 | 10.02 | — | pending | — |
 | 10.03 | — | pending | — |
 | 10.04 | — | pending | — |

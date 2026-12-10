@@ -14,7 +14,7 @@ use std::task::{Context, Poll, Waker};
 /// [`cancelled`](Self::cancelled) futures wake at that point. Cancellation
 /// is cooperative only — it never forcibly interrupts blocking work, and
 /// resource release stays with normal Rust RAII as the observing work
-/// unwinds or returns (SPEC-14). Panics are unaffected: they retain natural
+/// unwinds or returns. Panics are unaffected: they retain natural
 /// Rust behavior and are not converted into cancellation outcomes.
 #[derive(Clone)]
 pub struct CancellationToken {

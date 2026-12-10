@@ -20,13 +20,13 @@ use declaration::Options as BuildOptions;
 
 struct Service(u32);
 
-// Mix a direct positional, an explicit group, and a separately injected service.
+// The grouped handler mixes a direct positional, an explicit group, and a separately injected service.
 #[command]
 fn grouped(#[arg] target: String, #[args] options: BuildOptions, service: Service) -> String {
     render(target, options.origin, options.jobs, service)
 }
 
-// Use direct declarations as the control for equivalent grouped inputs.
+// Direct declarations serve as the control for equivalent grouped inputs.
 #[command]
 fn direct(
     #[arg] target: String,
@@ -48,7 +48,7 @@ fn value(name: &str) -> Option<FlagInput<'static>> {
 fn main() {
     let grouped_descriptor = grouped::COMMAND.__typed();
     let direct_descriptor = direct::COMMAND.__typed();
-    // Flatten only the group's metadata for comparison; the injected service must not appear.
+    // Only the group's metadata is flattened for comparison; the injected service does not appear.
     let grouped_metadata = grouped_descriptor.declaration().meta().inputs();
     let direct_metadata = direct_descriptor.declaration().meta().inputs();
     let InputKind::Group { members } = grouped_metadata[1].kind() else {
@@ -61,7 +61,7 @@ fn main() {
     assert_eq!(members[0].name().as_str(), "origin");
     assert_eq!(members[1].name().as_str(), "jobs");
     assert_eq!(grouped_metadata.len(), 2);
-    // Bind both declarations with the same inputs and compare real handler results.
+    // Both declarations are bound with the same inputs, and the real handler results are compared.
     let (target, group) = grouped::COMMAND
         .__parse_inputs(["dist", "src"], value)
         .unwrap();

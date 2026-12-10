@@ -5,7 +5,7 @@ pub use coconsole_macros::{
     service, services,
 };
 
-/// Declare a singleton constructor. Named trait views use
+/// Declares a singleton constructor. Named trait views use
 /// `#[singleton(bind(key = dyn Trait))]`.
 ///
 /// Trait conformance is checked by Rust's `Arc` coercion:
@@ -140,7 +140,7 @@ pub mod __internal {
             self.inputs
         }
 
-        /// Bind fields using the enclosing command's parser sources.
+        /// Binds fields using the enclosing command's parser sources.
         pub fn bind<'a>(
             &self,
             positionals: &mut dyn Iterator<Item = &'a str>,

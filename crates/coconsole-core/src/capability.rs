@@ -1,13 +1,12 @@
 //! Optional capability boundaries.
 //!
-//! These contracts describe which approved capabilities are available without
+//! These contracts describe which optional capabilities are available without
 //! pulling parser, runtime, or serialization implementations into core. A
-//! reserved scaffold feature is not proof of availability.
+//! reserved capability is not proof of availability.
 
-/// Approved optional capability classes.
+/// Optional capability classes.
 ///
-/// This list is intentionally non-exhaustive: the production capability catalog
-/// is not finalized.
+/// This list is intentionally non-exhaustive.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub enum Capability {
@@ -23,16 +22,16 @@ pub enum Capability {
 
 /// Availability of an optional capability at the contract boundary.
 ///
-/// A reserved scaffold feature is not proof of availability and must not be
-/// treated as enabled.
+/// A reserved capability is not proof of availability and does not count as
+/// enabled.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Availability {
     /// The capability is available.
     Available,
     /// The capability is not available.
     Unavailable,
-    /// The capability is declared or reserved by a scaffold/feature slot, but no
-    /// supporting implementation is available. This is not proof of availability.
+    /// The capability is declared or reserved, but no supporting implementation
+    /// is available. This is not proof of availability.
     Reserved,
 }
 
@@ -64,7 +63,7 @@ impl CapabilityBoundary {
 
     /// Returns `true` only when the capability is actually available.
     ///
-    /// Reserved scaffold features return `false`.
+    /// A reserved capability returns `false`.
     pub const fn is_available(&self) -> bool {
         matches!(self.availability, Availability::Available)
     }

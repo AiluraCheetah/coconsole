@@ -50,6 +50,12 @@ The central finding: Rust has no general stable variadic generics; tuple-based g
 
 ## Library candidates
 
-Clap selected; optional Tokio selected. Syn, Quote, proc-macro2, trybuild, Serde, serde_json, Schemars, TOML/toml_edit, directories, dotenvy, tempfile, secrecy/keyring, tracing, inquire/dialoguer, indicatif, tabled and assert_cmd are implementation candidates, not all mandatory dependencies. Crossterm only if linear terminal behavior justifies it; Ratatui excluded. Figment, config and confique were evaluated conceptually; Figment vs own lightweight loader remains the explicit comparison.
+Clap selected; optional Tokio selected.
+
+Syn, Quote, proc-macro2, trybuild, Serde, serde_json, Schemars, TOML/toml_edit, directories, dotenvy, tempfile, secrecy/keyring, tracing, inquire/dialoguer, indicatif, tabled and assert_cmd are implementation candidates, not all mandatory dependencies.
+
+Crossterm only if linear terminal behavior justifies it; Ratatui excluded.
+
+Figment, config and confique were evaluated conceptually; Figment vs own lightweight loader remains the explicit comparison.
 
 For licensing, inspect the actual license of any copied code and preserve required notices. Do not assume that inspiration authorizes copying without review.

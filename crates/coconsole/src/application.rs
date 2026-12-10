@@ -71,11 +71,12 @@ pub struct Application {
     signals_enabled: bool,
 }
 
-/// Install the signal-to-cancellation bridge for one process entry
-/// when the application opted in (#212); a no-op otherwise. On
-/// installation failure the invocation must not run.
+/// Installs the signal-to-cancellation bridge for one process entry
+/// when the application opted in; otherwise does nothing. On
+/// installation failure the invocation does not run.
 #[cfg(feature = "signals")]
 fn begin_signal_bridge(enabled: bool) -> Result<(), crate::CommandError> {
+    // Signal-to-cancellation bridge (#212).
     crate::signals::set_enabled(enabled);
     if enabled {
         crate::signals::install().map_err(|error| {
@@ -86,19 +87,21 @@ fn begin_signal_bridge(enabled: bool) -> Result<(), crate::CommandError> {
     }
 }
 
-/// Detach the finished invocation from the signal bridge (#212).
+/// Detaches the finished invocation from the signal bridge.
 #[cfg(feature = "signals")]
 fn end_signal_bridge(enabled: bool) {
+    // Signal-to-cancellation bridge (#212).
     if enabled {
         crate::signals::clear();
     }
 }
 
-/// Install the bridge for one in-process invocation (#214), rendering
+/// Installs the bridge for one in-process invocation, rendering
 /// an installation failure as captured process output instead of
 /// writing to the process streams like the `run*` entry points do.
 #[cfg(feature = "signals")]
 fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessOutcome> {
+    // Persistent in-process invocations (#214).
     begin_signal_bridge(enabled).map_err(|error| {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -113,7 +116,7 @@ fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessOutcome> {
 }
 
 impl Application {
-    /// Set the invocation name used by the standalone application.
+    /// Sets the invocation name used by the standalone application.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             identity: ApplicationIdentity::new(name),
@@ -127,7 +130,7 @@ impl Application {
         }
     }
 
-    /// Supply the frozen registry unannotated handler parameters resolve from.
+    /// Supplies the frozen registry unannotated handler parameters resolve from.
     ///
     /// Declaration does not change: command, CLI-argument, and global
     /// metadata stay in `#[command]` signatures, and an unannotated parameter
@@ -143,7 +146,7 @@ impl Application {
         self
     }
 
-    /// Supply the validated lifecycle hook set for every invocation.
+    /// Supplies the validated lifecycle hook set for every invocation.
     ///
     /// The set arrives already validated by
     /// [`Hooks::compose`](crate::Hooks::compose). Before hooks run in
@@ -153,8 +156,9 @@ impl Application {
     /// registry as handler parameters. A failing before hook is returned as
     /// the invocation's primary failure: later before hooks and the handler
     /// do not run. An asynchronous before hook on the synchronous path is
-    /// rejected without being polled — use [`run_async`](RootApplication::run_async)
-    /// there — while synchronous hooks run inline on the asynchronous path.
+    /// rejected without being polled; such hooks run through
+    /// [`run_async`](RootApplication::run_async) instead, while synchronous
+    /// hooks run inline on the asynchronous path.
     /// Help and version run no hooks. Once the handler outcome exists,
     /// after hooks run in reverse registration order on every entry point
     /// and leave that outcome unchanged; hooks receive only the frozen
@@ -166,19 +170,19 @@ impl Application {
     /// missing execution path alike — and likewise leave the primary
     /// outcome unchanged; an asynchronous finally hook never runs on the
     /// synchronous path, while synchronous finally hooks still run.
-    /// Calling this twice replaces the previously supplied set.
+    /// A second call replaces the previously supplied set.
     pub fn hooks(mut self, hooks: HookSet) -> Self {
         self.hooks = Some(hooks);
         self
     }
 
-    /// Enable the built-in root version display with this application version.
+    /// Enables the built-in root version display with this application version.
     pub fn version(mut self, version: impl Into<String>) -> Self {
         self.version = Some(version.into());
         self
     }
 
-    /// Opt in to a Tokio `multi_thread` runtime for [`run_tokio`](RootApplication::run_tokio).
+    /// Opts in to a Tokio `multi_thread` runtime for [`run_tokio`](RootApplication::run_tokio).
     ///
     /// Available only with the `tokio-multithread` feature (which implies
     /// `tokio`). The choice is declarative and is made before running:
@@ -186,7 +190,7 @@ impl Application {
     /// [`commands`](Self::commands) publishes the application, or afterwards
     /// through the `tokio_multithread` setter both composed application
     /// types expose (`RootApplication::tokio_multithread` and
-    /// `CommandApplication::tokio_multithread`, #308). A composed setter
+    /// `CommandApplication::tokio_multithread`). A composed setter
     /// needs `&mut` access, while the entry points consume the application
     /// or borrow it for an in-flight invocation, so the flavor cannot
     /// change while an invocation is running. Applications that never opt
@@ -196,11 +200,12 @@ impl Application {
     /// features resolves no Tokio dependency because this option exists.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(mut self) -> Self {
+        // Declarative multithread opt-in (#308).
         self.tokio_flavor = TokioFlavor::MultiThread;
         self
     }
 
-    /// Opt in to bridging process signals to cooperative cancellation (#212).
+    /// Opts in to bridging process signals to cooperative cancellation.
     ///
     /// Available only with the `signals` feature. The choice is declarative
     /// and fixed at composition time: made here on the
@@ -214,7 +219,7 @@ impl Application {
     /// [`CancellationToken`](crate::CancellationToken): SIGINT, SIGTERM
     /// and SIGHUP on Unix; console Ctrl+C and Ctrl+Break events on
     /// Windows. The request is cooperative only and is observed exactly
-    /// like any other cancellation (#211): dispatch checks it before the
+    /// like any other cancellation: dispatch checks it before the
     /// handler, and running work observes it through a `#[cancellation]`
     /// parameter. It never forcibly terminates blocking work and is not
     /// a supervisor. Without this opt-in (or the feature) no handler is
@@ -234,11 +239,12 @@ impl Application {
     /// ```
     #[cfg(feature = "signals")]
     pub fn signals(mut self) -> Self {
+        // Signal bridging (#212); cooperative cancellation (#211).
         self.signals_enabled = true;
         self
     }
 
-    /// Select the command tree validated by `Commands::compose`.
+    /// Selects the command tree validated by `Commands::compose`.
     ///
     /// The set is already validated by `Commands::compose`; this root checks
     /// the application name supplied through `Application::new`, so an
@@ -255,7 +261,7 @@ impl Application {
         })
     }
 
-    /// Select one `#[command]` companion as the root, without a subcommand.
+    /// Selects one `#[command]` companion as the root, without a subcommand.
     ///
     /// This consumes the draft and validates the application name and the
     /// declaration — effective name and alias spellings, collisions within
@@ -321,13 +327,13 @@ impl<D> RootApplication<D> {
         self.application.tokio_flavor
     }
 
-    /// Run one synchronous command from process arguments and return its status.
+    /// Runs one synchronous command from process arguments and returns its status.
     ///
     /// This entry point owns no executor and needs none. If the selected
     /// leaf is an asynchronous command, `run` returns a general failure
     /// without polling it — it never blocks on a hidden runtime and never
-    /// silently switches to asynchronous execution. Use
-    /// [`run_async`](Self::run_async) for asynchronous leaves.
+    /// silently switches to asynchronous execution.
+    /// [`run_async`](Self::run_async) handles asynchronous leaves.
     pub fn run(self) -> ExitCode {
         #[cfg(feature = "signals")]
         if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
@@ -343,8 +349,8 @@ impl<D> RootApplication<D> {
         write_process_result_full(result, &secondary)
     }
 
-    /// Run one command from process arguments through the asynchronous
-    /// path and return its status when polled.
+    /// Runs one command from process arguments through the asynchronous
+    /// path and returns its status when polled.
     ///
     /// The framework owns no runtime and never polls or blocks on behalf of
     /// the caller, so `run_async` only builds the execution future: the
@@ -359,7 +365,7 @@ impl<D> RootApplication<D> {
     /// it; the framework itself only guarantees it starts no runtime and
     /// calls no `block_on`. Help and version stay display-only and start
     /// neither a handler nor a runtime. An application whose commands are
-    /// all synchronous should use [`run`](Self::run) instead and needs no
+    /// all synchronous runs through [`run`](Self::run) instead and needs no
     /// executor at all; no Tokio dependency is required by either path.
     pub async fn run_async(self) -> ExitCode {
         #[cfg(feature = "signals")]
@@ -376,11 +382,11 @@ impl<D> RootApplication<D> {
         write_process_result_full(result, &secondary)
     }
 
-    /// Run one command from process arguments on a framework-owned Tokio
-    /// runtime and return its status.
+    /// Runs one command from process arguments on a framework-owned Tokio
+    /// runtime and returns its status.
     ///
-    /// Available only with the `tokio` feature. Ownership: this entry
-    /// creates the runtime, drives [`run_async`](Self::run_async) on it to
+    /// Available only with the `tokio` feature. This entry point creates
+    /// the runtime, drives [`run_async`](Self::run_async) on it to
     /// completion, and drops it before returning — the application owns no
     /// executor setup and no runtime leaks into the caller. The flavor is
     /// `current_thread` unless the application opted in before running —
@@ -393,11 +399,12 @@ impl<D> RootApplication<D> {
     /// (and no Tokio dependency when the feature is off), and the
     /// asynchronous path keeps its caller-polled semantics.
     ///
-    /// Call this from a synchronous context with no Tokio runtime current on
-    /// the thread, typically `main`. Inside an existing runtime no nested
-    /// runtime is created and nothing is polled: the call returns a general
-    /// failure instead. There, reuse your runtime by polling
-    /// [`run_async`](Self::run_async) on it. Help and version return display
+    /// This entry point expects a synchronous context with no Tokio runtime
+    /// current on the thread, typically `main`. Inside an existing runtime
+    /// it creates no nested runtime and polls nothing: the call returns a
+    /// general failure instead. In that context,
+    /// [`run_async`](Self::run_async) runs on the existing runtime. Help and
+    /// version return display
     /// text before any runtime is started.
     #[cfg(feature = "tokio")]
     pub fn run_tokio(self) -> ExitCode {
@@ -415,10 +422,10 @@ impl<D> RootApplication<D> {
         write_process_result_full(result, &secondary)
     }
 
-    /// Opt into the multithread Tokio flavor on an already-composed
+    /// Opts into the multithread Tokio flavor on an already-composed
     /// application, before running it.
     ///
-    /// Mirrors [`CommandApplication::tokio_multithread`] (#308): the flavor
+    /// Mirrors [`CommandApplication::tokio_multithread`]: the flavor
     /// may be declared on the draft with
     /// [`Application::tokio_multithread`] before composition, or set here
     /// after composition and before execution instead — after the terminal
@@ -431,15 +438,16 @@ impl<D> RootApplication<D> {
     /// `tokio-multithread` feature.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(&mut self) {
+        // Declarative multithread opt-in (#308).
         self.application.tokio_flavor = TokioFlavor::MultiThread;
     }
 
-    /// Execute one command in-process with explicit arguments and
+    /// Executes one command in-process with explicit arguments and
     /// captured framework output.
     ///
     /// This borrows the application instead of consuming it, so the
     /// same composed root can be invoked repeatedly — the entry
-    /// point for a consumer-owned persistent loop (#214, SPEC-23):
+    /// point for a consumer-owned persistent loop:
     /// the consumer owns polling, scheduling, restart and
     /// supervision policy and calls this again for the next unit of
     /// work, while the framework starts no loop, supervisor,
@@ -454,14 +462,13 @@ impl<D> RootApplication<D> {
     /// calls the consumer's loop condition governs shutdown. Runs
     /// the synchronous path unless the multithread flavor was opted
     /// into, in which case it runs the Tokio path; hook `eprintln!`
-    /// output is not captured. The consumer loop this enables is
-    /// exercised end-to-end in the crate's `persistent_application`
-    /// integration suite.
+    /// output is not captured.
     pub fn try_run_with_args<I, T>(&self, args: I) -> ProcessOutcome
     where
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
+        // Consumer-owned persistent applications (#214, SPEC-23).
         #[cfg(feature = "signals")]
         if let Err(outcome) = begin_captured_signal_bridge(self.application.signals_enabled) {
             return outcome;
@@ -522,7 +529,7 @@ pub struct ProcessOutcome {
 }
 
 impl CommandApplication {
-    /// Select and run one synchronous leaf from process arguments.
+    /// Selects and runs one synchronous leaf from process arguments.
     ///
     /// As on the standalone root, an asynchronous leaf is rejected here
     /// without being polled; [`run_async`](Self::run_async) is the entry
@@ -546,8 +553,8 @@ impl CommandApplication {
         write_process_result_full(result, &secondary)
     }
 
-    /// Select and run one leaf from process arguments through the
-    /// asynchronous path and return its status when polled.
+    /// Selects and runs one leaf from process arguments through the
+    /// asynchronous path and returns its status when polled.
     ///
     /// Like the standalone root's `run_async`, this builds the execution
     /// future without polling or blocking: dropping it before completion
@@ -576,8 +583,8 @@ impl CommandApplication {
         write_process_result_full(result, &secondary)
     }
 
-    /// Select and run one leaf from process arguments on a framework-owned
-    /// Tokio runtime and return its status.
+    /// Selects and runs one leaf from process arguments on a framework-owned
+    /// Tokio runtime and returns its status.
     ///
     /// The `tokio`-feature counterpart of [`run_async`](Self::run_async):
     /// this entry owns runtime creation, `block_on` driving, and runtime
@@ -586,8 +593,8 @@ impl CommandApplication {
     /// `.tokio_multithread()`, or with this type's composed setter — under
     /// the `tokio-multithread` feature. From a thread already inside a Tokio
     /// runtime it creates no nested runtime and polls nothing, returning a
-    /// general failure; poll [`run_async`](Self::run_async) on your own
-    /// runtime there instead. Help and version need no runtime, and
+    /// general failure; [`run_async`](Self::run_async) runs on the existing
+    /// runtime in that context instead. Help and version need no runtime, and
     /// [`run`](Self::run) remains the runtime-free synchronous entry.
     #[cfg(feature = "tokio")]
     pub fn run_tokio(self) -> ExitCode {
@@ -610,10 +617,10 @@ impl CommandApplication {
         write_process_result_full(result, &secondary)
     }
 
-    /// Opt into the multithread Tokio flavor on an already-composed
+    /// Opts into the multithread Tokio flavor on an already-composed
     /// application, before running it.
     ///
-    /// Mirrors [`RootApplication::tokio_multithread`] (#308): the flavor
+    /// Mirrors [`RootApplication::tokio_multithread`]: the flavor
     /// may be declared on the draft with
     /// [`Application::tokio_multithread`] before composition, or set here
     /// after composition and before execution instead — after the terminal
@@ -626,18 +633,17 @@ impl CommandApplication {
     /// `tokio-multithread` feature.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(&mut self) {
+        // Declarative multithread opt-in (#308).
         self.application.tokio_flavor = TokioFlavor::MultiThread;
     }
 
-    /// Execute one leaf in-process with explicit
-    /// arguments and captured framework output — the consumer-facing
-    /// counterpart of the internal `execute_*` test drivers, so tests
-    /// need no subprocess harness.
+    /// Executes one leaf in-process with explicit arguments and captured
+    /// framework output.
     ///
     /// This borrows the application instead of consuming it, so the
     /// same composed application can be invoked repeatedly — the
-    /// entry point for a consumer-owned persistent loop (#214,
-    /// SPEC-23): the consumer owns polling, scheduling, restart and
+    /// entry point for a consumer-owned persistent loop:
+    /// the consumer owns polling, scheduling, restart and
     /// supervision policy and calls this again for the next unit of
     /// work, while the framework starts no loop, supervisor,
     /// scheduler or queue of its own. Each call is one independent
@@ -657,6 +663,7 @@ impl CommandApplication {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
+        // Consumer-owned persistent applications (#214, SPEC-23).
         #[cfg(feature = "signals")]
         if let Err(outcome) = begin_captured_signal_bridge(self.application.signals_enabled) {
             return outcome;
@@ -708,10 +715,10 @@ impl CommandApplication {
     }
 }
 
-/// Technical read access for the parser-neutral integration fixture.
-/// Not a standalone runner or a supported handwritten adapter contract.
 #[doc(hidden)]
 pub fn root_descriptor<D>(application: &RootApplication<D>) -> &CommandDescriptor<D> {
+    // Technical read access for the parser-neutral integration fixture;
+    // not a standalone runner or a supported handwritten adapter contract.
     &application.descriptor
 }
 

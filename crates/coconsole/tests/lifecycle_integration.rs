@@ -1,16 +1,15 @@
-//! Integrated invocation lifecycle (#215, Stage 05.19): one composed
+//! Integrated invocation lifecycle: one composed
 //! application — composition, frozen DI, hooks, cancellation and
 //! shutdown — driven through the supported entry points to its final
 //! outcome: rendered output and process status. The pieces are
-//! pinned separately by their own suites (#198–#214); this suite pins
+//! pinned separately by their own suites; this suite pins
 //! them composed, through the public captured path
 //! (`try_run_with_args`) and, for the caller-polled async path, the
 //! composed root executor. Every entry point completes full dispatch
 //! (finally hooks included) before any output is rendered; the
 //! primary outcome renders first, secondary after/finally failures
 //! follow on stderr in deterministic order, and the status
-//! precedence of #209 applies. The commit-order question against
-//! Stage 06.18 remains POC-04-gated (SPEC-15).
+//! precedence for secondary failures applies.
 
 use std::{
     process::ExitCode,

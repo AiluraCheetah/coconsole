@@ -5,7 +5,7 @@ mod api {
 mod services {
     use crate::api::service;
 
-    // Test alias resolution from the actual expansion site.
+    // Alias resolution is tested from the actual expansion site.
     mod renamed_facade {
         mod __internal {}
     }
@@ -43,10 +43,10 @@ mod services {
 
 use services::database as make_database;
 
-// Downstream-shaped fixture: this source is generated into a temp crate
-// whose only workspace dependency is the facade alias (see
-// tests/run-fixtures.py), so it cannot share coconsole-test-support;
-// the single-poll copy is deliberate (#307).
+// The `complete` helper in this fixture source polls a future
+// once and panics if the poll is pending, exercising
+// single-poll completion of the async transient
+// constructor in this fixture source.
 fn complete<T>(future: impl ::core::future::Future<Output = T>) -> T {
     let mut pin = ::core::pin::pin!(future);
     let mut ctx = ::core::task::Context::from_waker(::core::task::Waker::noop());

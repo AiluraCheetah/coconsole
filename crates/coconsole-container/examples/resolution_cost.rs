@@ -1,11 +1,10 @@
-//! Comparable DI resolution cost measurements (issue #146 / 04.19).
+//! Comparable DI resolution cost measurements.
 //!
 //! Run with `cargo run --release -p coconsole-container --example resolution_cost`.
 //! Each scenario reports mean nanoseconds per operation over a looped run in
 //! the same process, so the paths are comparable to each other on one host.
-//! The numbers are recorded with their limitations in
-//! `docs/reviews/04-19-container-diagnostics.md`; they are a local
-//! regression signal, not a cross-machine benchmark claim.
+//! The numbers are a local regression signal, not a cross-machine
+//! benchmark claim.
 
 use std::any::TypeId;
 use std::convert::Infallible;

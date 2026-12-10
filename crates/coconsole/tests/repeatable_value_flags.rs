@@ -1,5 +1,4 @@
 //! Repeatable value flags bind every occurrence in invocation order.
-//! Reproduce with `cargo test -p coconsole --test repeatable_value_flags --locked`.
 
 use coconsole::{
     __internal::{

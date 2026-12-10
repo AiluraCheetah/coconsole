@@ -1,4 +1,4 @@
-//! Expand a transient service constructor into a callable function and descriptor.
+//! Expands a transient service constructor into a callable function and descriptor.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -373,9 +373,10 @@ pub(crate) fn expand(
                 >
             )
         );
-        // Skip the async erased wrapper when a dep mentions Rc: held across
-        // an await it would make the future !Send. Other non-Send dep types
-        // are this heuristic's documented boundary; sync path is unchanged.
+        // The async erased wrapper is skipped when a dep mentions Rc:
+        // holding it across an await would make the future !Send. Other
+        // non-Send dep types are this heuristic's documented boundary; the
+        // sync path is unchanged.
         let attach_async = !support::any_type_mentions_rc(&dep_types);
         let erased_async_wrapper = format_ident!(
             "__coconsole_service_erased_async_{}",
@@ -795,7 +796,7 @@ fn strip_markers(function: &mut ItemFn) {
     }
 }
 
-/// Extract `key = "…"` from `#[inject(key = "…")]`.
+/// Extracts `key = "…"` from `#[inject(key = "…")]`.
 fn inject_key(attrs: &[syn::Attribute]) -> Option<String> {
     let attr = attrs.iter().find(|attr| {
         attr.path()

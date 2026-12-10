@@ -1,5 +1,4 @@
-//! Generate typed binders from analyzed inputs, extracted from `inputs`
-//! to keep that module under the code-analysis size and complexity gates.
+//! Generates typed binders from analyzed inputs.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};

@@ -1,4 +1,4 @@
-//! Declarative multithread Tokio opt-in (#201): an application that opts in
+//! Declarative multithread Tokio opt-in: an application that opts in
 //! on the composition draft runs on a `MultiThread` runtime, applications
 //! that do not opt in stay on `current_thread`, and the nested-runtime
 //! refusal and help fast path are unchanged.

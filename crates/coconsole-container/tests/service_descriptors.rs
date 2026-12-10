@@ -1,7 +1,7 @@
-//! Representative typed fixture for service descriptor metadata (issue #128).
+//! Representative typed fixture for service descriptor metadata.
 //!
-//! This fixture proves the descriptor contract compiles and can be inspected
-//! without executing constructor code.
+//! The descriptor contract compiles and can be inspected without executing
+//! constructor code.
 
 use std::any::{Any, TypeId};
 use std::collections::hash_map::DefaultHasher;

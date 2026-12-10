@@ -7,10 +7,10 @@
 //! through [`Hooks`] preserves registration order in a validated
 //! [`HookSet`], which applications supply through
 //! [`Application::hooks`](crate::Application::hooks). Before hooks are
-//! dispatched in registration order before the handler (#206); after hooks
+//! dispatched in registration order before the handler; after hooks
 //! are dispatched in reverse registration order once the handler outcome
-//! exists (#207); finally hooks run in reverse registration order on
-//! every initiated lifecycle path (#208).
+//! exists; finally hooks run in reverse registration order on
+//! every initiated lifecycle path.
 
 use core::fmt;
 use std::future::Future;
@@ -175,13 +175,13 @@ impl crate::compose::Composable for Hooks {
 }
 
 impl Hooks {
-    /// Run an explicit registration function and publish only a valid set.
+    /// Runs an explicit registration function and publishes only a valid set.
     #[doc(hidden)]
     pub fn compose(register: impl FnOnce(&mut Self)) -> Result<HookSet, HookRegistrationError> {
         crate::compose::compose_registry(register)
     }
 
-    /// Include the companion declaration emitted by a hook attribute.
+    /// Includes the companion declaration emitted by a hook attribute.
     ///
     /// An ordinary function is not a registration descriptor:
     ///
@@ -245,13 +245,14 @@ impl HookSet {
         self.entries.iter().filter(move |entry| entry.kind == kind)
     }
 
-    /// Derive the synchronous subset of this set
+    /// Derives the synchronous subset of this set
     /// by dropping every async-mode entry, so one registration can feed
     /// both the synchronous and asynchronous entry points. Asynchronous
     /// after/finally hooks would never run on the sync path anyway;
     /// asynchronous before hooks are dropped here instead of rejected
-    /// at dispatch — decide that semantic in the DX4 issue.
+    /// at dispatch.
     pub fn sync_only(self) -> Self {
+        // The semantic for dropped asynchronous before hooks is decided in the DX4 issue.
         HookSet {
             entries: self
                 .entries

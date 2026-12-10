@@ -36,14 +36,14 @@ pub struct Application {
 }
 
 impl Application {
-    /// Begin composing an application with its user-facing name.
+    /// Starts composing an application with its user-facing name.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             identity: ApplicationIdentity::new(name),
         }
     }
 
-    /// Complete an application with one root command and no subcommands.
+    /// Completes an application with one root command and no subcommands.
     pub fn root<C>(self, command: C) -> ComposedApplication<C> {
         ComposedApplication {
             identity: self.identity,
@@ -51,7 +51,7 @@ impl Application {
         }
     }
 
-    /// Complete an application with an explicitly composed command set.
+    /// Completes an application with an explicitly composed command set.
     pub fn commands<C>(self, commands: C) -> ComposedApplication<C> {
         ComposedApplication {
             identity: self.identity,
@@ -79,7 +79,7 @@ impl<C> ComposedApplication<C> {
     }
 }
 
-/// Distinguishes the approved root-only model from explicit command composition.
+/// Distinguishes the root-only model from explicit command composition.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApplicationComposition<C> {
     /// One root command without subcommands.

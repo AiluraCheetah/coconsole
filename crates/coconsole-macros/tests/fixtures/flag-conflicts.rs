@@ -1,6 +1,6 @@
 use ::renamed_facade::command;
 
-// Different long names cannot share a short spelling; point to the second short literal.
+// Different long names cannot share a short spelling; the second short literal is identified.
 #[command]
 fn duplicate_short(#[flag(short = 'j')] jobs: u16, #[flag(short = 'j')] join: bool) {}
 

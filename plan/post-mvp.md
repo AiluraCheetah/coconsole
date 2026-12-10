@@ -1,6 +1,6 @@
 # Post-MVP roadmap (conditional)
 
-These stages are potential future work, not alpha requirements or promises. Each needs a real use case and an architectural/cost review. No dates.
+These stages are potential work outside alpha requirements and promises. Each requires a real use case and an architectural/cost review. No dates.
 
 | Stage | Area | Potential capabilities |
 | --- | --- | --- |
@@ -20,4 +20,4 @@ TUI remains excluded permanently, including official optional extensions. No own
 - Implement declarative root-only registration and a single immutable application-scoped provider; reject duplicate registrations and all runtime replacement paths.
 - Ship Inquire as the only official adapter; make contracts available without Inquire. Document a third-party adapter example, not an additional maintained adapter.
 - Verify shared conformance tests, isolated root composition, cancellation, terminal restoration, secrets, noninteractive execution, JSON framing and dependency feature matrix. Preserve Stage 06 stream contracts.
-- Keep exact feature names and public signatures pending focused POCs. No TUI or manual registration API.
+- Exact feature names and public signatures are not fixed in this plan. No TUI or manual registration API.

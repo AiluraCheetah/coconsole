@@ -1,4 +1,4 @@
-//! Owned runtime wait-edge protocol for dependency resolution (issue #139 / 04.12).
+//! Owned runtime wait-edge protocol for dependency resolution.
 //!
 //! One resolution chain owns one attempt identity, reused by nested resolution
 //! on the same thread. A chain waiting on an in-progress singleton registers at
@@ -222,7 +222,7 @@ thread_local! {
     /// future created elsewhere is polled inside another chain, which is how
     /// a self-wait is told apart from a concurrent sibling branch.
     static CURRENT_ATTEMPT: RefCell<Vec<AttemptIdentity>> = const { RefCell::new(Vec::new()) };
-    /// Depth of the live resolution chain on this thread (issue #233).
+    /// Depth of the live resolution chain on this thread.
     ///
     /// Singleton construction already bounded by the attempt machinery;
     /// transient construction resolves through the descriptor invoker
@@ -238,7 +238,7 @@ thread_local! {
 /// thread stack overflows.
 pub(crate) const MAX_RESOLUTION_DEPTH: u32 = 256;
 
-/// RAII depth guard for one resolution step (issue #233).
+/// RAII depth guard for one resolution step.
 ///
 /// Entering increments the thread-local depth; dropping decrements it
 /// (including during unwinding), so a failed or panicking constructor never
@@ -246,7 +246,7 @@ pub(crate) const MAX_RESOLUTION_DEPTH: u32 = 256;
 pub(crate) struct ResolutionDepthGuard;
 
 impl ResolutionDepthGuard {
-    /// Enter one resolution step. Returns `None` when the chain already sits
+    /// Enters one resolution step. Returns `None` when the chain already sits
     /// at [`MAX_RESOLUTION_DEPTH`]; callers map that to a cycle error instead
     /// of recursing further.
     pub(crate) fn enter() -> Option<Self> {

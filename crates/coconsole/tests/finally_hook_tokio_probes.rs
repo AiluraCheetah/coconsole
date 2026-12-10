@@ -1,4 +1,4 @@
-//! Independent verifier probes for #208 on the framework-owned Tokio path:
+//! Finally-hook dispatch on the framework-owned Tokio path:
 //! root and nested executors finalize in reverse registration order, the
 //! synchronous fallback inside the async invoke still runs async
 //! finalizers, a before-hook failure still finalizes, and display paths

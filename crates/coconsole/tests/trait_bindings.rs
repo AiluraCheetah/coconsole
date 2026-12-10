@@ -351,7 +351,7 @@ fn after_reader(failing_reader_view: Arc<dyn Read>) -> AfterReader {
     AfterReader
 }
 
-/// Find `T` anywhere in an error's source chain.
+/// Finds `T` anywhere in an error's source chain.
 fn find_in_chain<'a, T: Error + 'static>(error: &'a (dyn Error + 'static)) -> Option<&'a T> {
     let mut current: Option<&(dyn Error + 'static)> = Some(error);
     while let Some(cause) = current {

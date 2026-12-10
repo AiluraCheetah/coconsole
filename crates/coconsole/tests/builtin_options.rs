@@ -1,4 +1,4 @@
-//! Verify display fast paths, reservations and advertised capabilities.
+//! Verifies display fast paths, reservations and advertised capabilities.
 
 use coconsole::{
     __internal::{

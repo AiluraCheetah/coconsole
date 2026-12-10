@@ -1,4 +1,4 @@
-//! Graceful shutdown (#213): a shutdown request is cooperative
+//! Graceful shutdown: a shutdown request is cooperative
 //! cancellation on the invocation's shared token. Work in flight
 //! observes the request at its own points, finalizes, and releases
 //! resources through RAII before finally hooks run in reverse

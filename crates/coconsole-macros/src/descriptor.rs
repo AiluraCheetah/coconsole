@@ -1,4 +1,4 @@
-//! Generate a typed declaration at the handler's original lexical depth.
+//! Generates a typed declaration at the handler's original lexical depth.
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
@@ -12,7 +12,7 @@ pub(crate) struct Site<'a> {
     pub(crate) receiver: bool,
 }
 
-/// Emit a sibling, leaving the original function and its lexical paths alone.
+/// Emits a sibling, leaving the original function and its lexical paths alone.
 ///
 /// The caller supplies the name and already resolved metadata. This helper
 /// does not select public names, interpret marker options or define registration.
@@ -48,8 +48,9 @@ pub(crate) fn emit(
         ),
     };
 
-    // Preserve the identifier's input span for the compiler's duplicate-name
-    // diagnostic. The output and argument tokens keep their original spans.
+    // The identifier's input span is preserved for the compiler's
+    // duplicate-name diagnostic. The output and argument tokens keep their
+    // original spans.
     quote_spanned! {name.span()=>
         #visibility const fn #name(#receiver) -> #facade::__internal::#command<
             #metadata_type,

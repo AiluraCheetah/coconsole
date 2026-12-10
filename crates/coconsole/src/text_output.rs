@@ -15,7 +15,7 @@ use coconsole_core::{
 
 use crate::execution::SyncOutcome;
 
-/// Normalize native return types by their Rust identity without comparing
+/// Normalizes native return types by their Rust identity without comparing
 /// source spellings. A type alias behaves exactly like its underlying type.
 #[doc(hidden)]
 pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
@@ -25,7 +25,7 @@ pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
     }
 }
 
-/// Reject unsupported types before evaluating the generated handler closure.
+/// Rejects unsupported types before evaluating the generated handler closure.
 #[doc(hidden)]
 pub fn invoke_native<T: 'static>(
     handler: impl FnOnce() -> Result<T, CommandError>,
@@ -36,8 +36,8 @@ pub fn invoke_native<T: 'static>(
     handler().map(|value| Box::new(value) as Box<dyn Any>)
 }
 
-/// Asynchronous counterpart of [`invoke_native`]: reject unsupported types
-/// before evaluating the generated handler future, so an unsupported async
+/// Asynchronous counterpart of [`invoke_native`]; it rejects unsupported
+/// types before evaluating the generated handler future, so an unsupported async
 /// return type never constructs dependencies or polled handler work.
 #[doc(hidden)]
 pub async fn invoke_native_async<T: 'static, F: Future<Output = Result<T, CommandError>>>(
@@ -114,7 +114,7 @@ impl<T: NativeText> NativeText for CommandResult<T> {
     }
 }
 
-/// Write a native outcome to the appropriate stream and choose its process
+/// Writes a native outcome to the appropriate stream and chooses its process
 /// status. Write failures propagate; no formatting or machine envelope is
 /// added here. Native `String` returns arrive already newline-terminated
 /// (see `NativeText for String`); display text (help/version) is written
@@ -128,9 +128,10 @@ pub fn render_text(
     render_text_with_secondary(result, &[], stdout, stderr)
 }
 
-/// Portable exit status for a classified error, rejecting out-of-range
-/// custom statuses rather than truncating them (SPEC-17).
+/// Returns a portable exit status for a classified error, rejecting
+/// out-of-range custom statuses rather than truncating them.
 fn portable_exit_code(code: u16) -> io::Result<ExitCode> {
+    // Portable exit status (SPEC-17).
     let code = u8::try_from(code).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -150,8 +151,8 @@ fn phase_label(phase: LifecyclePhase) -> &'static str {
     }
 }
 
-/// Write a native primary outcome plus any secondary after/finally
-/// failures, and choose the process status (#209, SPEC-15/SPEC-17).
+/// Writes a native primary outcome plus any secondary after/finally
+/// failures, and chooses the process status.
 ///
 /// Precedence is deterministic: a primary failure keeps its message and
 /// exit code. Every secondary failure then follows on stderr, one
@@ -168,6 +169,7 @@ pub(crate) fn render_text_with_secondary(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
+    // Secondary-failure precedence (#209, SPEC-15/SPEC-17).
     let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
     // Retain the conversion result until after secondary reporting: an
     // out-of-range primary code must still reject, but only after every
@@ -201,14 +203,15 @@ pub(crate) fn render_text_with_secondary(
     code
 }
 
-/// Apply the process result policy including secondary after/finally
+/// Applies the process result policy including secondary after/finally
 /// failures: the primary outcome is rendered first, secondaries follow
 /// on stderr in deterministic order, and the exit status follows the
-/// #209 precedence rule (see [`render_text_with_secondary`]).
+/// secondary-failure precedence rule (see [`render_text_with_secondary`]).
 pub(crate) fn write_process_result_full(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
 ) -> ExitCode {
+    // Secondary-failure precedence (#209).
     let outcome = match result {
         Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
         Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
@@ -231,8 +234,8 @@ pub(crate) fn write_process_result_full(
     }
 }
 
-/// `write_process_result_full` against captured
-/// buffers instead of process streams, for in-process execution.
+/// Renders a process result into captured buffers instead of process
+/// streams, for in-process execution.
 pub(crate) fn render_captured(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],

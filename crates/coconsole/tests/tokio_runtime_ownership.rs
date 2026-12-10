@@ -1,5 +1,5 @@
-//! Regression probes adopted from independent verification of #200: each
-//! `run_tokio` call owns a fresh `current_thread` runtime (time enabled),
+//! Runtime ownership: each `run_tokio` call owns a fresh
+//! `current_thread` runtime (time enabled),
 //! help/version stay display-only, handler errors survive the runtime, and
 //! nested refusal never poisons the caller's runtime.
 

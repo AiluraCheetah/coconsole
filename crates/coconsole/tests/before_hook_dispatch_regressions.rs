@@ -1,5 +1,4 @@
-//! Regression probes for #206 before-hook dispatch covering the positions the
-//! main integration test does not: failure at the first and last hook on the
+//! Before-hook dispatch coverage: failure at the first and last hook on the
 //! asynchronous path, dependency injection into an awaited async before hook,
 //! and help on the asynchronous path.
 

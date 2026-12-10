@@ -31,9 +31,11 @@ remain the source of truth — update the `Makefile` in the same change when
 a documented command changes. If the Python executable has another name,
 pass it explicitly, for example `make verify PYTHON=python`.
 
-Optional code metrics (requires `rust-code-analysis-cli` at the version
-pinned by `crates/coconsole-internal-tools`; install it with
-`cargo install --locked rust-code-analysis-cli --version <pinned version>`):
+## Optional code metrics
+
+Code metrics require `rust-code-analysis-cli` at the version pinned by
+`crates/coconsole-internal-tools`; install it with
+`cargo install --locked rust-code-analysis-cli --version <pinned version>`:
 
 ```sh
 make code-analysis
@@ -47,8 +49,9 @@ job inputs in [`ci.yml`](../.github/workflows/ci.yml) mirror those
 values — keep them in sync when calibrating.
 
 The CI analysis job enforces these metrics as a quality gate
-with per-file thresholds calibrated from the measured distribution;
-see the calibration note in that workflow before changing a value.
+with per-file thresholds.
+
+## Downstream macro diagnostics
 
 Optional Markdown lint and format (requires `uvx`, or a native `rumdl`
 binary installed with `cargo install rumdl`):
@@ -89,7 +92,7 @@ using declared Cargo package names, including aliases, optional and target
 edges and dependency kinds. It also checks effective core, minimal facade
 and default facade trees independently. When changing an agreed boundary,
 update the allowlist documentation, the checker and its fixtures together.
-Future optional paths need their own matrix entries when implemented.
+Optional paths require their own matrix entries.
 
 Follow normal Rust error handling: propagate expected failures as typed
 results and avoid ignoring fallible values. Workspace lints forbid unsafe
@@ -107,7 +110,13 @@ record examples and evaluate existing rustfmt, Clippy, Cargo and review
 signals first. Do not introduce numerical limits or external complexity,
 duplication or dependency-pruning tools until representative evidence shows a
 useful threshold or gap. The one exception is the code-metrics gate in
-`.github/workflows/ci.yml`: its per-file thresholds were set
-from the measured distribution of this codebase (2026-12-08) and act as a
-ratchet — tighten them as files shrink, and split a file rather than raise
-a threshold to let it grow.
+`.github/workflows/ci.yml`: its per-file thresholds tighten
+as files shrink, and a file splits rather than a threshold rises to let it
+grow.
+
+## References
+
+- Code-metrics calibration: the per-file thresholds in
+  `.github/workflows/ci.yml` derive from the measured
+  distribution of this codebase (2026-12-08) and act as a ratchet; see the
+  calibration note in that workflow before changing a value.

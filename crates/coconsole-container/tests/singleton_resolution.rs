@@ -1,6 +1,6 @@
-//! Singleton resolution (issue #135 / 04.07).
+//! Singleton resolution.
 //!
-//! Proves baseline synchronous lazy singleton resolution through the frozen
+//! Covers baseline synchronous lazy singleton resolution through the frozen
 //! registry: one shared `Arc<T>` per registry, lazy construction, no
 //! construction on registration/freeze, and clear rejection when a singleton is
 //! requested as an owned transient.

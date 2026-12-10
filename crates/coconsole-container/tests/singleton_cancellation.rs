@@ -1,23 +1,22 @@
-//! Singleton cancellation recovery (issue #145 / 04.16).
+//! Singleton cancellation recovery.
 //!
-//! Proves the SPEC-12 cancellation half on the public sync boundary:
+//! Covers cancellation recovery on the public synchronous boundary:
 //! cooperative owner cancellation (the constructor observes the cancel at its
-//! next safe point and returns its error, as in experiments/01-06) and an
-//! interrupted owner (a panic unwinds through the attempt) both release only
-//! that attempt's lease, so blocked waiters publish exactly one shared
-//! success and no later request hangs on a stale owner. No sync code is
-//! forcefully preempted: cancellation is the constructor's own `Err` at an
-//! explicit safe point, or unwinding dropping the attempt.
+//! next safe point and returns its error) and an interrupted owner (a panic
+//! unwinds through the attempt) both release only that attempt's lease, so
+//! blocked waiters publish exactly one shared success and no later request
+//! hangs on a stale owner. No synchronous code is forcefully preempted:
+//! cancellation is the constructor's own `Err` at an explicit safe point, or
+//! unwinding dropping the attempt.
 //!
 //! The gate rendezvous is deterministic (attempt 1 blocks until the test
-//! releases it; attempt counts pin how many constructor runs happened), with
-//! the same bounded watchdog as the failure-retry tests: no sleeps, and a
-//! hypothetical deadlock fails explicitly instead of hanging.
+//! releases it; attempt counts record how many constructor runs happened),
+//! with a bounded watchdog: no sleeps, and a hypothetical deadlock fails
+//! explicitly instead of hanging.
 //!
-//! Boundary: this file exercises the integrated synchronous boundary only.
-//! No async singleton execution path is integrated yet (async constructors
-//! report a mode mismatch), so real async future-drop correctness is not
-//! claimed here; stage 05 owns that boundary.
+//! Boundary: this file exercises the synchronous boundary only.
+//! Asynchronous singleton constructors report a mode mismatch, so
+//! asynchronous future-drop correctness is outside the boundary covered here.
 
 use std::any::Any;
 use std::sync::Arc;

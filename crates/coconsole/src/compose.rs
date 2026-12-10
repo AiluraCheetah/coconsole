@@ -1,5 +1,5 @@
-//! One composition pipeline for every registry surface: start empty,
-//! run the explicit registration closure, validate, then seal. Each
+//! One composition pipeline for every registry surface: it starts empty,
+//! runs the explicit registration closure, validates, then seals. Each
 //! registry (`Commands`, `Hooks`) keeps its discoverable associated
 //! `compose` entry point; the implementation lives here once.
 

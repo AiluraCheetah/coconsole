@@ -213,7 +213,7 @@ impl std::error::Error for ErasedDependencyFailure {
     }
 }
 
-/// Box a failed dependency resolution for erased transport.
+/// Boxes a failed dependency resolution for erased transport.
 ///
 /// Generated erased invokers route dependency failures through here so the
 /// erased payload preserves the dependency key and the resolution failure
@@ -227,7 +227,7 @@ pub fn erase_dependency_error(
     Box::new(ErasedDependencyFailure { name, error })
 }
 
-/// Box a failure's `Display` message for erased transport.
+/// Boxes a failure's `Display` message for erased transport.
 ///
 /// This is the message-only fallback for manual erased invokers: the
 /// payload carries only the rendered text, so no source survives.
@@ -252,13 +252,13 @@ pub fn erase_error<E: core::fmt::Display>(error: E) -> Box<dyn core::any::Any> {
 pub struct ErasedErrorValue<E>(pub E);
 
 impl<E: core::fmt::Display> ErasedErrorValue<E> {
-    /// Capture the `Display` message of the wrapped error.
+    /// Captures the `Display` message of the wrapped error.
     #[doc(hidden)]
     pub fn erase_error_message(&self) -> String {
         format!("{}", self.0)
     }
 
-    /// Capture the `Display` message of the wrapped error as an erased
+    /// Captures the `Display` message of the wrapped error as an erased
     /// payload. Inherent methods resolve before the trait fallbacks in
     /// [`EraseErrorPayload`], so an error that is not a preserved
     /// `Error + Send + Sync` falls back to this message-only payload.
@@ -271,10 +271,10 @@ impl<E: core::fmt::Display> ErasedErrorValue<E> {
 /// Fallback message capture for errors without `Display`.
 #[doc(hidden)]
 pub trait EraseErrorMessage {
-    /// Capture the erased message for the wrapped error.
+    /// Captures the erased message for the wrapped error.
     fn erase_error_message(&self) -> String;
 
-    /// Capture the generic erased payload for the wrapped error.
+    /// Captures the generic erased payload for the wrapped error.
     fn erase_error_payload(&self) -> Box<dyn core::any::Any> {
         Box::new("constructor returned an error".to_owned())
     }
@@ -286,7 +286,7 @@ impl<E> EraseErrorMessage for ErasedErrorValue<E> {
     }
 }
 
-/// Capture the erased payload of the wrapped constructor error.
+/// Captures the erased payload of the wrapped constructor error.
 ///
 /// Generated erased invokers call `erase_error_payload` at a concrete
 /// call site, where the error type is known but its trait bounds are
@@ -307,7 +307,7 @@ impl<E> EraseErrorMessage for ErasedErrorValue<E> {
 /// compile, so declarations keep accepting any error type.
 #[doc(hidden)]
 pub trait EraseErrorPayload {
-    /// Capture the erased payload of the wrapped error.
+    /// Captures the erased payload of the wrapped error.
     fn erase_error_payload(self) -> Box<dyn core::any::Any>;
 }
 

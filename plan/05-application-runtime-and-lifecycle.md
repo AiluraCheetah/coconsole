@@ -19,7 +19,7 @@ This stage integrates capabilities; it does not replace approved architecture or
 - Hooks are annotated functions with generated adapters. Before hooks run in registration order; after/finally run in reverse. Preserve the primary result/error and report secondary finalization failures.
 - Consumers own worker/daemon loops. Coconsole supplies lifecycle, signal and cancellation primitives only; no supervisor, scheduler, queue engine or workflow engine.
 - Coordinate final output/finalization semantics with Stage 06, especially 06.18. Do not promise successful output before the agreed finalization boundary.
-- The existing source files listed below are part of the scope even though some were created before Stage 05 was first specified. Their presence is not evidence that the corresponding Stage 05 behavior is complete.
+- The existing source files listed below are part of the scope. Their presence is not evidence that the corresponding Stage 05 behavior is complete.
 
 See [approved decisions](../references/decisions.md), [runtime specification](../docs/specifications/runtime-and-io.md), [crate boundaries](../docs/architecture/crate-boundaries.md), [master plan](README.md), and [dependency strategy](dependencies.md).
 
@@ -59,25 +59,25 @@ the stage still requires the 05.20 consolidation/audit gate.
 | --- | --- | --- | --- |
 | 05.01 | [#198](https://github.com/ailuracollective/coconsole/issues/198) | implemented | Root composition validation merged in [#217](https://github.com/ailuracollective/coconsole/pull/217) |
 | 05.02 | [#111](https://github.com/ailuracollective/coconsole/issues/111) | implemented (audit: pass) | Closed COMPLETED; synchronous executor predates Stage 05 tracking (scope defined in #197) — verified by the 05.20 audit against `sync_execution` and the minimal-feature test run |
-| 05.03 | #199 | implemented | Caller-polled async executor; [odd task](../odd/tasks/async-execution.md) |
-| 05.04 | #200 | implemented | [#249](https://github.com/ailuracollective/coconsole/pull/249); [odd task](../odd/tasks/tokio-runtime-integration.md) |
-| 05.05 | #201 | implemented | [#255](https://github.com/ailuracollective/coconsole/pull/255); [odd task](../odd/tasks/tokio-multithread-optin.md) |
-| 05.06 | #202 | implemented | [#250](https://github.com/ailuracollective/coconsole/pull/250); [odd task](../odd/tasks/execution-mode-graph-validation.md) |
-| 05.07 | #203 | implemented | [#256](https://github.com/ailuracollective/coconsole/pull/256); [odd task](../odd/tasks/invocation-execution-context.md) |
-| 05.08 | #204 | implemented | [#260](https://github.com/ailuracollective/coconsole/pull/260); [odd task](../odd/tasks/generated-lifecycle-hook-descriptors.md) |
-| 05.09 | #205 | implemented | [#263](https://github.com/ailuracollective/coconsole/pull/263); [odd task](../odd/tasks/generated-lifecycle-hook-adapters.md) |
-| 05.10 | #206 | implemented | [#264](https://github.com/ailuracollective/coconsole/pull/264); [odd task](../odd/tasks/before-hook-dispatch.md) |
-| 05.11 | #207 | implemented | [#265](https://github.com/ailuracollective/coconsole/pull/265); [odd task](../odd/tasks/after-hook-dispatch.md) |
-| 05.12 | #208 | implemented | [#266](https://github.com/ailuracollective/coconsole/pull/266); [odd task](../odd/tasks/finally-hook-dispatch.md) |
-| 05.13 | #209 | implemented | [#268](https://github.com/ailuracollective/coconsole/pull/268); [odd task](../odd/tasks/preserve-primary-failures.md) |
+| 05.03 | #199 | implemented | Caller-polled async executor |
+| 05.04 | #200 | implemented | [#249](https://github.com/ailuracollective/coconsole/pull/249) |
+| 05.05 | #201 | implemented | [#255](https://github.com/ailuracollective/coconsole/pull/255) |
+| 05.06 | #202 | implemented | [#250](https://github.com/ailuracollective/coconsole/pull/250) |
+| 05.07 | #203 | implemented | [#256](https://github.com/ailuracollective/coconsole/pull/256) |
+| 05.08 | #204 | implemented | [#260](https://github.com/ailuracollective/coconsole/pull/260) |
+| 05.09 | #205 | implemented | [#263](https://github.com/ailuracollective/coconsole/pull/263) |
+| 05.10 | #206 | implemented | [#264](https://github.com/ailuracollective/coconsole/pull/264) |
+| 05.11 | #207 | implemented | [#265](https://github.com/ailuracollective/coconsole/pull/265) |
+| 05.12 | #208 | implemented | [#266](https://github.com/ailuracollective/coconsole/pull/266) |
+| 05.13 | #209 | implemented | [#268](https://github.com/ailuracollective/coconsole/pull/268) |
 | 05.14 | [#210](https://github.com/ailuracollective/coconsole/issues/210) | implemented (audit: pass) | Closed COMPLETED; `fast_paths` suite plus the 05.19 help/version pins (row was stale `pending` until the 05.20 audit) |
-| 05.15 | [#211](https://github.com/ailuracollective/coconsole/issues/211) | implemented | [odd task](../odd/tasks/cooperative-cancellation-primitives.md) |
-| 05.16 | [#212](https://github.com/ailuracollective/coconsole/issues/212) | implemented | [odd task](../odd/tasks/signal-cancellation-bridge.md) |
-| 05.17 | [#213](https://github.com/ailuracollective/coconsole/issues/213) | implemented | [odd task](../odd/tasks/graceful-application-shutdown.md) |
-| 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | implemented (audit: pass; merged in #313) | Reusable borrowed `try_run_with_args` on both composed types + signal bridging in-process; consumer-loop suite and live-signal pin — [odd task](../odd/tasks/consumer-owned-persistent-applications.md) |
-| 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | implemented (audit: pass; merged in #314) | Integrated lifecycle suite over composed applications (public captured paths + caller-polled async), sync bind-before-mode-check unification, SPEC-15 boundary paragraph; output commit-order remains POC-04/06.18 — [odd task](../odd/tasks/lifecycle-integration.md) |
-| 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | in progress (audit executed; stage not consolidated) | Evidence-based audit with per-substage dispositions and filed follow-ups #305–#312 plus reopened #224 — [odd task](../odd/tasks/stage-05-audit.md) |
-| 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | implemented | Core gate (`Authorization`/`Plan`/`PlannedOutcome`/`planned_decision`) + facade `run_planned` pipeline, SPEC-15 paragraph, `planned_execution` suite — [odd task](../odd/tasks/planned-execution.md); reopened by the 05.20 audit after closure without implementation (plan pinning only, #229) |
+| 05.15 | [#211](https://github.com/ailuracollective/coconsole/issues/211) | implemented | — |
+| 05.16 | [#212](https://github.com/ailuracollective/coconsole/issues/212) | implemented | — |
+| 05.17 | [#213](https://github.com/ailuracollective/coconsole/issues/213) | implemented | — |
+| 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | implemented (audit: pass; merged in #313) | Reusable borrowed `try_run_with_args` on both composed types + signal bridging in-process; consumer-loop suite and live-signal pin |
+| 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | implemented (audit: pass; merged in #314) | Integrated lifecycle suite over composed applications (public captured paths + caller-polled async), sync bind-before-mode-check unification |
+| 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | in progress (audit executed; stage not consolidated) | Evidence-based audit with per-substage dispositions and filed follow-ups |
+| 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | implemented | Core gate (`Authorization`/`Plan`/`PlannedOutcome`/`planned_decision`) + facade `run_planned` pipeline, `planned_execution` suite |
 
 ### Audit outcome (05.20, #195)
 
@@ -85,7 +85,7 @@ The consolidation audit ran against the integrated stack head (implementation su
 
 ## Existing implementation files in scope
 
-The following repository files already exist and MUST be inspected as part of the corresponding work. Extend or refactor them only where the substage requires it; do not duplicate their responsibilities in parallel modules merely to make the plan fit the current layout.
+The following repository files already exist; inspection of each file is part of the corresponding work. Extend or refactor them only where the substage requires it; do not duplicate their responsibilities in parallel modules merely to make the plan fit the current layout.
 
 | Substage | Existing files that form part of the work |
 | --- | --- |
@@ -160,3 +160,24 @@ The implementation work is tracked by these issues. 05.02 predates this planning
 - [05.18 — #214](https://github.com/ailuracollective/coconsole/issues/214)
 - [05.19 — #215](https://github.com/ailuracollective/coconsole/issues/215)
 - [05.20 — #195](https://github.com/ailuracollective/coconsole/issues/195)
+
+## References
+
+- 05.03: [odd task](../odd/tasks/async-execution.md)
+- 05.04: [odd task](../odd/tasks/tokio-runtime-integration.md)
+- 05.05: [odd task](../odd/tasks/tokio-multithread-optin.md)
+- 05.06: [odd task](../odd/tasks/execution-mode-graph-validation.md)
+- 05.07: [odd task](../odd/tasks/invocation-execution-context.md)
+- 05.08: [odd task](../odd/tasks/generated-lifecycle-hook-descriptors.md)
+- 05.09: [odd task](../odd/tasks/generated-lifecycle-hook-adapters.md)
+- 05.10: [odd task](../odd/tasks/before-hook-dispatch.md)
+- 05.11: [odd task](../odd/tasks/after-hook-dispatch.md)
+- 05.12: [odd task](../odd/tasks/finally-hook-dispatch.md)
+- 05.13: [odd task](../odd/tasks/preserve-primary-failures.md)
+- 05.15: [odd task](../odd/tasks/cooperative-cancellation-primitives.md)
+- 05.16: [odd task](../odd/tasks/signal-cancellation-bridge.md)
+- 05.17: [odd task](../odd/tasks/graceful-application-shutdown.md)
+- 05.18: [odd task](../odd/tasks/consumer-owned-persistent-applications.md)
+- 05.19: [odd task](../odd/tasks/lifecycle-integration.md)
+- 05.20: [odd task](../odd/tasks/stage-05-audit.md)
+- 05.21: [odd task](../odd/tasks/planned-execution.md)

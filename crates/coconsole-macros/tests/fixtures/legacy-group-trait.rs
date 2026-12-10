@@ -3,7 +3,7 @@ use ::renamed_facade::command;
 
 struct Handwritten;
 
-// The old extension point let a consumer skip the derive. It no longer exists.
+// A handwritten `DerivedArgs` implementation cannot provide argument-group metadata; the derive is required.
 impl DerivedArgs for Handwritten {
     const INPUTS: &'static [PublicInput<'static>] = &[];
 

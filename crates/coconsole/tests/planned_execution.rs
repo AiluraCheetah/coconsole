@@ -1,4 +1,4 @@
-//! Planned execution (#224, Stage 05.21): a handler prepares an
+//! Planned execution: a handler prepares an
 //! immutable plan, the runtime authorizes it under its dry-run /
 //! confirmation / force policy, and then simulates or applies it.
 //! Handlers never decide that policy: they declare `--dry-run`,

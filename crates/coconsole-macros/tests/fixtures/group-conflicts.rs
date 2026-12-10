@@ -7,11 +7,11 @@ struct Options {
     jobs: u16,
 }
 
-// A later direct option collides with the group's long name; diagnose the direct declaration.
+// A later direct option collides with the group's long name; the direct declaration is diagnosed.
 #[command]
 fn long(#[args] options: Options, #[flag] jobs: u32) {}
 
-// A later group collides with a direct short option; diagnose the group parameter.
+// A later group collides with a direct short option; the group parameter is diagnosed.
 #[command]
 fn short(#[flag(short = 'j')] join: bool, #[args] options: Options) {}
 
@@ -25,7 +25,7 @@ struct Unmarked {
     value: u16,
 }
 
-// Reject a group inside another group; only one explicit level is supported.
+// A group inside another group is rejected; only one explicit level is supported.
 #[derive(Args)]
 struct Nested {
     #[args]

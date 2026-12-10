@@ -1,1 +1,1 @@
-//! Configuration scaffold.
+//! Configuration support for coconsole applications.

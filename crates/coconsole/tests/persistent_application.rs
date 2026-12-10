@@ -1,12 +1,12 @@
-//! Consumer-owned persistent applications (#214, SPEC-23): the
+//! Consumer-owned persistent applications: the
 //! consumer owns the loop — polling, scheduling, restart and
 //! supervision policy — and drives repeated invocations of one
 //! composed application through the public `try_run_with_args` entry
 //! points. The framework starts no loop, supervisor, scheduler or
 //! queue; each call is one independent invocation with a fresh
 //! cancellation token, per-call hooks, and the shared frozen
-//! registry. Cancellation of an in-flight iteration (the graceful
-//! shutdown channel of #213) ends that iteration cooperatively, the
+//! registry. Cancellation of an in-flight iteration ends that
+//! iteration cooperatively, the
 //! consumer loop reacts, and the next invocation starts clean.
 
 use std::{
@@ -111,13 +111,14 @@ fn consumer_loop_reinvokes_one_composed_application() {
 }
 
 /// Cancellation during an iteration, requested through the in-flight
-/// invocation's token (the #213 shutdown channel): the iteration
+/// invocation's token: the iteration
 /// finalizes cooperatively, its finally hooks run, the consumer
 /// loop observes the failed outcome and exits by its own policy —
 /// and a later invocation on the same application starts on a
 /// fresh, uncancelled token.
 #[test]
 fn cancellation_ends_the_iteration_and_the_next_one_starts_fresh() {
+    // Graceful shutdown channel (#213).
     let _serial = SERIAL.lock().unwrap();
     static CAPTURED: Mutex<Option<CancellationToken>> = Mutex::new(None);
     static STARTED: AtomicBool = AtomicBool::new(false);

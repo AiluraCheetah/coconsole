@@ -15,8 +15,8 @@ fn main() -> ExitCode {
 }
 
 fn check_staged() -> io::Result<bool> {
-    // Raw, NUL-delimited records give us the index's exact blob IDs, even for
-    // unusual filenames or partially staged files. Treat renames as add/delete.
+    // Raw, NUL-delimited records expose the index's exact blob IDs, even for
+    // unusual filenames or partially staged files. Renames count as add/delete.
     let diff = git_output(&[
         "diff",
         "--cached",
@@ -68,7 +68,8 @@ fn check_staged() -> io::Result<bool> {
 
 fn check_blob(blob: &[u8]) -> io::Result<bool> {
     // Stdin prevents rustfmt from opening working-tree files or child modules.
-    // Match the workspace edition instead of rustfmt's default for stdin.
+    // The edition arguments match the workspace edition rather than rustfmt's
+    // default for stdin.
     let mut formatter = Command::new("rustfmt")
         .args([
             "--edition",
@@ -82,8 +83,8 @@ fn check_blob(blob: &[u8]) -> io::Result<bool> {
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|error| io::Error::other(format!("cannot start rustfmt: {error}")))?;
-    // rustfmt reads stdin to EOF before writing stdout. Compare the bytes
-    // ourselves: rustfmt --check on stdin can print a diff yet exit zero.
+    // rustfmt reads stdin to EOF before writing stdout. The bytes are compared
+    // directly: rustfmt --check on stdin can print a diff yet exit zero.
     let written = formatter
         .stdin
         .take()
@@ -94,8 +95,8 @@ fn check_blob(blob: &[u8]) -> io::Result<bool> {
         return Ok(false);
     }
     written?;
-    // Stdin formatting can emit LF even for CRLF input. Do not reject an
-    // otherwise formatted file solely because of its line endings.
+    // Stdin formatting can emit LF even for CRLF input. An otherwise formatted
+    // file is not rejected solely because of its line endings.
     Ok(lines(&output.stdout).eq(lines(blob)))
 }
 

@@ -1,5 +1,4 @@
-//! Input classification extracted from `inputs` to keep that module
-//! under the code-analysis size and complexity gates.
+//! Classifies analyzed parameters into typed inputs.
 
 use std::collections::HashSet;
 
@@ -108,7 +107,7 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
     Ok(inputs)
 }
 
-/// Extract the optional `help = "..."` option from a positional marker.
+/// Extracts the optional `help = "..."` option from a positional marker.
 fn positional_help(marker: &Attribute) -> Result<Option<LitStr>> {
     let options = match &marker.meta {
         Meta::Path(_) => return Ok(None),

@@ -89,7 +89,7 @@ impl<'a> CommandIdentity<'a> {
         self.effective_name
     }
 
-    /// Match a CLI token against the effective name or an explicit alias.
+    /// Matches a CLI token against the effective name or an explicit alias.
     pub fn matches(&self, spelling: &str) -> bool {
         self.spellings().any(|name| name.as_str() == spelling)
     }
@@ -115,7 +115,7 @@ pub struct CommandSpellingCollision<'a> {
     pub second: CommandName<'a>,
 }
 
-/// Validate canonical names and aliases before a parser uses an effective scope.
+/// Validates canonical names and aliases before a parser uses an effective scope.
 ///
 /// Separate scopes can reuse names. Earlier inferred or annotated names that
 /// have been overridden are not reserved unless explicitly retained as aliases.
@@ -125,7 +125,7 @@ pub fn validate_command_spellings<'a>(
     validate_command_identities(commands.iter().map(CommandMetadata::identity))
 }
 
-/// Validate identities that share a scope, including nodes without CLI inputs.
+/// Validates identities that share a scope, including nodes without CLI inputs.
 pub fn validate_command_identities<'a, 'm>(
     identities: impl Iterator<Item = &'m CommandIdentity<'a>> + Clone,
 ) -> Result<(), CommandSpellingCollision<'a>>
@@ -160,8 +160,8 @@ where
 
 /// A single-character short flag for a named option.
 ///
-/// The spec requires optional short flags to be single-character. Only ASCII
-/// alphanumeric characters are accepted.
+/// Optional short flags are single-character. Only ASCII alphanumeric
+/// characters are accepted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ShortFlag(char);
 
@@ -291,13 +291,13 @@ impl<'a> PublicInput<'a> {
         }
     }
 
-    /// Attach declared flag rules for effective metadata consumers.
+    /// Attaches declared flag rules for effective metadata consumers.
     pub const fn with_flag_rules(mut self, rules: FlagRules<'a>) -> Self {
         self.rules = Some(rules);
         self
     }
 
-    /// Attach author-declared help text for this input.
+    /// Attaches author-declared help text for this input.
     pub const fn with_help(mut self, help: &'a str) -> Self {
         self.help = Some(help);
         self
@@ -389,7 +389,8 @@ pub const fn first_input_collision<'a>(
 /// Returns the first collision between local inputs and inherited options.
 ///
 /// The caller validates each set independently before calling this function.
-/// Reuse the same spelling channels and grouped-input rules as local validation.
+/// Local and inherited inputs share the same spelling channels and grouped-input
+/// rules.
 pub fn first_inherited_input_collision<'a>(
     local: &'a [PublicInput<'a>],
     inherited: &'a [PublicInput<'a>],
@@ -572,7 +573,7 @@ impl<'a> CommandMetadata<'a> {
         }
     }
 
-    /// Apply naming choices to declaration metadata with its inferred name.
+    /// Applies naming choices to declaration metadata with its inferred name.
     ///
     /// Registration takes precedence over the annotation and the already
     /// generated kebab-case name. The original declaration name remains

@@ -1,4 +1,4 @@
-//! Declare globals through the existing explicit console composition.
+//! Declares globals through the explicit console composition.
 
 use proc_macro2::TokenStream;
 use quote::quote;

@@ -1,11 +1,11 @@
-//! Live-signal integration tests (#212): the `signals`-opted-in probe
+//! Live-signal integration tests: the `signals`-opted-in probe
 //! binary prints `ready`, the test sends a real process signal, and the
 //! handler must observe cooperative cancellation through its token and
 //! exit with the probe's own error (exit 1).
 //!
 //! Sending signals to a child is Unix-only here (`kill`); on Windows the
 //! console-interrupt path is covered by registration/unit checks, not a
-//! live interrupt (see SPEC-14's platform matrix).
+//! live interrupt.
 
 #![cfg(feature = "signals")]
 
@@ -20,8 +20,8 @@ use std::{
 
 /// The probe is a downstream fixture crate (`tests/fixtures/signal-probe`):
 /// a real consumer shape, because the facade's own in-package targets
-/// cannot use `#[command]`. Build it once per test process (incremental
-/// afterwards) into the fixture's own `target` directory.
+/// cannot use `#[command]`. The probe builds once per test process
+/// (incremental afterwards) into the fixture's own `target` directory.
 #[cfg(unix)]
 fn probe_path() -> PathBuf {
     use std::{path::Path, sync::OnceLock};
@@ -224,7 +224,7 @@ fn without_opt_in_sigint_uses_default_disposition() {
     );
 }
 
-/// Graceful shutdown (#213): a second signal delivered while the
+/// Graceful shutdown: a second signal delivered while the
 /// finally hook is still finalizing is a repeated request — it must
 /// not force termination. The hook stays active until this test
 /// releases it after the second signal, then completes and the probe
@@ -232,6 +232,7 @@ fn without_opt_in_sigint_uses_default_disposition() {
 #[cfg(unix)]
 #[test]
 fn second_signal_during_finalization_never_forces_exit() {
+    // Graceful shutdown (#213).
     let release =
         std::env::temp_dir().join(format!("coconsole-finally-release-{}", std::process::id()));
     let _ = std::fs::remove_file(&release);
@@ -263,7 +264,7 @@ fn second_signal_during_finalization_never_forces_exit() {
     );
 }
 
-/// Persistent applications (#214): the probe's `main` owns a
+/// Persistent applications: the probe's `main` owns a
 /// consumer loop over repeated `try_run_with_args` invocations of
 /// one `signals()`-opted-in application. Two fast ticks complete on
 /// that same instance; the signal then lands inside the waiting
@@ -273,6 +274,7 @@ fn second_signal_during_finalization_never_forces_exit() {
 #[cfg(unix)]
 #[test]
 fn signal_cancels_the_waiting_iteration_of_a_consumer_loop() {
+    // Persistent applications (#214).
     let (mut child, receiver) = spawn_probe("persistent", &[]);
     await_line(&receiver, "tick-a");
     await_line(&receiver, "tick-b");

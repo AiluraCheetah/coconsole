@@ -3,10 +3,10 @@
 //! These contracts classify failures without choosing stderr framing, machine
 //! error fields, termination behavior, or panic handling.
 //!
-//! Exit-code mapping follows SPEC-17:
-//! - invalid usage => 2
-//! - general failure => 1
-//! - custom code => caller-provided code (permitted)
+//! Exit-code mapping:
+//! - Invalid usage maps to `2`.
+//! - General failure maps to `1`.
+//! - A custom code maps to the caller-provided code.
 
 use core::fmt;
 use std::error::Error;
@@ -25,6 +25,7 @@ pub enum CommandErrorKind {
 impl CommandErrorKind {
     /// Exit code associated with this category.
     pub fn exit_code(self) -> u16 {
+        // Exit-code mapping follows SPEC-17.
         match self {
             CommandErrorKind::InvalidUsage => 2,
             CommandErrorKind::GeneralFailure => 1,

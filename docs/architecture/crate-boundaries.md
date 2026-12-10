@@ -2,11 +2,6 @@
 
 This is the allowed direct dependency graph, not a list of dependencies to
 install. An edge grants permission only when the crate actually uses it.
-[ADR-22](../decisions/ADR-22.md) and [SPEC-22](../specifications/quality-and-packaging.md#spec-22)
-define the design baseline. Stage [00.05](../../plan/00-project-foundation.md#substages)
-specifies the boundary; [00.08](../../plan/00-project-foundation.md#substages)
-enforces it. The [feature and dependency POC](../specifications/open-evidence.md#poc-11)
-evaluates the effective graph.
 
 ## Direct internal edges
 
@@ -40,50 +35,50 @@ Config does not depend on Clap or the parser adapter.
 
 Annotated functions and explicit composition of generated descriptors are
 the supported public API. Generated code may access public-but-hidden
-technical contracts through the facade, with paths and signatures verified by
-the [macro POC](../specifications/open-evidence.md#poc-01). Generating such a
-reference does not create a Cargo dependency from the macro crate back to the
-facade or permit handwritten component adapters or manual factories. Do not
-promise a specific hidden module name. The hidden path is a coordinated
-generated-code ABI, not a supported extension API.
+technical contracts through the facade. Generating such a reference does
+not create a Cargo dependency from the macro crate back to the facade or
+permit handwritten component adapters or manual factories. Do not promise a
+specific hidden module name. The hidden path is a coordinated generated-code
+ABI, not a supported extension API.
 
 ## Features and audit
 
-- The facade always includes macros; JSON is default and disableable. Features
-  may be reserved in the scaffold without providing the behavior yet.
+- The facade always includes macros; JSON is default and disableable. A
+  reserved feature declares a feature name without providing the
+  corresponding behavior and does not make that behavior available.
 - Synchronous minimum builds do not require Tokio. Async is optional;
   multithreading is a separate declarative opt-in. Configuration and full
   schema support are optional. No TUI feature exists or is planned.
-- The facade's `tokio` feature is the optional Tokio capability (#200): an
+- The facade's `tokio` feature is the optional Tokio capability: an
   optional normal dependency of `coconsole` only, adding the `current_thread`
   `run_tokio` entries. It is not a default feature, core never depends on
   Tokio, and the architecture guard asserts that minimal/default facade trees
   resolve no Tokio while the `tokio`-feature tree does.
-- The facade's `tokio-multithread` feature (#201) implies `tokio` and
-  enables Tokio's `rt-multi-thread`, adding the `tokio_multithread`
-  opt-in — `Application::tokio_multithread()` on the draft and,
-  symmetrically (#308), `tokio_multithread(&mut self)` on both composed
-  types: applications that declare it run on a `multi_thread` runtime,
-  all others keep `current_thread`. It is
+- The facade's `tokio-multithread` feature implies `tokio` and enables
+  Tokio's `rt-multi-thread`, adding the `tokio_multithread` opt-in —
+  `Application::tokio_multithread()` on the draft and, symmetrically,
+  `tokio_multithread(&mut self)` on both composed types: applications that
+  declare it run on a `multi_thread` runtime, all others keep
+  `current_thread`. It is
   not a default feature, and the architecture guard asserts its declaration
   and resolved Tokio path the same way as the `tokio` feature.
-- The facade's `signals` feature (#212) is the optional
+- The facade's `signals` feature is the optional
   signal-to-cancellation bridge: an optional normal `ctrlc` dependency of
   `coconsole` only (with its `termination` support), adding the
   `Application::signals()` opt-in. It is not a default feature; core never
   depends on `ctrlc`, and the architecture guard asserts that
   minimal/default facade trees and the core tree resolve no `ctrlc` while
   the `signals`-feature tree does.
-- Exact dependency versions and feature wiring are implementation/POC work.
+- Exact dependency versions and feature wiring are implementation details.
   A declared optional dependency or feature is not proof that it is absent
   from a resolved graph: another selected package can enable it.
-- `coconsole-test-support` is a dev-only leaf (#307; [ADR-22 amendment](../decisions/ADR-22.md)):
+- `coconsole-test-support` is a dev-only leaf:
   facade and container test targets dev-depend on it for one shared
   bounded-wait implementation. It has no internal dependencies, is never
   published, and must never appear in a normal resolved graph.
 
-Once the workspace exists, inspect declared edges, including `kind`,
-`optional`, `target`, and package identity:
+Inspect declared edges, including `kind`, `optional`, `target`, and package
+identity:
 
 ```sh
 cargo metadata --format-version 1 --no-deps
@@ -95,6 +90,32 @@ cargo tree --workspace --all-features -e normal,build,features
 Compare the separate minimal, default, and unified workspace outputs, not just
 the all-features tree. For optional feature paths that actually exist, add
 individual Cargo invocations per feature and target. Audit transitive edges
-and host/build dependencies as well as direct ones. Stage 00.08 adds a
-repeatable guard and a forbidden-edge fixture; it must not add runtime tooling
-dependencies.
+and host/build dependencies as well as direct ones. The architecture guard
+is a repeatable check with a forbidden-edge fixture and adds no runtime
+tooling dependencies.
+
+## References
+
+### Design baseline
+
+- [ADR-22](../decisions/ADR-22.md) and
+  [SPEC-22](../specifications/quality-and-packaging.md#spec-22) define the
+  design baseline.
+- Stage [00.05](../../plan/00-project-foundation.md#substages) specifies the
+  boundary; [00.08](../../plan/00-project-foundation.md#substages) enforces
+  it with a repeatable guard and a forbidden-edge fixture.
+- The [feature and dependency POC](../specifications/open-evidence.md#poc-11)
+  evaluates the effective graph. Exact dependency versions and feature wiring
+  are implementation/POC work.
+- The [macro POC](../specifications/open-evidence.md#poc-01) verifies the
+  facade hidden paths and signatures used by generated code.
+
+### Feature history
+
+- #200 — the facade `tokio` feature as the optional Tokio capability.
+- #201 — the facade `tokio-multithread` feature implying `tokio`.
+- #308 — `tokio_multithread(&mut self)` as the symmetric composed-type
+  opt-in.
+- #212 — the facade `signals` feature as the signal-to-cancellation bridge.
+- #307 and the [ADR-22 amendment](../decisions/ADR-22.md) —
+  `coconsole-test-support` as a dev-only leaf.

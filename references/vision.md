@@ -1,6 +1,6 @@
 # Vision and scope
 
-Coconsole is named after Coco, the author's dog. It originates in a personal need to build many console applications quickly, but is intended for public distribution and community use. Build console applications, not infrastructure.
+Coconsole supports building many console applications quickly for public distribution and community use. Build console applications, not infrastructure.
 
 ## Approved principles
 

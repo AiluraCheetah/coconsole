@@ -1,5 +1,3 @@
-//! Reproduce with `cargo test -p coconsole --test explicit_registration --locked`.
-
 use coconsole::{Commands, RegistrationError, command};
 
 #[path = "fixtures/registration/console.rs"]

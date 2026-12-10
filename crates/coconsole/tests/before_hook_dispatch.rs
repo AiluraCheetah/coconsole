@@ -1,4 +1,4 @@
-//! Before-hook dispatch for #206: registration order, failure at each hook
+//! Before-hook dispatch: registration order, failure at each hook
 //! position, handler boundary, and the sync/async mode contract, exercised
 //! end-to-end through composed applications and the nested executors.
 //!

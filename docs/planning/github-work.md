@@ -4,7 +4,8 @@ The [master plan](../../plan/README.md) defines 12 public-alpha stages.
 [GitHub milestones](https://github.com/ailuracollective/coconsole/milestones)
 mirror stages 00–11 by ID and title, with no due dates. The eleven foundation
 issues belong to [Stage 00: Project Foundation](https://github.com/ailuracollective/coconsole/milestone/1).
-The next milestone is [Stage 01: Research & Proofs of Concept](https://github.com/ailuracollective/coconsole/milestone/2).
+Subsequent stage milestones follow the same ID-and-title mapping in stage
+order.
 
 ## Foundation mapping
 

@@ -8,7 +8,7 @@ use crate::{
 };
 
 impl FrozenServices {
-    /// Resolve an optional synchronous transient as a fresh owned value.
+    /// Resolves an optional synchronous transient as a fresh owned value.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
     /// A registered service's validation and construction errors are unchanged.
@@ -19,7 +19,7 @@ impl FrozenServices {
         optional(self.resolve_transient::<T, I>(identity))
     }
 
-    /// Resolve an optional synchronous singleton as a shared handle.
+    /// Resolves an optional synchronous singleton as a shared handle.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
     /// A registered service uses the same cache and error path as required resolution.
@@ -32,7 +32,7 @@ impl FrozenServices {
     ) -> Result<Option<Arc<T>>, ResolveError<I::Error>> {
         optional(self.resolve_singleton::<T, I>(identity))
     }
-    /// Resolve an optional synchronous transient without naming its
+    /// Resolves an optional synchronous transient without naming its
     /// invocation shape.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
@@ -43,7 +43,7 @@ impl FrozenServices {
         optional(self.resolve_transient_erased(identity))
     }
 
-    /// Resolve an optional synchronous singleton without naming its
+    /// Resolves an optional synchronous singleton without naming its
     /// invocation shape.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
@@ -54,7 +54,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_erased(identity))
     }
 
-    /// Resolve a shared trait key, treating only an unregistered key as absent.
+    /// Resolves a shared trait key, treating only an unregistered key as absent.
     pub fn resolve_optional_singleton_trait<T: ?Sized + 'static>(
         &self,
         name: &'static str,
@@ -62,7 +62,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_trait(name))
     }
 
-    /// Resolve an optional asynchronous transient as a fresh owned value.
+    /// Resolves an optional asynchronous transient as a fresh owned value.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
     /// A registered service's validation and construction errors are unchanged.
@@ -76,7 +76,7 @@ impl FrozenServices {
         optional(self.resolve_transient_async::<T, I>(identity).await)
     }
 
-    /// Resolve an optional asynchronous singleton as a shared handle.
+    /// Resolves an optional asynchronous singleton as a shared handle.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
     /// A registered service uses the same cache and error path as required resolution.
@@ -90,7 +90,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_async::<T, I>(identity).await)
     }
 
-    /// Resolve an optional asynchronous transient without naming its
+    /// Resolves an optional asynchronous transient without naming its
     /// invocation shape.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
@@ -101,7 +101,7 @@ impl FrozenServices {
         optional(self.resolve_transient_erased_async(identity).await)
     }
 
-    /// Resolve an optional asynchronous singleton without naming its
+    /// Resolves an optional asynchronous singleton without naming its
     /// invocation shape.
     ///
     /// Returns `Ok(None)` only when the requested key is not registered.
@@ -112,7 +112,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_erased_async(identity).await)
     }
 
-    /// Resolve a shared trait key asynchronously, treating only an
+    /// Resolves a shared trait key asynchronously, treating only an
     /// unregistered key as absent.
     pub async fn resolve_optional_singleton_trait_async<T: ?Sized + 'static>(
         &self,

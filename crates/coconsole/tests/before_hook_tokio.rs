@@ -1,4 +1,4 @@
-//! Before-hook dispatch on the framework-owned Tokio path (#206): the async
+//! Before-hook dispatch on the framework-owned Tokio path: the async
 //! entry point polls async before hooks in registration order before the
 //! handler, exactly like the caller-polled async path.
 

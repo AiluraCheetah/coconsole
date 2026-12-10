@@ -1,9 +1,11 @@
 # Macro infrastructure
 
-Stage 03.01 provides private helpers for comma-separated attribute metadata,
+The macros provide private helpers for comma-separated attribute metadata,
 source-spanned errors, and absolute paths to the consumer's facade alias.
 Generated code uses the facade's hidden command ABI without creating a
 macros-to-facade Cargo edge.
+
+## Fixture verification
 
 From the repository root, with the pinned toolchain and Python 3:
 
@@ -21,22 +23,25 @@ It then expects an unsupported option to fail compilation and checks that the
 primary diagnostic spans only that option in the caller. The temporary builds
 run offline and leave the workspace lockfile unchanged.
 
-The same command exercises the private Stage 03.04 signature analyzer. It
-checks the declared sync/async mode, classification by parameter markers (not
-type names), preservation of an aliased return type, and diagnostics for
+The same command exercises the private signature analyzer. It checks the
+declared sync/async mode, classification by parameter markers (not type
+names), preservation of an aliased return type, and diagnostics for
 generics, borrowed injection, unsafe and destructured handlers, conflicting
 markers and opaque returns. Signature analysis preserves explicit types for
 Rust to resolve; it does not infer compatibility from their spelling.
 
-Stage 03.03 generates the core declaration and typed sync/async invoker
+## Command declaration
+
+The macros generate the core declaration and typed sync/async invoker
 without moving type tokens into a child module. The fixture supplies
 canonical core metadata as a const expression, tests both invokers against
 direct calls with `super::` types and a renamed facade, and verifies that a
 duplicate sibling name fails to compile. The caller of the generator supplies
-the metadata and sibling name; neither public naming nor registration is
-specified by this probe.
+the metadata and sibling name; public naming and registration are outside
+the generator's scope.
 
-Stage 03.02 exposes the selector value alongside the original handler:
+The `#[command]` macro exposes the selector value alongside the original
+handler:
 
 ```rust
 use coconsole::command;
@@ -51,24 +56,30 @@ let _declaration = show_status::COMMAND;
 ```
 
 Both surfaces share the handler's visibility and conditional compilation.
-The current slice accepts bare `#[command]` on lowercase snake-case functions
-and supports typed owned parameters without registering or resolving services.
-Attribute arguments, custom naming, parser integration,
-registration and result normalization are deferred. The fixture tests alias
-and re-export behavior as well as disabled and private command paths. Macro
-dependencies execute on the build host, not in the runtime binary; the
-development toolchain does not establish the consumer MSRV.
+The macro accepts bare `#[command]` on lowercase snake-case functions and
+supports typed owned parameters without registering or resolving services.
+The macro does not accept attribute arguments or custom naming, and parser
+integration, registration, and result normalization are outside its scope.
+The fixture tests alias and re-export behavior as well as disabled and
+private command paths. Macro dependencies execute on the build host, not in
+the runtime binary; the development toolchain does not establish the
+consumer MSRV.
 
-Stage 03.05 accepts bare `#[arg]` on required positional parameters. The
-generated bridge parses each annotated type using Rust's `FromStr`, in
-declaration order. The same list feeds canonical public metadata; unannotated
-injected parameters are not included. The function remains callable directly.
-The isolated fixture uses the generated bridge and metadata to verify usage
-text, typed values, and usage failures before the handler is called. It is not
-the production Clap adapter. Optional/repeating inputs, default values, and
-custom constraints are deferred.
+## Positional arguments
 
-Stage 03.06 supports typed named options and explicit short spellings:
+Bare `#[arg]` is accepted on required positional parameters. The generated
+bridge parses each annotated type using Rust's `FromStr`, in declaration
+order. The same list feeds canonical public metadata; unannotated injected
+parameters are not included. The function remains callable directly. The
+isolated fixture uses the generated bridge and metadata to verify usage
+text, typed values, and usage failures before the handler is called. The
+generated bridge is not the production Clap adapter. Optional positional
+inputs, repeating positional inputs, default values, and custom constraints
+are not supported.
+
+## Flags
+
+The macros support typed named options and explicit short spellings:
 
 - `#[flag(short = 'j')]` on `jobs: u16` accepts `--jobs 4` or `-j 4`.
 - `#[flag]` on `release: bool` accepts `--release` without a value; omission
@@ -79,20 +90,22 @@ hyphens. Non-switch options take one value parsed by `FromStr`: `Option<T>`
 binds `None` when omitted, and `#[flag(default = ...)]` supplies the value
 when omitted (an explicit value wins). `#[flag(conflicts = [...])]` and
 `#[flag(requires = [...])]` project option relations into metadata and are
-validated before binding. This slice recognizes primitive `bool` syntax for
-switches, not type aliases. The parser fixture resolves spellings from
+validated before binding. Switch recognition covers primitive `bool`
+syntax, not type aliases. The parser fixture resolves spellings from
 canonical metadata and exercises the typed bridge; counts and negation are
-deferred (Stage 03.21).
+not supported.
 
-Stage 03.20 adds repeatable value flags: `Vec<T>` collects every occurrence
-of the flag in invocation order (an absent flag binds an empty collection),
-`Option<Vec<T>>` binds `None` when absent, and a declared default seeds a
-one-element collection that explicit occurrences replace entirely. Metadata
-carries the repeatable cardinality and help renders it the way the
-specification describes; see the normative text in
-`docs/specifications/commands.md`.
+Repeatable value flags collect every occurrence in invocation order:
+`Vec<T>` collects every occurrence of the flag (an absent flag binds an
+empty collection), `Option<Vec<T>>` binds `None` when absent, and a declared
+default seeds a one-element collection that explicit occurrences replace
+entirely. Metadata carries the repeatable cardinality and help renders it
+as specified in the
+[normative commands specification](../../docs/specifications/commands.md).
 
-Stage 03.07 supports explicit groups made of named fields:
+## Argument groups
+
+Explicit groups consist of named fields:
 
 ```rust
 use coconsole::{Args, command};

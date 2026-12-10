@@ -1,4 +1,4 @@
-//! Generate binding for leaf fields of an explicitly declared argument group.
+//! Generates binding for leaf fields of an explicitly declared argument group.
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -76,7 +76,7 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         quote!(#name: #bind)
     });
     let globals = fields.iter().all(|field| field.source == signature::Source::Flag).then(|| quote! {
-        /// Generated flag-only declaration for application-wide options.
+        /// The generated flag-only declaration for application-wide options.
         pub const GLOBAL_FLAGS: #facade::__internal::GlobalFlags =
             #facade::__internal::generated_globals(Self::__COCONSOLE_ARGS.inputs(), |input| {
                 Self::__COCONSOLE_ARGS.bind(&mut ::core::iter::empty(), &mut |name| input.option(name))

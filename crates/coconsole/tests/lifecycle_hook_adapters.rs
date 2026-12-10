@@ -1,4 +1,4 @@
-//! Adversarial adapter probes for #205: every kind×mode slot invoked through
+//! Adapter coverage: every kind×mode slot invoked through
 //! the registry, registry-only resolution (identity, optional, sync precheck,
 //! trait binding), and ExecutionContext explicitly not injected.
 

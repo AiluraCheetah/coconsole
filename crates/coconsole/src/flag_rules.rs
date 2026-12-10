@@ -1,4 +1,4 @@
-//! Apply canonical metadata to normalized option input, without a CLI grammar.
+//! Applies canonical metadata to normalized option input, without a CLI grammar.
 
 use coconsole_core::{
     error::CommandError,
@@ -14,7 +14,7 @@ pub struct PreparedValueFlag<'a, T> {
 }
 
 impl<T: core::str::FromStr> PreparedValueFlag<'_, T> {
-    /// Bind explicit input, using the decoded default only when absent.
+    /// Binds explicit input, using the decoded default only when absent.
     pub fn bind(self, raw: Option<FlagInput<'_>>) -> Result<T, CommandError> {
         match raw {
             Some(FlagInput::Value(value)) => parse_required(self.name, Some(value), "option", "--"),
@@ -30,7 +30,7 @@ impl<T: core::str::FromStr> PreparedValueFlag<'_, T> {
     }
 }
 
-/// Check the authored default against the actual binding type before reading input.
+/// Checks the authored default against the actual binding type before reading input.
 pub fn prepare_value_flag<'a, T: core::str::FromStr>(
     option: &PublicInput<'a>,
 ) -> Result<PreparedValueFlag<'a, T>, CommandError> {
@@ -58,7 +58,7 @@ pub fn prepare_value_flag<'a, T: core::str::FromStr>(
     Ok(PreparedValueFlag { name, default })
 }
 
-/// Prepare and bind a single value-bearing option.
+/// Prepares and binds a single value-bearing option.
 pub fn bind_value_flag<T: core::str::FromStr>(
     option: &PublicInput<'_>,
     raw: Option<FlagInput<'_>>,
@@ -66,7 +66,7 @@ pub fn bind_value_flag<T: core::str::FromStr>(
     prepare_value_flag(option)?.bind(raw)
 }
 
-/// Validate named-option rules before binding or invoking the handler.
+/// Validates named-option rules before binding or invoking the handler.
 ///
 /// The callback reports explicit occurrences by canonical long name; a short
 /// spelling has already been normalized by the caller. Defaults must not be

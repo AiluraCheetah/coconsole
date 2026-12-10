@@ -2,8 +2,6 @@
 
 Coconsole is a declarative Rust console framework. This file is the baseline for agents working in the repository.
 
----
-
 ## Organization standards
 
 **Mandatory; read before anything else.**
@@ -21,6 +19,10 @@ documents an exception in § Repository-specific conventions with its reason.
 
 - Organization conventions, found in this repository:
   [.ailura/agents/organization-conventions.md](.ailura/agents/organization-conventions.md).
+- Upstream pr-delivery skill source: [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
+- Vendored skill provenance: `apollographql/skills@02e1fc5`, MIT license; see
+  [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md).
+- Stage-level completion criteria: [project plan](plan/README.md).
 
 ## Repository-specific conventions
 
@@ -72,13 +74,12 @@ with an implementation.
   preparing a PR, and verifying the current head's applicable checks.
 - [branch-naming](.agents/skills/branch-naming/SKILL.md) for deriving and
   validating branch names and fork head refs.
-- Upstream: [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
 
 ## Rust agent skills
 
-- [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md) (vendored
-  from `apollographql/skills@02e1fc5`, MIT) for writing and reviewing idiomatic
-  Rust; detail in its `references/chapter_01.md`–`chapter_09.md`.
+- [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md) for writing
+  and reviewing idiomatic Rust; detail in its
+  `references/chapter_01.md`–`chapter_09.md`.
 - Local verification lives in [docs/quality.md](docs/quality.md) and
   [docs/ci.md](docs/ci.md); run the commands in § Development and verification.
 
@@ -107,9 +108,10 @@ full report including the MD013 baseline. Config
 vendored `.agents/skills/`; see [docs/quality.md](docs/quality.md)
 and [docs/ci.md](docs/ci.md).
 
-Python's command may be `python3` on your platform. The `coconsole-cli`
-binary is not implemented yet; declarative commands are exercised through
-the library API and the test suite. For behavior changes add acceptance-focused tests
+The Python command may be `python3` on some platforms. The `coconsole-cli`
+developer binary reports that developer tooling is unavailable and exits
+with failure; declarative commands are exercised through the library API
+and the test suite. For behavior changes add acceptance-focused tests
 where the behavior lives, including compile-pass/fail cases for macro surfaces
 and feature/OS cases where applicable. Verify checks for the current commit;
 distinguish any skipped, unavailable or pending check from a pass.
@@ -153,5 +155,3 @@ grep -oE '\]\([^)]+\)' AGENTS.md | tr -d ']()' | while read -r p; do
   [ -e "${p%%#*}" ] || echo "MISSING: $p"
 done
 ```
-
-The stage-level completion criteria live in the project plan.

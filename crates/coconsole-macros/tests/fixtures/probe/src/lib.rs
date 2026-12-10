@@ -66,7 +66,7 @@ pub fn signature_probe(args: TokenStream, item: TokenStream) -> TokenStream {
                 format!("unexpected signature analysis: {observed}"),
             ));
         }
-        // Remove fixture-only markers so Rust type-checks the original handler.
+        // Fixture-only markers are removed so Rust type-checks the original handler.
         for input in &mut function.sig.inputs {
             if let syn::FnArg::Typed(input) = input {
                 input.attrs.retain(|attr| {

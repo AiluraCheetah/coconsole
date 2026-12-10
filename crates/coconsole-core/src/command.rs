@@ -13,8 +13,7 @@ use crate::capability::Availability;
 pub enum ExecutionMode {
     /// Synchronous execution: the handler runs directly and produces a value.
     Sync,
-    /// Asynchronous execution: the handler produces a future; polling is left
-    /// to a later integration layer.
+    /// Asynchronous execution: the handler produces a future.
     Async,
 }
 
@@ -34,15 +33,15 @@ impl ExecutionMode {
 
 /// Static declaration information for a command.
 ///
-/// The metadata type is caller-owned so the effective metadata model can evolve
-/// without changing this contract.
+/// The metadata type is caller-owned; this contract preserves the declaration
+/// metadata without fixing its concrete type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommandDeclaration<M> {
     meta: M,
 }
 
 impl<M> CommandDeclaration<M> {
-    /// Wrap static declaration metadata.
+    /// Wraps static declaration metadata.
     pub const fn new(meta: M) -> Self {
         Self { meta }
     }
@@ -62,7 +61,7 @@ pub struct SyncInvoker<H> {
 }
 
 impl<H> SyncInvoker<H> {
-    /// Wrap a typed synchronous handler.
+    /// Wraps a typed synchronous handler.
     pub const fn new(handler: H) -> Self {
         Self { handler }
     }
@@ -88,7 +87,7 @@ pub struct AsyncInvoker<H> {
 }
 
 impl<H> AsyncInvoker<H> {
-    /// Wrap a typed asynchronous handler.
+    /// Wraps a typed asynchronous handler.
     pub const fn new(handler: H) -> Self {
         Self { handler }
     }
@@ -112,7 +111,7 @@ pub struct SyncCommand<M, H> {
 }
 
 impl<M, H> SyncCommand<M, H> {
-    /// Create a synchronous command from declaration metadata and a typed invoker.
+    /// Creates a synchronous command from declaration metadata and a typed invoker.
     pub const fn new(declaration: CommandDeclaration<M>, invoker: SyncInvoker<H>) -> Self {
         Self {
             declaration,
@@ -144,7 +143,7 @@ pub struct AsyncCommand<M, H> {
 }
 
 impl<M, H> AsyncCommand<M, H> {
-    /// Create an asynchronous command from declaration metadata and a typed invoker.
+    /// Creates an asynchronous command from declaration metadata and a typed invoker.
     pub const fn new(declaration: CommandDeclaration<M>, invoker: AsyncInvoker<H>) -> Self {
         Self {
             declaration,

@@ -1,4 +1,4 @@
-// Exercise diagnostics through the fixture's renamed facade dependency.
+// The declarations below exercise diagnostics through a renamed facade dependency.
 use renamed_facade::{service, singleton};
 
 // Constructor generics are unsupported, matching #[service] restrictions.

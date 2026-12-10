@@ -1,4 +1,4 @@
-//! Secondary-failure reporting on the framework-owned Tokio path (#209):
+//! Secondary-failure reporting on the framework-owned Tokio path:
 //! the Tokio executor applies the same precedence and deterministic
 //! order as the synchronous and caller-polled async paths — after
 //! failures first (reverse registration order), then finally failures

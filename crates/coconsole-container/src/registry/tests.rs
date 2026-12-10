@@ -1,13 +1,10 @@
-//! Cancellation-ownership protocol (issue #145 / 04.16), at the internal
-//! slot boundary the staged async execution path (05.15) will drive.
+//! Cancellation-ownership protocol at the internal slot boundary.
 //!
-//! The public sync API exposes no waiter-cancellation trigger yet, so the
+//! The public synchronous API exposes no waiter-cancellation trigger, so the
 //! waiter scenarios here cancel through the slot's internal registration:
-//! a cancelled waiter must return without clearing the active owner's
-//! lease, and a stale owner lease dropped after a new owner took over
-//! must not steal the new lease. Owner-side cooperative cancellation and
-//! panic interruption through the public API are pinned in
-//! tests/singleton_cancellation.rs.
+//! a cancelled waiter returns without clearing the active owner's lease,
+//! and a stale owner lease dropped after a new owner takes over does not
+//! steal the new lease.
 
 use super::*;
 use crate::singleton_slot::{

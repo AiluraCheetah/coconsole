@@ -1,4 +1,4 @@
-//! After-hook dispatch for #207: reverse registration order after the
+//! After-hook dispatch: reverse registration order after the
 //! handler outcome exists, for successful and failed handlers alike, on the
 //! sync and async paths, without replacing the primary outcome. Exercised
 //! end-to-end through composed applications and the nested executors.

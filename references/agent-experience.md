@@ -35,9 +35,9 @@ The effective name (including registration overrides), actual flag names, aliase
 
 ## I/O and recoverability
 
-Success JSON is direct data on stdout. Structured errors go to stderr and failures have nonzero exit codes. Example proposed error shape: {"error":{"code":"PROJECT_NOT_INITIALIZED","message":"The project has not been initialized."}}. Stable codes, retryable hints and remediation commands were discussed as candidate extensions, not mandatory approved fields. Remediation must not imply authorization or unconditional safety.
+Success JSON is direct data on stdout. Structured errors go to stderr and failures have nonzero exit codes. Example proposed error shape: {"error":{"code":"PROJECT_NOT_INITIALIZED","message":"The project has not been initialized."}}. Stable codes, retryable hints and remediation commands are candidate extensions, not mandatory approved fields. Remediation must not imply authorization or unconditional safety.
 
-A strict machine framing policy for stderr remains open: plain auxiliary diagnostics and JSON errors must not produce an ambiguous machine stream. Noninteractive operations must not hang waiting for human input. Proposed opt-in flags: --non-interactive, --quiet, --verbose, --no-color, --yes, --dry-run. No flag is automatically promised by all apps; dry-run must correspond to a genuine no-effect path, and --yes must not bypass authorization. Help/version are built in and JSON depends on feature.
+A strict machine framing policy for stderr is unspecified: plain auxiliary diagnostics and JSON errors must not produce an ambiguous machine stream. Noninteractive operations must not hang waiting for human input. Proposed opt-in flags: --non-interactive, --quiet, --verbose, --no-color, --yes, --dry-run. No flag is automatically promised by all apps; dry-run must correspond to a genuine no-effect path, and --yes must not bypass authorization. Help/version are built in and JSON depends on feature.
 
 Candidate semantic metadata: read/write/destructive effect, idempotence, interactive requirements, dry-run support, confirmation, deprecation. These are developer assertions, not facts a procedural macro can infer from arbitrary code. Unspecified values should remain unknown. Defer exact representation until use cases justify it.
 
@@ -45,7 +45,7 @@ Candidate semantic metadata: read/write/destructive effect, idempotence, interac
 
 Provide consistent project conventions, English Rustdoc and guides, canonical compiled examples, actionable diagnostics, deterministic scaffolding, tests for macro failures and commands, and architecture checks where useful. Generated AGENTS.md and official agent skills are candidate tooling. Avoid making agents learn a second manual component API.
 
-Candidate scaffolding invocations: coconsole new myapp; coconsole make:command; make:service; make:singleton; make:test; check. The generator belongs to the tooling crate, not generated application dependencies. Exact names and file update rules are provisional; never overwrite user modifications silently.
+Candidate scaffolding invocations are coconsole new myapp, coconsole make:command, make:service, make:singleton, make:test, and check. The generator belongs to the tooling crate, not generated application dependencies. Exact names and file update rules are provisional; never overwrite user modifications silently.
 
 ## Deferred extensions
 
@@ -53,4 +53,4 @@ Candidate scaffolding invocations: coconsole new myapp; coconsole make:command; 
 - Optional MCP adapter, potentially myapp mcp serve; same command registry and validation/execution permissions. No duplicated business logic, no mandatory server or MCP dependency.
 - Additional transport adapters such as JSON-RPC only if concrete demand exists.
 
-Agent CLI Guidelines, CLI Spec, Command Line Interface Guidelines and JSON Schema were research candidates; no formal compliance is claimed. See [prior art](prior-art.md) for pointers.
+No formal compliance is claimed for Agent CLI Guidelines, CLI Spec, Command Line Interface Guidelines or JSON Schema. See [prior art](prior-art.md) for pointers.

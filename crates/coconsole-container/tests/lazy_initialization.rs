@@ -1,4 +1,4 @@
-//! Lazy initialization across service graphs (issue #141 / 04.13).
+//! Lazy initialization across service graphs.
 //!
 //! Verifies demand-driven construction: registration, freeze and graph
 //! validation construct nothing; resolving a root constructs only its

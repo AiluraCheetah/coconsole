@@ -1,4 +1,4 @@
-//! Cooperative cancellation (#211): macro handlers and hooks receive the
+//! Cooperative cancellation: macro handlers and hooks receive the
 //! invocation token through `#[cancellation]`; dispatch observes a request
 //! made before handler work starts, and an async handler observes one
 //! during awaited work, releasing RAII guards on the way out.

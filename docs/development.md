@@ -23,10 +23,9 @@ cargo clippy --version
 
 The Rust 2024 language floor is 1.85, not a promise that Coconsole supports
 1.85. Determine the real minimum required compiler from workspace/dependency
-requirements and the measured feature/platform matrix in
-[POC-11](specifications/open-evidence.md#poc-11) before declaring a consumer
-MSRV. A toolchain update should rerun local and hosted checks; it does not
-automatically change the MSRV.
+requirements and the measured feature/platform matrix before declaring a
+consumer MSRV. A toolchain update should rerun local and hosted checks; it
+does not automatically change the MSRV.
 
 ## Git hooks
 
@@ -59,8 +58,9 @@ deletion; removing the worktree itself discards its `.codegraph/` and
 
 ## Workspace verification
 
-Run these commands from the workspace root. They use the checkout’s selected toolchain and work from Bash or PowerShell;
-no shared environment edits or secrets are needed.
+Run these commands from the workspace root. They use the checkout's
+selected toolchain and work from Bash or PowerShell; no shared environment
+edits or secrets are needed.
 
 ```sh
 cargo metadata --no-deps --format-version 1
@@ -75,4 +75,21 @@ settings. See [crate boundaries](architecture/crate-boundaries.md) for
 separate minimal/default feature and dependency audits. See [quality checks](quality.md)
 for the architecture guard and lint policy.
 
-The workspace implements the declarative framework: the `coconsole` facade (commands, Clap parser adapter, execution, DI integration, lifecycle hooks, text output), `coconsole-core` contracts, `coconsole-container` dependency injection, and `coconsole-macros` procedural macros (`#[command]`, `#[service]`, `#[singleton]`, hook attributes). The facade's default `json` marker is disableable and does not by itself serialize output. The developer CLI (`coconsole-cli`) is not implemented yet; declarative commands are exercised through the library API and the test suite.
+The workspace implements the declarative framework:
+
+- `coconsole` facade: commands, Clap parser adapter, execution, DI
+  integration, lifecycle hooks, text output.
+- `coconsole-core`: contracts.
+- `coconsole-container`: dependency injection.
+- `coconsole-macros`: procedural macros (`#[command]`, `#[service]`,
+  `#[singleton]`, hook attributes).
+
+The facade's default `json` marker is disableable and does not by itself
+serialize output. The `coconsole-cli` developer binary reports that
+developer tooling is unavailable and exits with failure; declarative
+commands are exercised through the library API and the test suite.
+
+## References
+
+- [POC-11](specifications/open-evidence.md#poc-11) — measured
+  feature/platform matrix for determining the consumer MSRV.

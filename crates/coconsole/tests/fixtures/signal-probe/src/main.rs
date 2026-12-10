@@ -1,5 +1,5 @@
 //! Signal probe fixture for the facade's `signal_cancellation`
-//! integration test (#212). The test spawns this binary, waits for its
+//! integration test. The test spawns this binary, waits for its
 //! `ready` line, sends a real process signal, and asserts the handler
 //! observed cancellation through its token.
 //!
@@ -25,7 +25,7 @@ fn wait_sync(#[cancellation] token: CancellationToken) -> Result<(), CommandErro
     Err(CommandError::general("probe cancellation observed"))
 }
 
-/// Persistent-loop leaf (#214): fast ticks complete immediately;
+/// Persistent-loop leaf: fast ticks complete immediately;
 /// the `wait` tick stays in flight until cancellation, so the test
 /// signal provably lands inside a `try_run_with_args` invocation of
 /// the consumer loop in `persistent` mode below.
@@ -34,6 +34,7 @@ fn tick_persistent(
     #[arg] label: String,
     #[cancellation] token: CancellationToken,
 ) -> Result<(), CommandError> {
+    // Persistent-loop leaf (#214).
     if label == "wait" {
         println!("waiting");
         let _ = std::io::stdout().flush();
@@ -63,11 +64,12 @@ async fn wait_async(#[cancellation] token: CancellationToken) -> Result<(), Comm
     Err(CommandError::general("probe cancellation observed"))
 }
 
-/// Finally hook for the `shutdown-finally` mode (#213): announces
+/// Finally hook for the `shutdown-finally` mode: announces
 /// finalization, stays active until the parent test releases it, then
 /// completes. Without a release path it falls back to a fixed linger.
 #[finally]
 fn finally_linger(#[cancellation] _token: CancellationToken) -> Result<(), CommandError> {
+    // Finally hook for the `shutdown-finally` mode (#213).
     println!("finally-started");
     let _ = std::io::stdout().flush();
     wait_for_finalization_release();
@@ -76,7 +78,7 @@ fn finally_linger(#[cancellation] _token: CancellationToken) -> Result<(), Comma
     Ok(())
 }
 
-/// Hold finalization open until the parent creates the release file
+/// Holds finalization open until the parent creates the release file
 /// named by `COCONSOLE_FINALLY_RELEASE`, so the second test signal
 /// provably arrives mid-finalization regardless of scheduling delays
 /// (bounded so a dead parent cannot wedge the probe forever). A short
@@ -191,10 +193,6 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-// Downstream-shaped fixture (own workspace, facade-only path dependency):
-// the park/unpark waker is load-bearing for signal delivery, so this
-// local poll cannot use the shared noop-waker helper; the copy is
-// deliberate (#307).
 /// Minimal caller-owned executor for the async probe: polls until
 /// ready, parking the thread between polls. Token cancellation wakes
 /// the parked poll from the signal-handler thread.
@@ -202,6 +200,10 @@ fn block_on<F>(future: F) -> std::process::ExitCode
 where
     F: std::future::Future<Output = std::process::ExitCode>,
 {
+    // Downstream-shaped fixture (own workspace, facade-only path dependency):
+    // the park/unpark waker is load-bearing for signal delivery, so this
+    // local poll cannot use the shared noop-waker helper; the copy is
+    // deliberate (#307).
     use std::{
         sync::Arc,
         task::{Context, Poll, Wake, Waker},

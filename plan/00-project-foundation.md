@@ -41,7 +41,7 @@ merged delivery for each substage.
 | 00.01 | #1 | implemented | Repository governance standard adopted (#12) |
 | 00.02 | #2 | implemented | Architectural specification formalized (#13) |
 | 00.03 | #3 | implemented | Architecture decision records established (#14) |
-| 00.04 | #7 | implemented | Cargo workspace scaffolded (#18); evolved since, e.g. tooling crate excluded from the workspace in #243 |
+| 00.04 | #7 | implemented | Cargo workspace scaffolded (#18); tooling crate excluded from the workspace |
 | 00.05 | #4 | implemented | Workspace dependency boundaries specified (#15); enforced by [check_architecture.py](../scripts/check_architecture.py) |
 | 00.06 | #5 | implemented | MIT OR Apache-2.0 dual license applied (#16) |
 | 00.07 | #6 | implemented | Pinned stable Rust toolchain (#17) |

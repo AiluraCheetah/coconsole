@@ -432,14 +432,14 @@ impl<T: ?Sized, I> ServiceDescriptor<T, I> {
         }
     }
 
-    /// Attach the erased synchronous invoker emitted by a service declaration.
+    /// Attaches the erased synchronous invoker emitted by a service declaration.
     #[doc(hidden)]
     pub const fn with_erased_invoker(mut self, invoker: ErasedServiceInvoker) -> Self {
         self.erased_invoker = Some(invoker);
         self
     }
 
-    /// Attach the erased asynchronous invoker emitted by an async service declaration.
+    /// Attaches the erased asynchronous invoker emitted by an async service declaration.
     #[doc(hidden)]
     pub const fn with_erased_async_invoker(mut self, invoker: ErasedAsyncServiceInvoker) -> Self {
         self.erased_async_invoker = Some(invoker);
