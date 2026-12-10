@@ -557,6 +557,8 @@ where
 /// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
 #[cfg(feature = "tokio")]
 #[doc(hidden)]
+// Mirrors `execute_nested` plus the flavor; the hidden ABI stays (#310).
+#[allow(clippy::too_many_arguments)]
 pub fn execute_nested_tokio<I, T>(
     name: &str,
     commands: &CommandSet,

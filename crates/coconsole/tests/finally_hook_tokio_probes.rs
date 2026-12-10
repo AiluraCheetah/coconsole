@@ -10,7 +10,7 @@
 use std::sync::Mutex;
 
 use coconsole::__internal::{SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio};
-use coconsole::{Application, CommandError, Commands, Hooks, command};
+use coconsole::{Application, Commands, Hooks, command};
 
 static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
