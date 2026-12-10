@@ -47,7 +47,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           install -m 0755 rumdl "$RUNNER_TEMP/bin/rumdl"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          rumdl --version
+          "$RUNNER_TEMP/bin/rumdl" --version
 
       # MD013 (line length, default 80 columns) is disabled here until
       # the repository calibrates its baseline in .rumdl.toml; every
