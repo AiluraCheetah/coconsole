@@ -11,6 +11,10 @@
 //!   termination.
 //! - Panics retain natural Rust behavior and are not represented as command
 //!   errors here.
+//! - Planned execution (`planned`) decides — without invoking domain
+//!   work — whether a prepared plan is simulated, needs confirmation,
+//!   or applies; driving prepare/simulate/apply closures through that
+//!   decision is the facade's pipeline, not this module's.
 
 use core::fmt;
 
@@ -178,8 +182,13 @@ impl<M, H> AsyncHook<M, H> {
 }
 
 mod cancellation;
+mod planned;
 
 pub use cancellation::CancellationToken;
+pub use planned::{
+    Authorization, Plan, PlannedDecision, PlannedOutcome, confirmation_declined,
+    confirmation_required, planned_decision,
+};
 
 /// Invocation-scoped execution context for one selected command.
 ///
