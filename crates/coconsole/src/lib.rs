@@ -1,7 +1,8 @@
 //! Public declarative facade for Coconsole.
 
 pub use coconsole_macros::{
-    Args, after, before, command, commands, finally, hooks, service, services,
+    Args, after, app, before, command, commands, compose_hooks, compose_services, finally, hooks,
+    service, services,
 };
 
 /// Declare a singleton constructor. Named trait views use
@@ -48,6 +49,7 @@ pub use composition_error::CompositionError;
 
 mod application;
 mod commands;
+mod compose;
 mod composition_error;
 mod dispatch;
 mod execution;

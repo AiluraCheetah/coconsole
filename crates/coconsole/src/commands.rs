@@ -134,6 +134,27 @@ pub struct Commands {
     scope: CommandSet,
 }
 
+impl crate::compose::Composable for Commands {
+    type Output = CommandSet;
+    type Error = RegistrationError;
+
+    fn empty() -> Self {
+        Self::empty()
+    }
+
+    fn validate(&self) -> Result<(), RegistrationError> {
+        self.scope.validate(true)?;
+        if let Some(flags) = self.scope.global_flags() {
+            project_global_options(&self.scope, flags.inputs)?;
+        }
+        Ok(())
+    }
+
+    fn into_output(self) -> CommandSet {
+        self.scope
+    }
+}
+
 #[derive(Debug, Default)]
 enum DeclaredGlobals {
     #[default]
@@ -162,14 +183,9 @@ impl Commands {
     }
 
     /// Run an explicit registration function and publish only a valid tree.
+    #[doc(hidden)]
     pub fn compose(register: impl FnOnce(&mut Self)) -> Result<CommandSet, RegistrationError> {
-        let mut commands = Self::empty();
-        register(&mut commands);
-        commands.scope.validate(true)?;
-        if let Some(flags) = commands.scope.global_flags() {
-            project_global_options(&commands.scope, flags.inputs)?;
-        }
-        Ok(commands.scope)
+        crate::compose::compose_registry(register)
     }
 
     /// Compose a named group using an ordinary registration function.
@@ -233,6 +249,7 @@ impl Commands {
     /// }
     /// let _ = Commands::compose(|commands| commands.register(Handwritten));
     /// ```
+    #[doc(hidden)]
     pub fn register<D>(&mut self, descriptor: CommandDescriptor<D>) {
         let metadata = descriptor.metadata();
         self.scope.entries.push(Entry::Command(RegisteredCommand {

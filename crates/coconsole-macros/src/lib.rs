@@ -148,4 +148,25 @@ pub fn hooks(args: TokenStream, item: TokenStream) -> TokenStream {
     container::hooks(args, item)
 }
 
+/// Composition entry macro generating
+/// `pub mod app` with build/run entry points from one declaration.
+#[proc_macro]
+pub fn app(input: TokenStream) -> TokenStream {
+    container::app(input)
+}
+
+/// Compose a frozen service registry
+/// from whole modules (each exposing generated `register_all`).
+#[proc_macro]
+pub fn compose_services(input: TokenStream) -> TokenStream {
+    container::compose_services(input)
+}
+
+/// Compose a validated hook set from
+/// whole modules (each exposing generated `register_all`).
+#[proc_macro]
+pub fn compose_hooks(input: TokenStream) -> TokenStream {
+    container::compose_hooks(input)
+}
+
 mod console;

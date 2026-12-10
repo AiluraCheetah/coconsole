@@ -155,15 +155,30 @@ pub struct Hooks {
     entries: Vec<HookEntry>,
 }
 
+impl crate::compose::Composable for Hooks {
+    type Output = HookSet;
+    type Error = HookRegistrationError;
+
+    fn empty() -> Self {
+        Self::default()
+    }
+
+    fn validate(&self) -> Result<(), HookRegistrationError> {
+        self.validate()
+    }
+
+    fn into_output(self) -> HookSet {
+        HookSet {
+            entries: self.entries,
+        }
+    }
+}
+
 impl Hooks {
     /// Run an explicit registration function and publish only a valid set.
+    #[doc(hidden)]
     pub fn compose(register: impl FnOnce(&mut Self)) -> Result<HookSet, HookRegistrationError> {
-        let mut hooks = Self::default();
-        register(&mut hooks);
-        hooks.validate()?;
-        Ok(HookSet {
-            entries: hooks.entries,
-        })
+        crate::compose::compose_registry(register)
     }
 
     /// Include the companion declaration emitted by a hook attribute.
@@ -176,6 +191,7 @@ impl Hooks {
     /// fn raw_hook() -> Result<(), coconsole::CommandError> { Ok(()) }
     /// let _ = Hooks::compose(|hooks| hooks.register(raw_hook));
     /// ```
+    #[doc(hidden)]
     pub fn register<D>(&mut self, descriptor: HookDescriptor<D>) {
         let metadata = descriptor.metadata();
         self.entries.push(HookEntry {

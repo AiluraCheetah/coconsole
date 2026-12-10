@@ -137,6 +137,7 @@ impl core::fmt::Debug for Services {
 
 impl Services {
     /// Creates an empty service composition.
+    #[doc(hidden)]
     pub const fn new() -> Self {
         Self {
             entries: Vec::new(),
@@ -174,6 +175,7 @@ impl Services {
     }
 
     /// Registers one declaration without constructing its service.
+    #[doc(hidden)]
     pub fn register<T: ?Sized + 'static, I: 'static + Send + Sync>(
         &mut self,
         service: ServiceDescriptor<T, I>,
@@ -296,6 +298,7 @@ impl Services {
 
     /// Consumes this composition and seals it as an immutable registry.
     #[must_use]
+    #[doc(hidden)]
     pub fn freeze(self) -> FrozenServices {
         let coordinator = Coordinator::new();
         for entry in &self.entries {

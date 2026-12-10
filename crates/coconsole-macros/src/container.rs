@@ -5,7 +5,8 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{Attribute, Ident, Item, ItemMod};
+use syn::parse::{Parse, ParseStream};
+use syn::{Attribute, Ident, Item, ItemMod, LitStr, Path, Token};
 
 use crate::support;
 
@@ -57,6 +58,21 @@ fn with_generated(item_mod: ItemMod, generated: Item) -> TokenStream2 {
         }
         #semi
     }
+}
+
+fn parse_path_list(input: ParseStream) -> syn::Result<Vec<Path>> {
+    let content;
+    syn::bracketed!(content in input);
+    let mut paths = Vec::new();
+    while !content.is_empty() {
+        paths.push(content.parse::<Path>()?);
+        if content.peek(Token![,]) {
+            content.parse::<Token![,]>()?;
+        } else {
+            break;
+        }
+    }
+    Ok(paths)
 }
 
 pub fn services(args: TokenStream, item: TokenStream) -> TokenStream {
@@ -135,4 +151,234 @@ fn expand_container_inner(
         },
     };
     Ok(with_generated(item_mod, generated))
+}
+
+struct AppArgs {
+    name: LitStr,
+    services: Vec<Path>,
+    commands: Vec<Path>,
+    hooks: Vec<Path>,
+    module: Ident,
+    sync_hooks: bool,
+    flavor_multi_thread: bool,
+}
+
+impl Parse for AppArgs {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let mut name: Option<LitStr> = None;
+        let mut services: Vec<Path> = Vec::new();
+        let mut commands: Vec<Path> = Vec::new();
+        let mut hooks: Option<Vec<Path>> = None;
+        let mut module: Option<Ident> = None;
+        let mut sync_hooks = false;
+        let mut flavor_multi_thread = false;
+        while !input.is_empty() {
+            if input.peek(Token![as]) {
+                input.parse::<Token![as]>()?;
+                input.parse::<Token![:]>()?;
+                module = Some(input.parse()?);
+                if input.peek(Token![,]) {
+                    input.parse::<Token![,]>()?;
+                }
+                continue;
+            }
+            let field: Ident = input.parse()?;
+            input.parse::<Token![:]>()?;
+            match field.to_string().as_str() {
+                "name" => name = Some(input.parse()?),
+                "services" => {
+                    services = parse_path_list(input)?;
+                }
+                "commands" => {
+                    commands = parse_path_list(input)?;
+                }
+                "hooks" => {
+                    hooks = Some(parse_path_list(input)?);
+                }
+                "sync_hooks" => {
+                    let value: Ident = input.parse()?;
+                    if value != "derived" {
+                        return Err(syn::Error::new(
+                            value.span(),
+                            "sync_hooks only supports `derived`",
+                        ));
+                    }
+                    sync_hooks = true;
+                }
+                "flavor" => {
+                    let value: Ident = input.parse()?;
+                    if value != "multi_thread" {
+                        return Err(syn::Error::new(
+                            value.span(),
+                            "flavor only supports `multi_thread`",
+                        ));
+                    }
+                    flavor_multi_thread = true;
+                }
+                other => {
+                    return Err(syn::Error::new(
+                        field.span(),
+                        format!("unknown console field `{other}`"),
+                    ));
+                }
+            }
+            if input.peek(Token![,]) {
+                input.parse::<Token![,]>()?;
+            }
+        }
+        Ok(Self {
+            name: name.ok_or_else(|| {
+                syn::Error::new(proc_macro2::Span::call_site(), "console! requires `name:`")
+            })?,
+            services,
+            commands,
+            hooks: hooks.ok_or_else(|| {
+                syn::Error::new(proc_macro2::Span::call_site(), "console! requires `hooks:`")
+            })?,
+            module: module
+                .unwrap_or_else(|| syn::Ident::new("app", proc_macro2::Span::call_site())),
+            sync_hooks,
+            flavor_multi_thread,
+        })
+    }
+}
+
+fn parse_module_list(input: ParseStream) -> syn::Result<Vec<Path>> {
+    let mut paths = Vec::new();
+    while !input.is_empty() {
+        paths.push(input.parse::<Path>()?);
+        if input.peek(Token![,]) {
+            input.parse::<Token![,]>()?;
+        } else {
+            break;
+        }
+    }
+    Ok(paths)
+}
+
+/// `compose_services![mod1, mod2, …]`
+/// expands to `Services::compose` registering each module's generated
+/// `register_all`. Proc-macro form avoids macro_rules path-fragment
+/// follow restrictions around `::register_all`.
+pub fn compose_services(input: TokenStream) -> TokenStream {
+    let expanded = (|| -> syn::Result<TokenStream2> {
+        let parsed: Vec<Path> = syn::parse::Parser::parse2(
+            |input: ParseStream| parse_module_list(input),
+            TokenStream2::from(input),
+        )?;
+        let facade = support::facade_path(proc_macro2::Span::call_site())?;
+        Ok(quote! {
+            #facade::Services::compose(|services| {
+                #(#parsed::register_all(services)?;)*
+                Ok(())
+            })
+        })
+    })();
+    expanded
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// `compose_hooks![mod1, mod2, …]`
+/// expands to a validated `HookSet` with composition errors mapped
+/// into `CompositionError`.
+pub fn compose_hooks(input: TokenStream) -> TokenStream {
+    let expanded = (|| -> syn::Result<TokenStream2> {
+        let parsed: Vec<Path> = syn::parse::Parser::parse2(
+            |input: ParseStream| parse_module_list(input),
+            TokenStream2::from(input),
+        )?;
+        let facade = support::facade_path(proc_macro2::Span::call_site())?;
+        Ok(quote! {
+            #facade::Hooks::compose(|hooks| {
+                #(#parsed::register_all(hooks);)*
+            })
+            .map_err(#facade::CompositionError::from)
+        })
+    })();
+    expanded
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+pub fn app(input: TokenStream) -> TokenStream {
+    let expanded = expand_app(input);
+    expanded
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+fn expand_app(input: TokenStream) -> syn::Result<TokenStream2> {
+    let args: AppArgs = syn::parse(input)?;
+    let AppArgs {
+        name,
+        services,
+        commands,
+        hooks,
+        module,
+        sync_hooks,
+        flavor_multi_thread,
+    } = args;
+    let facade = support::facade_path(proc_macro2::Span::call_site())?;
+    let flavor_line = if flavor_multi_thread {
+        quote!(app.tokio_multithread();)
+    } else {
+        TokenStream2::new()
+    };
+    let build_sync_fn = if sync_hooks {
+        quote! {
+            pub fn build_sync(
+            ) -> Result<#facade::CommandApplication, #facade::CompositionError> {
+                build_inner(#facade::compose_hooks![#(#hooks),*]?.sync_only())
+            }
+        }
+    } else {
+        TokenStream2::new()
+    };
+    let run_sync_body = if sync_hooks {
+        quote!(build_sync())
+    } else {
+        quote!(build())
+    };
+    Ok(quote! {
+        pub mod #module {
+            use #facade::{
+                Application, CommandApplication, Commands, CompositionError, HookSet,
+            };
+
+            fn build_inner(
+                hook_set: HookSet,
+            ) -> Result<CommandApplication, CompositionError> {
+                Ok(Application::new(#name)
+                    .version(env!("CARGO_PKG_VERSION"))
+                    .services(#facade::compose_services![#(#services),*]?)
+                    .hooks(hook_set)
+                    .commands(Commands::compose(|commands| {
+                        #(#commands::register_all(commands);)*
+                    })?)?)
+            }
+
+            pub fn build() -> Result<CommandApplication, CompositionError> {
+                let mut app = build_inner(#facade::compose_hooks![#(#hooks),*]?)?;
+                #flavor_line
+                Ok(app)
+            }
+
+            #build_sync_fn
+
+            pub fn run_tokio() -> ::std::process::ExitCode {
+                match build() {
+                    Ok(app) => app.run_tokio(),
+                    Err(error) => error.render_and_exit(),
+                }
+            }
+
+            pub fn run_sync() -> ::std::process::ExitCode {
+                match #run_sync_body {
+                    Ok(app) => app.run(),
+                    Err(error) => error.render_and_exit(),
+                }
+            }
+        }
+    })
 }
