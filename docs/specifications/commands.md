@@ -168,7 +168,9 @@ Reproduce with `cargo test -p coconsole --test global_options --locked`.
 The projection fixture covers placement and validates inherited names, while
 the Clap adapter consumes the same metadata. The same global option MUST NOT
 appear more than once in an invocation, even at different levels or through
-different aliases. Reject a repeated occurrence as invalid usage rather than
+different aliases, unless it is declared repeatable (see below), in which
+case occurrences at every level collect in invocation order. Reject a
+repeated occurrence of a non-repeatable option as invalid usage rather than
 choosing a value or deduplicating silently.
 
 Reproduce the adapter with `cargo test -p coconsole --test clap_adapter --locked`.
@@ -207,8 +209,8 @@ For the initial named-option slice, `#[flag(short = 'j')]` supplies one
 explicit short spelling; omitting it MUST NOT infer one. A primitive
 `bool` flag is a switch: present means `true`, absent means `false`, and
 it does not accept a value. A required value-bearing option consumes one
-value through either spelling. Counts, negation, and further aliases are
-not defined by this slice.
+value through either spelling. Counts and negation are not defined by this
+slice.
 
 For a scalar value-taking named option, an explicit value takes precedence
 over a declared default. Missing or invalid explicit values are usage
@@ -222,8 +224,20 @@ machine metadata cannot express it. The attribute syntax is
 `#[flag(conflicts = ["format"], requires = ["target"], default = "text")]`;
 an `Option<T>` value flag is optional and binds `None` when absent. Production
 Clap wiring consumes the same metadata, including declared defaults.
-Repeatable value flags are planned Stage 03 work (03.20); counts and negation
-remain undefined by this slice.
+
+A `Vec<T>` value flag is a repeatable value flag (Stage 03.20): every
+occurrence binds in invocation order through either spelling, a single
+occurrence binds a one-element collection, and absence binds an empty
+collection. An `Option<Vec<T>>` value flag binds `None` when absent and
+`Some` of the collected values otherwise. A declared default binds a
+one-element collection when the flag is absent; explicit occurrences
+replace the default entirely, as with scalar defaults. Repeatable metadata
+carries `repeatable: true` and does not by itself make the option required;
+manual metadata that combines `repeatable` with `required` demands at
+least one occurrence. Help for a repeatable flag without declared help
+text carries a synthesized note stating that it may be repeated. Reproduce
+with `cargo test -p coconsole --test repeatable_value_flags --locked`.
+Counts and negation remain undefined by this slice (Stage 03.21).
 
 Per-argument help text (#253, specified under plan 09.09) is declarative
 metadata, not extracted documentation and not post-processing of rendered

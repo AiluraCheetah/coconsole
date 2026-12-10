@@ -70,6 +70,7 @@ const fn option(
             short,
             aliases,
             required: matches!(mode, FlagMode::Value),
+            repeatable: false,
         },
         Validation::None,
     )

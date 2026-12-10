@@ -49,6 +49,7 @@ fn metadata_distinguishes_positions_named_flags_and_explicit_group() {
         CommandName::new("out"),
         InputKind::Flag {
             mode: FlagMode::Value,
+            repeatable: false,
             short: None,
             aliases: &[],
             required: true,
@@ -66,6 +67,7 @@ fn metadata_distinguishes_positions_named_flags_and_explicit_group() {
             CommandName::new("verbose"),
             InputKind::Flag {
                 mode: FlagMode::Value,
+                repeatable: false,
                 short: Some(ShortFlag::new('v').unwrap()),
                 aliases: &[CommandName::new("loud")],
                 required: true,
@@ -128,6 +130,7 @@ fn public_input_payload_contains_no_injected_types() {
             CommandName::new("verbose"),
             InputKind::Flag {
                 mode: FlagMode::Value,
+                repeatable: false,
                 short: Some(ShortFlag::new('v').unwrap()),
                 aliases: &[],
                 required: true,
@@ -175,6 +178,7 @@ fn duplicate_short_flags_are_rejected_without_shadowing() {
             CommandName::new("verbose"),
             InputKind::Flag {
                 mode: FlagMode::Value,
+                repeatable: false,
                 short: Some(ShortFlag::new('v').unwrap()),
                 aliases: &[],
                 required: true,
@@ -185,6 +189,7 @@ fn duplicate_short_flags_are_rejected_without_shadowing() {
             CommandName::new("version"),
             InputKind::Flag {
                 mode: FlagMode::Value,
+                repeatable: false,
                 short: Some(ShortFlag::new('v').unwrap()),
                 aliases: &[],
                 required: true,
@@ -204,6 +209,7 @@ fn alias_name_collisions_are_rejected_without_shadowing() {
             CommandName::new("verbose"),
             InputKind::Flag {
                 mode: FlagMode::Value,
+                repeatable: false,
                 short: None,
                 aliases: &[CommandName::new("name")],
                 required: true,
@@ -248,6 +254,7 @@ fn metadata_can_be_carried_as_command_declaration() {
         CommandName::new("tag"),
         InputKind::Flag {
             mode: FlagMode::Value,
+            repeatable: false,
             short: Some(match ShortFlag::new('t') {
                 Some(value) => value,
                 None => panic!("valid short"),
@@ -311,6 +318,7 @@ fn flag_input<'a>(name: &'a str, aliases: &'a [CommandName<'a>]) -> PublicInput<
         CommandName::new(name),
         InputKind::Flag {
             mode: FlagMode::Value,
+            repeatable: false,
             short: None,
             aliases,
             required: true,

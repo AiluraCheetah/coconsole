@@ -18,6 +18,10 @@ impl<T: core::str::FromStr> PreparedValueFlag<'_, T> {
     pub fn bind(self, raw: Option<FlagInput<'_>>) -> Result<T, CommandError> {
         match raw {
             Some(FlagInput::Value(value)) => parse_required(self.name, Some(value), "option", "--"),
+            Some(FlagInput::Values(_)) => Err(CommandError::invalid_usage(format!(
+                "option '--{}' cannot be used multiple times",
+                self.name
+            ))),
             Some(FlagInput::Present) => parse_required(self.name, None, "option", "--"),
             None => self
                 .default

@@ -15,6 +15,11 @@ fn greet(
     format!("name={name:?} output={output} jobs={jobs}")
 }
 
+#[command]
+fn seeded_optional(#[flag(default = "seed")] nickname: Option<String>) -> String {
+    format!("nickname={nickname:?}")
+}
+
 fn run(args: &[&str]) -> String {
     let app = Application::new("tool").root(greet::COMMAND).unwrap();
     let outcome = execute_root(&app, None, args).unwrap();
@@ -34,6 +39,30 @@ fn explicit_values_override_defaults_and_fill_optionals() {
     assert_eq!(
         run(&["tool", "--name", "ada", "--output", "json", "--jobs", "8"]),
         "name=Some(\"ada\") output=json jobs=8"
+    );
+}
+
+#[test]
+fn optional_flag_with_default_binds_some_of_the_default() {
+    let app = Application::new("tool")
+        .root(seeded_optional::COMMAND)
+        .unwrap();
+    let absent = execute_root(&app, None, ["tool"]).unwrap();
+    let SyncOutcome::Returned(value) = absent else {
+        panic!("expected native handler result");
+    };
+    assert_eq!(
+        *value.downcast::<String>().unwrap(),
+        "nickname=Some(\"seed\")"
+    );
+
+    let present = execute_root(&app, None, ["tool", "--nickname", "ada"]).unwrap();
+    let SyncOutcome::Returned(value) = present else {
+        panic!("expected native handler result");
+    };
+    assert_eq!(
+        *value.downcast::<String>().unwrap(),
+        "nickname=Some(\"ada\")"
     );
 }
 

@@ -18,6 +18,7 @@ const fn option(
         CommandName::new(name),
         InputKind::Flag {
             mode: FlagMode::Switch,
+            repeatable: false,
             short: match short {
                 Some(c) => ShortFlag::new(c),
                 None => None,

@@ -116,6 +116,7 @@ fn reserved_spellings_fail_preflight_in_the_scope_that_owns_them() {
             CommandName::new("assist"),
             InputKind::Flag {
                 mode: FlagMode::Switch,
+                repeatable: false,
                 short: None,
                 aliases: &[CommandName::new("help")],
                 required: false,
@@ -126,6 +127,7 @@ fn reserved_spellings_fail_preflight_in_the_scope_that_owns_them() {
             CommandName::new("verbose"),
             InputKind::Flag {
                 mode: FlagMode::Switch,
+                repeatable: false,
                 short: ShortFlag::new('V'),
                 aliases: &[],
                 required: false,

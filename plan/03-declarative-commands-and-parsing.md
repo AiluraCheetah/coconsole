@@ -1,7 +1,7 @@
 # Stage 03 — Declarative Commands & Parsing
 
 Status: in progress; original completion gate met for 03.01–03.17
-(audited in #122), pinned additions 03.20/03.21 pending. No dates or
+(audited in #122), pinned addition 03.21 pending. No dates or
 deadlines. Substage evidence is tracked in [Traceability](#traceability).
 
 ## Objective
@@ -70,7 +70,7 @@ rather than renumbering).
 | 03.16 | implemented | Actionable declarative compilation errors (#110); exact-diagnostic CI gate (#124), audit finding #120 remediated |
 | 03.17 | implemented | First integrated declarative facade fixture (#115), on synchronous execution (#113) and text-result normalization (#114); audit finding #119 remediated by #123 |
 | 03.18 | evidence separate | Compilation-cost benchmark (#90, #116); [experiment 03-18](../experiments/03-18-macro-build-cost/README.md), POC-13 |
-| 03.20 | pending | Repeatable value flags (#219 remainder); no repeated-occurrence implementation merged |
+| 03.20 | implemented | Repeatable value flags (#300); `Vec<T>`/`Option<Vec<T>>` binding with metadata cardinality, tests in `crates/coconsole/tests/repeatable_value_flags.rs` |
 | 03.21 | pending | Boolean negation pairs (#226); no negation declaration implementation merged |
 
 ## Completion gate

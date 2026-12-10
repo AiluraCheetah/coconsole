@@ -186,7 +186,8 @@ impl ShortFlag {
 pub enum FlagMode {
     /// Presence is true; omission is false. It consumes no value.
     Switch,
-    /// The option consumes one value of the declared Rust type.
+    /// The option consumes one value of the declared Rust type per
+    /// occurrence (repeatable options collect every occurrence).
     Value,
 }
 
@@ -207,6 +208,10 @@ pub enum InputKind<'a> {
         /// Switches and options with a declared default are not required;
         /// an absent optional value binds as `None`.
         required: bool,
+        /// Whether the option may occur repeatedly, collecting every
+        /// supplied value in invocation order instead of rejecting a
+        /// second occurrence. Only value-bearing options may set this.
+        repeatable: bool,
     },
     /// An explicit grouped-input declaration (`#[args]`).
     Group {

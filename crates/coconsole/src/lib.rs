@@ -171,6 +171,9 @@ pub mod __internal {
         Present,
         /// A named option was supplied with its raw value.
         Value(&'a str),
+        /// A repeatable named option was supplied with every raw value,
+        /// in invocation order.
+        Values(&'a [String]),
     }
 
     /// Binds a Boolean switch without interpreting text as a Boolean value.
@@ -178,9 +181,9 @@ pub mod __internal {
         match input {
             None => Ok(false),
             Some(FlagInput::Present) => Ok(true),
-            Some(FlagInput::Value(_)) => Err(CommandError::invalid_usage(format!(
-                "option '--{name}' does not take a value"
-            ))),
+            Some(FlagInput::Value(_)) | Some(FlagInput::Values(_)) => Err(
+                CommandError::invalid_usage(format!("option '--{name}' does not take a value")),
+            ),
         }
     }
 
@@ -191,6 +194,7 @@ pub mod __internal {
     ) -> Result<T, CommandError> {
         let value = match input {
             Some(FlagInput::Value(value)) => Some(value),
+            Some(FlagInput::Values(_)) => return Err(multiple_occurrences(name)),
             _ => None,
         };
         parse_required(name, value, "option", "--")
@@ -207,6 +211,7 @@ pub mod __internal {
             Some(FlagInput::Value(value)) => value.parse().map(Some).map_err(|_| {
                 CommandError::invalid_usage(format!("invalid value for option '--{name}'"))
             }),
+            Some(FlagInput::Values(_)) => Err(multiple_occurrences(name)),
             Some(FlagInput::Present) => parse_required::<T>(name, None, "option", "--").map(Some),
             None => Ok(None),
         }
@@ -222,11 +227,75 @@ pub mod __internal {
     ) -> Result<T, CommandError> {
         match input {
             Some(FlagInput::Value(value)) => parse_required(name, Some(value), "option", "--"),
+            Some(FlagInput::Values(_)) => Err(multiple_occurrences(name)),
             Some(FlagInput::Present) => parse_required(name, None, "option", "--"),
             None => default.parse().map_err(|_| {
                 CommandError::general(format!("invalid default for option '--{name}'"))
             }),
         }
+    }
+
+    /// Binds every occurrence of a repeatable value-bearing flag.
+    ///
+    /// Absence binds an empty collection; a supplied value must parse
+    /// for `T`, and values keep invocation order.
+    pub fn repeatable_flag<T: core::str::FromStr>(
+        name: &str,
+        input: Option<FlagInput<'_>>,
+    ) -> Result<Vec<T>, CommandError> {
+        match input {
+            None => Ok(Vec::new()),
+            Some(FlagInput::Value(value)) => value
+                .parse()
+                .map(|parsed| vec![parsed])
+                .map_err(|_| invalid_value(name)),
+            Some(FlagInput::Values(values)) => values
+                .iter()
+                .map(|value| value.parse().map_err(|_| invalid_value(name)))
+                .collect(),
+            Some(FlagInput::Present) => {
+                parse_required::<T>(name, None, "option", "--").map(|parsed| vec![parsed])
+            }
+        }
+    }
+
+    /// Binds an optional repeatable value-bearing flag.
+    ///
+    /// Absence binds `None`; any supplied occurrence binds `Some` of the
+    /// collected values in invocation order.
+    pub fn optional_repeatable_flag<T: core::str::FromStr>(
+        name: &str,
+        input: Option<FlagInput<'_>>,
+    ) -> Result<Option<Vec<T>>, CommandError> {
+        match input {
+            None => Ok(None),
+            Some(_) => repeatable_flag(name, input).map(Some),
+        }
+    }
+
+    /// Binds a repeatable value-bearing flag with a declared default.
+    ///
+    /// Absence binds a one-element collection holding the parsed default;
+    /// explicit occurrences replace the default entirely.
+    pub fn defaulted_repeatable_flag<T: core::str::FromStr>(
+        name: &str,
+        default: &str,
+        input: Option<FlagInput<'_>>,
+    ) -> Result<Vec<T>, CommandError> {
+        match input {
+            None => default.parse().map(|parsed| vec![parsed]).map_err(|_| {
+                CommandError::general(format!("invalid default for option '--{name}'"))
+            }),
+            Some(_) => repeatable_flag(name, input),
+        }
+    }
+
+    fn invalid_value(name: &str) -> CommandError {
+        CommandError::invalid_usage(format!("invalid value for option '--{name}'"))
+    }
+
+    fn multiple_occurrences(name: &str) -> CommandError {
+        CommandError::invalid_usage(format!("option '--{name}' cannot be used multiple times"))
     }
 
     pub(crate) fn parse_required<T: core::str::FromStr>(

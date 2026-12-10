@@ -83,8 +83,16 @@ when omitted (an explicit value wins). `#[flag(conflicts = [...])]` and
 `#[flag(requires = [...])]` project option relations into metadata and are
 validated before binding. This slice recognizes primitive `bool` syntax for
 switches, not type aliases. The parser fixture resolves spellings from
-canonical metadata and exercises the typed bridge; counts, negation and
-repeatable value flags are deferred.
+canonical metadata and exercises the typed bridge; counts and negation are
+deferred (Stage 03.21).
+
+Stage 03.20 adds repeatable value flags: `Vec<T>` collects every occurrence
+of the flag in invocation order (an absent flag binds an empty collection),
+`Option<Vec<T>>` binds `None` when absent, and a declared default seeds a
+one-element collection that explicit occurrences replace entirely. Metadata
+carries the repeatable cardinality and help renders it the way the
+specification describes; see the normative text in
+`docs/specifications/commands.md`.
 
 Stage 03.07 supports explicit groups made of named fields:
 

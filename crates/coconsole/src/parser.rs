@@ -122,7 +122,10 @@ pub enum ParseOutcome {
 pub struct Invocation {
     path: Vec<String>,
     positionals: Vec<String>,
-    options: BTreeMap<&'static str, Option<String>>,
+    /// Explicit options by canonical name: `None` is a switch supplied
+    /// without a value; `Some(values)` holds every supplied value in
+    /// invocation order (exactly one for a single-value flag).
+    options: BTreeMap<&'static str, Option<Vec<String>>>,
 }
 
 impl Invocation {
@@ -139,8 +142,9 @@ impl Invocation {
     /// Explicit option input by canonical name, regardless of argv spelling.
     pub fn option(&self, name: &str) -> Option<FlagInput<'_>> {
         self.options.get(name).map(|value| match value {
-            Some(value) => FlagInput::Value(value),
             None => FlagInput::Present,
+            Some(values) if values.len() == 1 => FlagInput::Value(&values[0]),
+            Some(values) => FlagInput::Values(values),
         })
     }
 }
@@ -196,7 +200,20 @@ impl Scope {
         }
         for input in &self.inputs {
             check_token(input.name().as_str())?;
-            if let InputKind::Flag { short, aliases, .. } = input.kind() {
+            if let InputKind::Flag {
+                mode,
+                repeatable,
+                short,
+                aliases,
+                ..
+            } = input.kind()
+            {
+                if repeatable && mode == FlagMode::Switch {
+                    return Err(CommandError::general(format!(
+                        "switch '--{}' cannot be repeatable",
+                        input.name().as_str()
+                    )));
+                }
                 let longs = core::iter::once(input.name()).chain(aliases.iter().copied());
                 for spelling in longs {
                     let spelling = spelling.as_str();
@@ -273,7 +290,15 @@ impl Scope {
             if matches.value_source(name) != Some(ValueSource::CommandLine) {
                 continue;
             }
-            if index < self.globals && invocation.options.contains_key(name) {
+            let repeatable = matches!(
+                input.kind(),
+                InputKind::Flag {
+                    mode: FlagMode::Value,
+                    repeatable: true,
+                    ..
+                }
+            );
+            if index < self.globals && !repeatable && invocation.options.contains_key(name) {
                 return Err(CommandError::invalid_usage(format!(
                     "global option '--{name}' may only be used once"
                 )));
@@ -282,9 +307,30 @@ impl Scope {
                 InputKind::Flag { mode, .. } => {
                     let value = match mode {
                         FlagMode::Switch => None,
-                        FlagMode::Value => matches.get_one::<String>(name).cloned(),
+                        FlagMode::Value if repeatable => Some(
+                            matches
+                                .get_many::<String>(name)
+                                .map(|values| values.cloned().collect())
+                                .unwrap_or_default(),
+                        ),
+                        FlagMode::Value => matches
+                            .get_one::<String>(name)
+                            .map(|value| vec![value.clone()]),
                     };
-                    invocation.options.insert(name, value);
+                    match value {
+                        // A repeatable flag projected at several levels
+                        // collects the occurrences of every level in order.
+                        Some(values) if repeatable => {
+                            let entry = invocation.options.entry(name).or_insert(Some(Vec::new()));
+                            match entry {
+                                Some(existing) => existing.extend(values),
+                                None => *entry = Some(values),
+                            }
+                        }
+                        value => {
+                            invocation.options.insert(name, value);
+                        }
+                    }
                 }
                 InputKind::Positional => invocation
                     .positionals
@@ -363,6 +409,17 @@ fn check_long(name: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
+fn repeatable_from(input: &PublicInput<'_>) -> bool {
+    matches!(
+        input.kind(),
+        InputKind::Flag {
+            mode: FlagMode::Value,
+            repeatable: true,
+            ..
+        }
+    )
+}
+
 fn needs_value(input: &PublicInput<'_>) -> bool {
     matches!(
         input.kind(),
@@ -387,6 +444,7 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
             short,
             aliases,
             required,
+            repeatable,
         } => {
             // Project each global on each node without Clap's global propagation:
             // that propagation discards the earlier explicit occurrence during a descent.
@@ -399,7 +457,11 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
             match mode {
                 FlagMode::Switch => arg.action(ArgAction::SetTrue),
                 FlagMode::Value => {
-                    let arg = arg.value_name(name).action(ArgAction::Set);
+                    let arg = arg.value_name(name).action(if repeatable {
+                        ArgAction::Append
+                    } else {
+                        ArgAction::Set
+                    });
                     match input.flag_rules().and_then(|rules| rules.default_value()) {
                         Some(default) => arg.default_value(default),
                         None if global => {
@@ -413,8 +475,13 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
         }
         InputKind::Group { .. } => unreachable!("scope inputs are flattened"),
     };
-    // Declared help text replaces any synthesized note for this input; inputs
-    // without declared text keep today's rendering exactly.
+    // Clap's Append rendering does not show that occurrences repeat, so a
+    // repeatable flag without any synthesized note carries one (declared
+    // help below still replaces it, as with the global-option note).
+    if repeatable_from(input) && arg.get_help().is_none() {
+        arg = arg.help("May be repeated; values are collected in invocation order");
+    }
+    // Declared help text replaces any synthesized note for this input.
     if let Some(help) = input.help() {
         arg = arg.help(help);
     }
@@ -433,6 +500,7 @@ mod tests {
             CommandName::new(name),
             InputKind::Flag {
                 mode: FlagMode::Value,
+                repeatable: false,
                 short: None,
                 aliases: &[],
                 required,
@@ -480,7 +548,7 @@ mod tests {
         let mut invocation = Invocation {
             path: Vec::new(),
             positionals: Vec::new(),
-            options: std::collections::BTreeMap::from([("local", Some("pre".to_string()))]),
+            options: std::collections::BTreeMap::from([("local", Some(vec!["pre".to_string()]))]),
         };
 
         scope
@@ -544,6 +612,7 @@ mod tests {
             CommandName::new("loud"),
             InputKind::Flag {
                 mode: FlagMode::Switch,
+                repeatable: false,
                 short: None,
                 aliases: &[],
                 required: true,

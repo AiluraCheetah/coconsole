@@ -20,6 +20,7 @@ const fn option(
             short: None,
             aliases: &[],
             required: matches!(mode, FlagMode::Value),
+            repeatable: false,
         },
         validation,
     )
