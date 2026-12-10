@@ -12,6 +12,8 @@
 //! - Panics retain natural Rust behavior and are not represented as command
 //!   errors here.
 
+use core::fmt;
+
 use crate::ApplicationIdentity;
 use crate::capability::{Availability, Capability, CapabilityBoundary};
 use crate::command::{AsyncInvoker, ExecutionMode, SyncInvoker};
@@ -175,6 +177,10 @@ impl<M, H> AsyncHook<M, H> {
     }
 }
 
+mod cancellation;
+
+pub use cancellation::CancellationToken;
+
 /// Invocation-scoped execution context for one selected command.
 ///
 /// The context is an owned value created for a single invocation and
@@ -191,14 +197,18 @@ impl<M, H> AsyncHook<M, H> {
 /// through the application's frozen registry, which adapters receive
 /// separately. There is no global or thread-local context: concurrent
 /// invocations each own a distinct value, so neither can observe or mutate
-/// the other's state.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// the other's metadata or phase. The cancellation token is the deliberate
+/// exception to clone independence: clones of one context share its token
+/// so participating work can request and observe the same cancellation,
+/// while distinct contexts own distinct tokens.
+#[derive(Clone)]
 pub struct ExecutionContext {
     identity: ApplicationIdentity,
     command_path: Vec<String>,
     mode: ExecutionMode,
     capabilities: Vec<CapabilityBoundary>,
     phase: LifecyclePhase,
+    cancellation: CancellationToken,
 }
 
 impl ExecutionContext {
@@ -216,6 +226,7 @@ impl ExecutionContext {
             mode,
             capabilities,
             phase,
+            cancellation: CancellationToken::new(),
         }
     }
 
@@ -268,6 +279,43 @@ impl ExecutionContext {
         } else {
             false
         }
+    }
+
+    /// The cooperative cancellation token for this invocation.
+    ///
+    /// The returned clone shares its state with this context's token:
+    /// cancelling through any clone is observable through all of them.
+    /// Distinct contexts own distinct tokens, so concurrent invocations
+    /// cannot cancel each other.
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.cancellation.clone()
+    }
+}
+
+impl PartialEq for ExecutionContext {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity == other.identity
+            && self.command_path == other.command_path
+            && self.mode == other.mode
+            && self.capabilities == other.capabilities
+            && self.phase == other.phase
+            && self.cancellation == other.cancellation
+    }
+}
+
+impl Eq for ExecutionContext {}
+
+impl fmt::Debug for ExecutionContext {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ExecutionContext")
+            .field("identity", &self.identity)
+            .field("command_path", &self.command_path)
+            .field("mode", &self.mode)
+            .field("capabilities", &self.capabilities)
+            .field("phase", &self.phase)
+            .field("cancellation", &self.cancellation)
+            .finish()
     }
 }
 
@@ -348,7 +396,10 @@ impl<V> LifecycleOutcome<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExecutionContext, HookKind, LifecycleOutcome, LifecyclePhase, SecondaryFailure};
+    use super::{
+        CancellationToken, ExecutionContext, HookKind, LifecycleOutcome, LifecyclePhase,
+        SecondaryFailure,
+    };
     use crate::ApplicationIdentity;
     use crate::capability::{Availability, Capability, CapabilityBoundary};
     use crate::command::ExecutionMode;
@@ -648,11 +699,151 @@ mod tests {
     fn clone_owns_its_state_and_context_is_send_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<ExecutionContext>();
+        assert_send_sync::<CancellationToken>();
 
         let mut original = make_context("app", &["leaf"], ExecutionMode::Sync);
         let clone = original.clone();
         assert!(original.set_phase(LifecyclePhase::Finally));
         assert_eq!(original.phase(), LifecyclePhase::Finally);
         assert_eq!(clone.phase(), LifecyclePhase::Before);
+    }
+
+    struct CountingWaker(std::sync::atomic::AtomicUsize);
+
+    impl std::task::Wake for CountingWaker {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn token_clone_cancel_is_observed_by_every_clone() {
+        let token = CancellationToken::new();
+        let clone = token.clone();
+        assert!(!token.is_cancelled());
+        assert!(!clone.is_cancelled());
+
+        clone.cancel();
+        clone.cancel();
+
+        assert!(token.is_cancelled());
+        assert!(clone.is_cancelled());
+    }
+
+    #[test]
+    fn cancelled_future_is_ready_once_cancelled_and_wakes_waiters() {
+        use std::future::Future;
+        use std::sync::atomic::Ordering;
+        use std::task::{Context, Poll};
+
+        let token = CancellationToken::new();
+        let waker_state =
+            std::sync::Arc::new(CountingWaker(std::sync::atomic::AtomicUsize::new(0)));
+        let waker = std::task::Waker::from(waker_state.clone());
+        let mut waiter_context = Context::from_waker(&waker);
+        let mut cancelled = Box::pin(token.cancelled());
+
+        assert!(matches!(
+            cancelled.as_mut().poll(&mut waiter_context),
+            Poll::Pending
+        ));
+        assert_eq!(waker_state.0.load(Ordering::SeqCst), 0);
+
+        token.cancel();
+
+        assert_eq!(waker_state.0.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            cancelled.as_mut().poll(&mut waiter_context),
+            Poll::Ready(())
+        ));
+    }
+
+    #[test]
+    fn dropped_waiter_future_deregisters_its_waker() {
+        use std::future::Future;
+        use std::sync::atomic::Ordering;
+        use std::task::{Context, Poll};
+
+        let token = CancellationToken::new();
+        let dropped_state =
+            std::sync::Arc::new(CountingWaker(std::sync::atomic::AtomicUsize::new(0)));
+        let live_state = std::sync::Arc::new(CountingWaker(std::sync::atomic::AtomicUsize::new(0)));
+
+        {
+            let mut dropped = Box::pin(token.cancelled());
+            let dropped_waker = std::task::Waker::from(dropped_state.clone());
+            assert!(matches!(
+                dropped
+                    .as_mut()
+                    .poll(&mut Context::from_waker(&dropped_waker)),
+                Poll::Pending
+            ));
+        }
+
+        let mut live = Box::pin(token.cancelled());
+        let live_waker = std::task::Waker::from(live_state.clone());
+        assert!(matches!(
+            live.as_mut().poll(&mut Context::from_waker(&live_waker)),
+            Poll::Pending
+        ));
+
+        token.cancel();
+
+        assert_eq!(dropped_state.0.load(Ordering::SeqCst), 0);
+        assert_eq!(live_state.0.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn dropping_one_waiter_keeps_a_sibling_sharing_the_waker_registered() {
+        use std::future::Future;
+        use std::task::{Context, Poll};
+
+        let token = CancellationToken::new();
+        let shared_state =
+            std::sync::Arc::new(CountingWaker(std::sync::atomic::AtomicUsize::new(0)));
+        let shared_waker = std::task::Waker::from(shared_state.clone());
+
+        let mut first = Box::pin(token.cancelled());
+        let mut second = Box::pin(token.cancelled());
+        let mut context = Context::from_waker(&shared_waker);
+        assert!(matches!(first.as_mut().poll(&mut context), Poll::Pending));
+        assert!(matches!(second.as_mut().poll(&mut context), Poll::Pending));
+
+        drop(first);
+        token.cancel();
+
+        // The surviving sibling was still registered under its own id, so
+        // cancellation woke the shared task waker instead of nobody.
+        assert!(shared_state.0.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+        assert!(matches!(
+            second.as_mut().poll(&mut context),
+            Poll::Ready(())
+        ));
+    }
+
+    #[test]
+    fn context_clones_share_the_token_but_not_phase_state() {
+        let original = make_context("app", &["leaf"], ExecutionMode::Sync);
+        let mut clone = original.clone();
+        assert_eq!(original, clone);
+        assert!(!clone.cancellation_token().is_cancelled());
+
+        original.cancellation_token().cancel();
+
+        assert!(clone.cancellation_token().is_cancelled());
+        assert!(clone.set_phase(LifecyclePhase::Finally));
+        assert_eq!(original.phase(), LifecyclePhase::Before);
+    }
+
+    #[test]
+    fn distinct_contexts_own_distinct_unrelated_tokens() {
+        let first = make_context("app", &["leaf"], ExecutionMode::Sync);
+        let second = make_context("app", &["leaf"], ExecutionMode::Sync);
+        assert_ne!(first, second);
+
+        first.cancellation_token().cancel();
+
+        assert!(first.cancellation_token().is_cancelled());
+        assert!(!second.cancellation_token().is_cancelled());
     }
 }
