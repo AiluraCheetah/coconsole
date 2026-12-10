@@ -79,37 +79,11 @@ fixtures:
 test-tools:
 	cargo test --locked --manifest-path crates/coconsole-internal-tools/Cargo.toml
 
-# Thresholds and flags come from rust-code-analysis.toml.
+# Flags mirror the CI analysis job in ci.yml.
 code-analysis:
-	printf '%s\n' \
-	  'import json, pathlib, shutil, subprocess, sys, tomllib' \
-	  'cfg = tomllib.loads(pathlib.Path("rust-code-analysis.toml").read_text(encoding="utf-8"))' \
-	  'a, t = cfg["analysis"], cfg["thresholds"]' \
-	  'out = pathlib.Path(a["output-dir"])' \
-	  'if out.exists(): shutil.rmtree(out)' \
-	  'out.mkdir(parents=True)' \
-	  'args = ["rust-code-analysis-cli", "-m", "-O", a["format"]]' \
-	  'args += ["--pr"] if a.get("pretty") else []' \
-	  'for p in a["paths"]: args += ["-p", p]' \
-	  'for x in a["excludes"]: args += ["-X", x]' \
-	  'args += ["-o", str(out)]' \
-	  'r = subprocess.run(args, capture_output=True, text=True)' \
-	  'if r.returncode: print(r.stderr or r.stdout, file=sys.stderr); sys.exit(2)' \
-	  'files = sorted(out.rglob("*.json"))' \
-	  'if not files: sys.exit("rust-code-analysis-cli produced no metrics")' \
-	  'def metric(d, *ks):' \
-	  '    v = d' \
-	  '    for k in ks: v = v.get(k, 0) if isinstance(v, dict) else 0' \
-	  '    return v or 0' \
-	  'bad = []' \
-	  'for f in files:' \
-	  '    m = json.loads(f.read_text(encoding="utf-8"))["metrics"]' \
-	  '    checks = [("cognitive", metric(m, "cognitive", "sum"), ">", t["cognitive"]), ("cyclomatic", metric(m, "cyclomatic", "sum"), ">", t["cyclomatic"]), ("sloc", metric(m, "loc", "sloc"), ">", t["sloc"]), ("maintainability", metric(m, "mi", "mi_original"), "<", t["maintainability"])]' \
-	  '    hits = [f"{n}={v}{op}{lim}" for n, v, op, lim in checks if (v > lim if op == ">" else v < lim)]' \
-	  '    if hits: bad.append(f"{f}: " + " ".join(hits))' \
-	  'print("\n".join(bad) if bad else "All configured thresholds passed.")' \
-	  'sys.exit(1 if bad else 0)' \
-	  | python3 -
+	rm -rf target/rust-code-analysis
+	mkdir -p target/rust-code-analysis
+	rust-code-analysis-cli -m -O json --pr -p crates -X '**/target/**' -X '**/tests/**' -X '**/tests.rs' -X '**/tests/fixtures/**' -o target/rust-code-analysis
 
 check-md-full:
 	$(RUMDL) check .

@@ -6,7 +6,7 @@
 | --- | --- |
 | Rust quality | Formatting, strict Clippy, architecture fixtures, and exact downstream macro diagnostics on Linux |
 | Rust build and test (linux/windows) | Pinned stable toolchain, locked workspace check and test with defaults, separate minimal facade check and test; the macOS matrix leg is currently commented out |
-| Rust code analysis | Per-file code-metrics ratchet on Linux, for Rust source/manifest changes; thresholds live in `rust-code-analysis.toml` and are mirrored as job inputs in `ci.yml` |
+| Rust code analysis | Per-file code-metrics ratchet on Linux, for Rust source/manifest changes; thresholds are job inputs in `ci.yml` (local inspection via `make code-analysis`) |
 | Markdown (rumdl) | `rumdl check` over all Markdown on Linux, for Markdown/config changes; MD013 line length is disabled until its baseline is calibrated in `.rumdl.toml` |
 | CI gate | Stable result that passes only if every applicable lane passes; lanes skipped for drafts or unchanged areas do not block |
 
