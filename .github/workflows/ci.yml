@@ -122,7 +122,7 @@ jobs:
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   build:
-    name: Rust build and test (${{ matrix.platform }})
+    name: Rust build and test
     if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
     needs: [changes]
     strategy:
