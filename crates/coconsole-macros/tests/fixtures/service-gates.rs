@@ -17,10 +17,10 @@ fn disabled_nested() -> Database {
 }
 
 fn main() {
-    // Check the constructor and descriptor separately so a leaked companion cannot pass.
+    // The constructor and descriptor are checked separately so a leaked companion cannot pass.
     disabled();
     let _ = disabled::SERVICE;
-    // Repeat the two lookups for a nested conditional declaration.
+    // The two lookups are repeated for a nested conditional declaration.
     disabled_nested();
     let _ = disabled_nested::SERVICE;
 }

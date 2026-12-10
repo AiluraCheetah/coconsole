@@ -256,10 +256,9 @@ fn parse_module_list(input: ParseStream) -> syn::Result<Vec<Path>> {
     Ok(paths)
 }
 
-/// `compose_services![mod1, mod2, …]`
-/// expands to `Services::compose` registering each module's generated
-/// `register_all`. Proc-macro form avoids macro_rules path-fragment
-/// follow restrictions around `::register_all`.
+/// Composes a frozen service registry from the listed modules, registering
+/// each module's generated `register_all`. The proc-macro form avoids
+/// `macro_rules` path-fragment follow restrictions around `::register_all`.
 pub fn compose_services(input: TokenStream) -> TokenStream {
     let expanded = (|| -> syn::Result<TokenStream2> {
         let parsed: Vec<Path> = syn::parse::Parser::parse2(
@@ -279,9 +278,8 @@ pub fn compose_services(input: TokenStream) -> TokenStream {
         .into()
 }
 
-/// `compose_hooks![mod1, mod2, …]`
-/// expands to a validated `HookSet` with composition errors mapped
-/// into `CompositionError`.
+/// Composes a validated `HookSet` from the listed modules, mapping
+/// composition errors into `CompositionError`.
 pub fn compose_hooks(input: TokenStream) -> TokenStream {
     let expanded = (|| -> syn::Result<TokenStream2> {
         let parsed: Vec<Path> = syn::parse::Parser::parse2(

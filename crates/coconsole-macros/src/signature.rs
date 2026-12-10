@@ -1,4 +1,4 @@
-//! Classify syntax without resolving Rust types or building adapters.
+//! Classifies syntax without resolving Rust types or building adapters.
 
 use syn::{Attribute, FnArg, Ident, Pat, Result, ReturnType, Signature, Type};
 
@@ -24,14 +24,14 @@ pub(crate) struct Parameter<'a> {
     pub(crate) name: &'a Ident,
     pub(crate) ty: &'a Type,
     pub(crate) source: Source,
-    /// Preserve marker arguments for the feature that owns their grammar.
+    /// The marker arguments preserved for the feature that owns their grammar.
     pub(crate) marker: Option<&'a Attribute>,
 }
 
 pub(crate) enum Return<'a> {
     ImplicitUnit,
-    /// Preserve the declared type unchanged; Rust must resolve its identity
-    /// and check compatibility, including aliases and relative paths.
+    /// The declared type preserved unchanged, with its identity resolved and
+    /// compatibility checked by Rust, including aliases and relative paths.
     Declared(&'a Type),
 }
 
@@ -199,11 +199,11 @@ pub(crate) fn input_marker<'a>(
     Ok((source, marker))
 }
 
-/// Whether the declared type names `CancellationToken` as its final path
-/// segment. Aliases are deliberately not resolved: the marker contract is
-/// that the parameter is written with the token type itself (in any
-/// qualified spelling), so a same-named user service cannot be mistaken
-/// for the invocation token.
+/// Returns whether the declared type names `CancellationToken` as its final
+/// path segment. Aliases are not resolved: the marker contract is that the
+/// parameter is written with the token type itself (in any qualified
+/// spelling), so a same-named user service cannot be mistaken for the
+/// invocation token.
 pub(crate) fn is_cancellation_token_type(ty: &Type) -> bool {
     let Type::Path(type_path) = ungroup(ty) else {
         return false;

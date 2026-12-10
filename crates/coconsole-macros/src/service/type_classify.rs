@@ -1,5 +1,4 @@
-//! Dependency type classification extracted from `service` to keep
-//! that module under the code-analysis size gate.
+//! Classifies dependency types for service injection.
 
 use syn::Type;
 
@@ -68,7 +67,8 @@ pub(super) fn option_inner(ty: &Type) -> Option<&Type> {
     let syn::GenericArgument::Type(inner) = args.args.first()? else {
         return None;
     };
-    // Accept Option<T>, std::option::Option<T>, core::option::Option<T>.
+    // Accepted spellings are `Option<T>`, `std::option::Option<T>`, and
+    // `core::option::Option<T>`.
     let segments = &path.path.segments;
     let is_option = segments.len() == 1
         || (segments.len() == 3
@@ -106,7 +106,7 @@ pub(super) fn result_parts(ty: &Type) -> Option<(Type, Type)> {
         syn::GenericArgument::Type(ty) => ty.clone(),
         _ => return None,
     };
-    // Require an explicit error type argument.
+    // An explicit error type argument is required.
     let error = match iter.next()? {
         syn::GenericArgument::Type(ty) => ty.clone(),
         _ => return None,

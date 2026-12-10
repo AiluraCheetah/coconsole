@@ -1,4 +1,4 @@
-//! Wire the analyzed signature and typed descriptor behind the public attribute.
+//! Wires the analyzed signature and typed descriptor behind the public attribute.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -15,7 +15,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let analysis = signature::analyze(sig)?;
     let public_inputs = inputs::collect(&analysis.parameters)?;
 
-    // Preserve the authored Rust identity even when the CLI spelling is explicit.
+    // The authored Rust identity is preserved even when the CLI spelling is explicit.
     let raw = name.to_string();
     let declared = raw.strip_prefix("r#").unwrap_or(&raw);
     let parts = declared.split('_');
@@ -145,7 +145,8 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     })
 }
 
-/// A composition-site declaration pointing to an existing generated descriptor.
+/// Generates a composition-site declaration pointing to an existing generated
+/// descriptor.
 pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result<TokenStream> {
     if !matches!(item.fields, syn::Fields::Unit)
         || !item.generics.params.is_empty()

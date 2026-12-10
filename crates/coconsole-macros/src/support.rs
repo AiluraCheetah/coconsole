@@ -7,17 +7,17 @@ use syn::{
     Attribute, Error, Ident, Meta, Path, Result, Token, Type, parse::Parser, punctuated::Punctuated,
 };
 
-/// Parse comma-separated Rust metadata without assigning command semantics.
+/// Parses comma-separated Rust metadata without assigning command semantics.
 pub(crate) fn parse_options(input: TokenStream) -> Result<Punctuated<Meta, Token![,]>> {
     Punctuated::parse_terminated.parse2(input)
 }
 
-/// Point to the input node rather than to the generated adapter.
+/// Points to the input node rather than to the generated adapter.
 pub(crate) fn unsupported(input: &impl ToTokens, message: &str) -> Error {
     Error::new_spanned(input, message)
 }
 
-/// Forward only `cfg` and nested `cfg_attr` gates to a generated companion,
+/// Forwards only `cfg` and nested `cfg_attr` gates to a generated companion,
 /// so a gated declaration removes its companion with it.
 pub(crate) fn conditional_attrs(attrs: &[Attribute]) -> Result<Vec<TokenStream>> {
     attrs
@@ -48,7 +48,7 @@ fn conditional_meta(meta: &Meta) -> Result<Option<TokenStream>> {
     Ok((!nested.is_empty()).then(|| quote!(cfg_attr(#condition, #(#nested),*))))
 }
 
-/// Strip top-level parentheses and macro token groups from a type.
+/// Strips top-level parentheses and macro token groups from a type.
 pub(crate) fn ungroup(mut ty: &Type) -> &Type {
     loop {
         ty = match ty {
@@ -59,9 +59,10 @@ pub(crate) fn ungroup(mut ty: &Type) -> &Type {
     }
 }
 
-/// Whether any of `tys` mentions `Rc` as a path segment or generic argument.
-/// Conservative `Send` heuristic for generated async wrappers: an `Rc`
-/// dependency held across an await would make the wrapper future `!Send`.
+/// Returns whether any of `tys` mentions `Rc` as a path segment or generic
+/// argument. The conservative `Send` heuristic for generated async wrappers
+/// treats an `Rc` dependency held across an await as making the wrapper
+/// future `!Send`.
 pub(crate) fn any_type_mentions_rc(tys: &[Type]) -> bool {
     tys.iter().any(type_mentions_rc)
 }
@@ -92,14 +93,10 @@ fn path_mentions_rc(path: &Path) -> bool {
         })
 }
 
-/// Whether a trait-object type (e.g. `dyn Read + Send + Sync`) carries both
-/// auto-trait bounds as written. Used only to decide whether a synchronous
-/// constructor's binding also registers an async resolver: written bounds
-/// prove the object may cross the async boundary. Mode selection itself is
-/// not syntactic — generated async code always calls the async trait API
-/// and the container dispatches on the registered resolver, so
-/// supertrait-inherited bounds (`trait Read: Send + Sync`) and plain
-/// `dyn Read` under a sync constructor both resolve correctly.
+/// Returns whether a trait-object type (e.g. `dyn Read + Send + Sync`) carries
+/// both auto-trait bounds as written. Used only to decide whether a
+/// synchronous constructor's binding also registers an async resolver: written
+/// bounds prove the object may cross the async boundary.
 pub(crate) fn trait_object_is_thread_safe(ty: &Type) -> bool {
     let Type::TraitObject(object) = ungroup(ty) else {
         return false;
@@ -117,7 +114,7 @@ pub(crate) fn trait_object_is_thread_safe(ty: &Type) -> bool {
     send && sync
 }
 
-/// Resolve the consumer's Cargo alias and generate an absolute extern path.
+/// Resolves the consumer's Cargo alias and generates an absolute extern path.
 pub(crate) fn facade_path(span: Span) -> Result<Path> {
     let found = crate_name("coconsole").map_err(|error| {
         Error::new(
@@ -129,8 +126,9 @@ pub(crate) fn facade_path(span: Span) -> Result<Path> {
     match found {
         FoundCrate::Itself => Ok(syn::parse_quote_spanned!(span=> crate)),
         FoundCrate::Name(name) => {
-            // Parse instead of calling Ident::new_raw: special identifiers
-            // such as `self` must produce a diagnostic rather than a panic.
+            // Parsing replaces a direct `Ident::new_raw` call: special
+            // identifiers such as `self` must produce a diagnostic rather than
+            // a panic.
             let mut alias = syn::parse_str::<Ident>(&name)
                 .or_else(|_| syn::parse_str::<Ident>(&format!("r#{name}")))
                 .map_err(|_| Error::new(span, format!("invalid coconsole Cargo alias: {name}")))?;

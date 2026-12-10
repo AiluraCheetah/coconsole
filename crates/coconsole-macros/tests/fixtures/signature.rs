@@ -15,7 +15,7 @@ fn sync(#[arg] mut value: Arg, #[flag] flag: bool, #[args] group: Options, servi
     let _ = (value, group);
 }
 
-// Keep the async mode and original return alias instead of guessing their meaning.
+// The async handler preserves its async mode and original return alias as written.
 #[signature_probe("Async;Reply;service:Injected:Arg:")]
 async fn asynchronous(service: Arg) -> Reply {
     let _ = service;

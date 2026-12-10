@@ -1,4 +1,4 @@
-//! Generate metadata and typed binders from the same analyzed input list.
+//! Generates metadata and typed binders from the same analyzed input list.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
@@ -202,7 +202,7 @@ fn default_literal(pair: &syn::MetaNameValue) -> Result<LitStr> {
     Ok(LitStr::new(&raw, pair.value.span()))
 }
 
-/// The binding type inside `Option<T>`, when the whole type is that path.
+/// Returns the binding type inside `Option<T>`, when the whole type is that path.
 fn option_argument(ty: &Type) -> Option<&Type> {
     let Type::Path(path) = support::ungroup(ty) else {
         return None;
@@ -228,7 +228,7 @@ fn option_argument(ty: &Type) -> Option<&Type> {
     }
 }
 
-/// The element type inside `Vec<T>`, when the whole type is that path.
+/// Returns the element type inside `Vec<T>`, when the whole type is that path.
 fn vec_argument(ty: &Type) -> Option<&Type> {
     let Type::Path(path) = support::ungroup(ty) else {
         return None;
@@ -256,7 +256,7 @@ fn vec_argument(ty: &Type) -> Option<&Type> {
     }
 }
 
-/// The element type of a repeatable flag type: `Vec<T>` or `Option<Vec<T>>`.
+/// Returns the element type of a repeatable flag type: `Vec<T>` or `Option<Vec<T>>`.
 fn repeatable_element(ty: &Type) -> Option<&Type> {
     vec_argument(ty).or_else(|| option_argument(ty).and_then(vec_argument))
 }
@@ -372,7 +372,7 @@ fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
     ) #rules #help)
 }
 
-/// Validate declared flag rules before any parameter is bound.
+/// Validates declared flag rules before any parameter is bound.
 fn flag_rules_check(flags: &[&Input<'_>], lookup: &Ident, facade: &Path) -> TokenStream {
     let declared = flags.iter().any(|input| {
         matches!(
@@ -412,7 +412,7 @@ pub(crate) fn strip_markers(function: &mut ItemFn) {
     }
 }
 
-/// Generate the approved execution path; other signatures remain valid
+/// Generates the execution path; other signatures remain valid
 /// declarations. Unannotated params resolve from the frozen registry
 /// (owned=transient, `Arc`=singleton, `Arc<dyn>`=binding, `Option`=optional);
 /// async handlers resolve through the async paths when polled.
@@ -440,7 +440,7 @@ pub(crate) fn async_adapter(
     adapter_impl(inputs, analysis, facade, handler, true)
 }
 
-/// Base resolution method and trait-generic flag for one dependency shape.
+/// Returns the base resolution method and trait-generic flag for one dependency shape.
 pub(crate) fn dependency_base(
     kind: DepKind,
     ownership: DepOwnership,
@@ -492,7 +492,7 @@ fn adapter_impl(
         let identity = quote! {
             #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
         };
-        // Erase trait failures first (not necessarily Send + Sync).
+        // Trait failures are erased first (not necessarily Send + Sync).
         let map_err = if is_dyn_trait(&service_ty) {
             quote! {
                 |error| #facade::__internal::resolve_service_error(
@@ -648,8 +648,8 @@ fn adapter_impl(
     };
 
     if asynchronous {
-        // Bind opted-in globals before the `Send` future captures them: the
-        // boxed value is not `Send`. A failed downcast reports at binding.
+        // Opted-in globals are bound before the `Send` future captures them:
+        // the boxed value is not `Send`. A failed downcast reports at binding.
         let globals_prebound = if wants_globals {
             let ty = globals_param.expect("globals parameter").ty;
             quote! {

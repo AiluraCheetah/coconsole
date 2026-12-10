@@ -1,6 +1,6 @@
 use ::renamed_facade::command;
 
-// A parameter cannot be both positional and named; diagnose the later marker.
+// A parameter cannot be both positional and named; the later marker is diagnosed.
 #[command]
 fn conflicting(
     #[arg]

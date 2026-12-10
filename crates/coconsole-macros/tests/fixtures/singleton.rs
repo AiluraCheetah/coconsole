@@ -1,4 +1,4 @@
-// Re-export through an intermediate module to exercise renamed facade paths.
+// The `api` module re-exports `singleton` so renamed facade paths are exercised.
 mod api {
     pub use ::renamed_facade::singleton;
 }
@@ -6,7 +6,7 @@ mod api {
 mod services {
     use crate::api::singleton;
 
-    // The fixture harness aliases the facade crate as `renamed_facade`.
+    // A renamed `renamed_facade` shadows the facade crate.
     mod renamed_facade {
         mod __internal {}
     }
@@ -25,7 +25,7 @@ mod services {
         Store { name: "store" }
     }
 
-    // Keep cfg attributes on generated companions; this constructor must be removed.
+    // The generated companions keep the `cfg` attributes, and this constructor is removed.
     #[cfg(any())]
     #[singleton]
     pub fn disabled() -> Store {

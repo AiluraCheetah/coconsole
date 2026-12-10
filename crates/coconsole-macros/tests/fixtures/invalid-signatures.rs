@@ -1,6 +1,6 @@
 use coconsole_macro_probe::signature_probe;
 
-// Generic handlers are outside the supported adapter signature; identify the generic list.
+// Generic handlers are outside the supported adapter signature; the generic list is identified.
 #[signature_probe("")]
 fn generic<T>() {}
 
@@ -16,7 +16,7 @@ unsafe fn unsafe_handler() {}
 #[signature_probe("")]
 fn destructured((a, b): (u32, u32)) {}
 
-// Report the second input source marker rather than guessing which one wins.
+// The second input source marker is reported instead of either marker being selected.
 #[signature_probe("")]
 fn ambiguous(#[arg] #[flag] value: bool) {}
 

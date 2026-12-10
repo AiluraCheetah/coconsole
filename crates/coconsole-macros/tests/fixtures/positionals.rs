@@ -3,14 +3,14 @@ use std::cell::Cell;
 
 struct Recorder<'a>(&'a Cell<u32>);
 
-// Interleave an injected service to catch changes to positional order or public metadata.
+// An injected service is interleaved to catch changes to positional order or public metadata.
 #[command]
 fn transfer(#[arg] origin: String, recorder: Recorder<'static>, #[arg] count: u16) -> String {
     recorder.0.set(recorder.0.get() + 1);
     format!("{origin}:{count}")
 }
 
-// Isolated parser entry point until the production Clap adapter exists.
+// The parser entry point for the `transfer` command in this fixture.
 fn run<'a>(
     argv: impl IntoIterator<Item = &'a str>,
     recorder: Recorder<'static>,

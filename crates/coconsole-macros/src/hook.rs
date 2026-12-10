@@ -1,6 +1,6 @@
-//! Expand a lifecycle hook attribute into a preserved function and descriptor.
+//! Expands a lifecycle hook attribute into a preserved function and descriptor.
 //!
-//! The supported signature is deliberately the evidenced subset shared with
+//! The supported signature is the subset shared with
 //! commands and services: a sync or async function taking no parameters, or
 //! owned dependency parameters only (no CLI markers, no borrowed parameters)
 //! plus at most one `#[cancellation]` token parameter, returning
@@ -169,15 +169,14 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
     })
 }
 
-/// Generate the erased adapter for one hook. Resolution mirrors the command
+/// Generates the erased adapter for one hook. Resolution mirrors the command
 /// injection paths (`inputs::adapter_impl`): each dependency parameter is
 /// classified by `service::dependency_kind`, resolved from the frozen
 /// registry by parameter-name identity, and a sync hook additionally runs
 /// the same sync-handler precheck commands run before any service is
 /// constructed. A `#[cancellation]` parameter instead receives a clone of
 /// the adapter's token argument and never enters registry resolution or
-/// the sync precheck. No invocation or context is passed
-/// (see S7 in `odd/tasks/generated-lifecycle-hook-adapters.md`).
+/// the sync precheck. No invocation or context is passed.
 fn adapter(
     params: &[HookParameter],
     facade: &Path,
@@ -186,6 +185,7 @@ fn adapter(
     asynchronous: bool,
     infallible: bool,
 ) -> syn::Result<TokenStream> {
+    // See S7 in `odd/tasks/generated-lifecycle-hook-adapters.md`.
     let services = inputs::fresh_local("services");
     let cancellation = inputs::fresh_local("cancellation");
     let found = inputs::fresh_local("services_found");
@@ -267,8 +267,8 @@ fn adapter(
         resolutions.push(resolve);
     }
 
-    // Infallible hooks return `()`; wrap the
-    // call so the adapter still yields `Result<(), CommandError>`.
+    // Infallible hooks return `()`; the call is wrapped so the adapter
+    // still yields `Result<(), CommandError>`.
     let call = quote!(#handler(#(#locals),*));
     let ok_unit = quote!(::core::result::Result::<(), #facade::__internal::CommandError>::Ok(()));
     let tail = match (asynchronous, infallible) {
@@ -527,9 +527,8 @@ fn is_hook_result(ty: &Type) -> bool {
     unit_ok && error_ok
 }
 
-/// Hook-worded counterpart of the service explicit-type check. The wording
-/// is part of each attribute's diagnostic contract, so it cannot reuse the
-/// command- or service-worded helpers.
+/// Requires an explicit type for a hook parameter, with wording that is
+/// part of the attribute's diagnostic contract.
 fn require_explicit_hook_type(ty: &Type) -> syn::Result<()> {
     match support::ungroup(ty) {
         Type::ImplTrait(_) | Type::Infer(_) | Type::Macro(_) | Type::Verbatim(_) => {

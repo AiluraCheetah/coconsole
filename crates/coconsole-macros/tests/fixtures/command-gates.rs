@@ -17,10 +17,10 @@ mod private_scope {
 }
 
 fn main() {
-    // Check the handler and descriptor separately so a leaked companion cannot pass.
+    // The handler and descriptor are checked separately so a leaked companion cannot pass.
     disabled();
     let _ = disabled::COMMAND;
-    // Repeat the two lookups for a nested conditional declaration.
+    // The two lookups are repeated for a nested conditional declaration.
     disabled_nested();
     let _ = disabled_nested::COMMAND;
     // A caller outside the defining module cannot access its private descriptor.

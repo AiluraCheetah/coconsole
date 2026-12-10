@@ -12,7 +12,7 @@ fn build(#[flag(short = 'j')] jobs: u16, service: Service, #[flag] release: bool
     (jobs, release)
 }
 
-// Resolve spellings from generated metadata instead of hard-coding fixture aliases.
+// Spellings are resolved from generated metadata instead of fixture aliases being hard-coded.
 fn run(args: &[&str]) -> Result<(u16, bool), CommandError> {
     let declaration = build::COMMAND.__typed();
     let inputs = declaration.declaration().meta().inputs();
@@ -75,7 +75,7 @@ fn main() {
     assert_eq!(run(&["-j", "8", "--release"]).unwrap(), (8, true));
     // An omitted Boolean switch binds false without consuming a value.
     assert_eq!(run(&["-j", "8"]).unwrap(), (8, false));
-    // Reject text that cannot be converted to the declared numeric type.
+    // Text that cannot be converted to the declared numeric type is rejected.
     assert_eq!(
         run(&["-j", "nope"]).unwrap_err().message(),
         "invalid value for option '--jobs'"
@@ -95,7 +95,7 @@ fn main() {
         run(&["-j", "8", "--no-release"]).unwrap_err().exit_code(),
         2
     );
-    // Reject a supplied Boolean value even if a future parser hands it to the binder.
+    // A supplied Boolean value is rejected by the binder.
     let unexpected_value = build::COMMAND
         .__parse_flags(|name| match name {
             "jobs" => Some(FlagInput::Value("8")),

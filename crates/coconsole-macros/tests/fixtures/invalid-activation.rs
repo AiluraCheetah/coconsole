@@ -1,11 +1,11 @@
 use renamed_facade::{Args, command};
 
-// Diagnose the second direct activation, not the generated companion module.
+// The diagnostic identifies the second direct activation, not the generated companion module.
 #[command]
 #[command]
 fn twice() {}
 
-// Detect qualified activation through the consumer's Cargo dependency alias.
+// Qualified activation through the consumer's Cargo dependency alias is detected.
 #[command]
 #[renamed_facade::command]
 fn twice_qualified() {}
