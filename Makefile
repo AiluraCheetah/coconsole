@@ -19,6 +19,8 @@ help:
 	@echo "  make verify              Run the full local quality gate"
 	@echo "  make fmt                 Format the workspace (apply)"
 	@echo "  make fmt-check           Check formatting without changes"
+	@echo "  make fmt-all             Format Rust and Markdown (apply)"
+	@echo "  make fmt-check-all       Check Rust and Markdown formatting"
 	@echo "  make clippy              Lint with warnings denied"
 	@echo "  make check               Check the workspace (default features)"
 	@echo "  make test                Test the workspace (default features)"
@@ -31,19 +33,24 @@ help:
 	@echo "  make code-analysis       Optional code-metrics gate (needs rust-code-analysis-cli)"
 	@echo "  make markdown-check      Lint Markdown with rumdl (optional)"
 	@echo "  make markdown-fmt        Format Markdown with rumdl (apply fixes)"
+	@echo "  make lint                Clippy, architecture guard, rumdl check"
+	@echo "  make check-all           Cargo check (default and minimal facades)"
 	@echo "  make diff-check          Check for whitespace errors in the diff"
 	@echo "  make clean               Remove build artifacts (cargo clean)"
 	@echo ""
 	@echo "Override the Python executable with PYTHON=..., e.g. make verify PYTHON=python"
 
-.PHONY: help verify fmt fmt-check clippy check test check-minimal test-minimal test-scripts check-architecture fixtures test-tools code-analysis markdown-check markdown-fmt diff-check clean
+.PHONY: help verify fmt fmt-check fmt-all fmt-check-all clippy check test check-minimal test-minimal test-scripts check-architecture fixtures test-tools code-analysis markdown-check markdown-fmt markdown-fmt-check markdown-lint lint check-all diff-check clean
 
-# Full local quality gate: both feature sets, script tests, architecture
-# guard, macro fixtures, and the diff whitespace check. `code-analysis`
-# and `markdown-check` stay out: they need optional external binaries
-# (rust-code-analysis-cli; rumdl via uvx or cargo), and markdown-check
-# additionally needs a calibrated MD013 line-length baseline first.
-verify: fmt-check clippy check test check-minimal test-minimal test-scripts check-architecture fixtures test-tools diff-check
+# Full local quality gate, grouped by kind: fmt-check-all (Rust and
+# Markdown formatting), lint (Clippy, architecture guard, gated rumdl
+# Markdown check), check-all (default and minimal cargo checks), both
+# test feature sets, script tests, macro fixtures, and the diff
+# whitespace check. `code-analysis` stays out: it needs the optional
+# rust-code-analysis-cli binary. The full-report `markdown-check`
+# also stays out: MD013 needs a calibrated baseline first (the lint
+# group and Markdown CI disable MD013 until then).
+verify: fmt-check-all lint check-all test test-minimal test-scripts fixtures test-tools diff-check
 
 fmt:
 	cargo fmt --all
@@ -87,6 +94,26 @@ markdown-check:
 
 markdown-fmt:
 	$(RUMDL) fmt .
+
+markdown-fmt-check:
+	$(RUMDL) fmt --check .
+
+# Gated Markdown lint used by `lint` and mirrored by Markdown CI:
+# MD013 (line length) disabled until its baseline is calibrated in
+# .rumdl.toml. `markdown-check` above remains the full local report.
+markdown-lint:
+	$(RUMDL) check --disable MD013 .
+
+# Grouped by kind (see `verify`): format applies/checks Rust and
+# Markdown together, lint runs every linter, check-all compiles both
+# feature sets. CI does not use this file; it mirrors these commands.
+fmt-all: fmt markdown-fmt
+
+fmt-check-all: fmt-check markdown-fmt-check
+
+lint: clippy check-architecture markdown-lint
+
+check-all: check check-minimal
 
 diff-check:
 	git diff --check

@@ -20,7 +20,10 @@ The root [`Makefile`](../Makefile) mirrors these commands for Unix-like
 shells (including Git Bash on Windows). `make help` lists the targets;
 `make verify` runs the full local gate: both feature sets, the script
 tests, the architecture guard, the macro diagnostic fixtures, the
-internal-tools tests, and `git diff --check`. CI does not use the
+internal-tools tests, and `git diff --check`. `make fmt-check-all`,
+`make lint`, and `make check-all` run the same components grouped by
+kind (formatting, linting, cargo checks); `make fmt-all` applies both
+formatters. CI does not use the
 `Makefile`; it runs the same commands directly. This page and `AGENTS.md`
 remain the source of truth — update the `Makefile` in the same change when
 a documented command changes. If the Python executable has another name,
@@ -64,9 +67,13 @@ make markdown-fmt
 
 The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
 `.ailura/`, and the vendored `.agents/skills/` tree. Like
-`code-analysis`, this stays out of `make verify` for now: the default
-MD013 line-length rule (80 columns) flags many existing long prose
-lines, so it needs a calibrated baseline before it can gate.
+`code-analysis`, the full-report `markdown-check` stays out of
+`make verify` for now: the default MD013 line-length rule (80
+columns) flags many existing long prose lines, so it needs a
+calibrated baseline before it can gate locally. The gated
+`make lint` group and Markdown CI
+([`markdown-ci.yml`](../.github/workflows/markdown-ci.yml)) run the
+same check with MD013 disabled until that calibration lands.
 
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are
