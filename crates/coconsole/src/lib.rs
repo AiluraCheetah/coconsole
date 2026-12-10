@@ -35,8 +35,8 @@ pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
 pub use coconsole_core::error::CommandError;
 pub use coconsole_core::lifecycle::{
-    Authorization, CancellationToken, ExecutionContext, HookKind, LifecycleOutcome, LifecyclePhase,
-    Plan, PlannedDecision, PlannedOutcome, SecondaryFailure, planned_decision,
+    Authorization, CancellationToken, ExecutionContext, HookKind, LifecyclePhase, Plan,
+    PlannedDecision, PlannedOutcome, SecondaryFailure, planned_decision,
 };
 
 pub use application::{Application, CommandApplication, ProcessOutcome, RootApplication};
@@ -119,7 +119,7 @@ pub mod __internal {
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
     pub use coconsole_core::lifecycle::{
         AsyncHook, CancellationToken, ExecutionContext, HookDeclaration, HookKind, HookMetadata,
-        LifecycleOutcome, LifecyclePhase, SecondaryFailure, SyncHook,
+        LifecyclePhase, SecondaryFailure, SyncHook,
     };
     pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
 

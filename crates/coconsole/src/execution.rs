@@ -440,16 +440,15 @@ where
              poll run_async on the runtime you already own instead",
         ));
     }
-    let flavor_name = match flavor {
-        TokioFlavor::CurrentThread => "current_thread",
-        TokioFlavor::MultiThread => "multi_thread",
-    };
-    let mut builder = match flavor {
-        TokioFlavor::CurrentThread => tokio::runtime::Builder::new_current_thread(),
+    let (flavor_name, mut builder) = match flavor {
+        TokioFlavor::CurrentThread => (
+            "current_thread",
+            tokio::runtime::Builder::new_current_thread(),
+        ),
         TokioFlavor::MultiThread => {
             #[cfg(feature = "tokio-multithread")]
             {
-                tokio::runtime::Builder::new_multi_thread()
+                ("multi_thread", tokio::runtime::Builder::new_multi_thread())
             }
             #[cfg(not(feature = "tokio-multithread"))]
             {
@@ -630,10 +629,7 @@ where
         Ok(ParseOutcome::Invoke(input)) => {
             match block_on_tokio(flavor, || async move {
                 let Some(command) = commands.leaf(input.path(), |_| {}) else {
-                    return (
-                        Err(CommandError::general("missing selected command descriptor")),
-                        Vec::new(),
-                    );
+                    return missing_descriptor();
                 };
                 let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
                 invoke_async(AsyncDispatch {
@@ -736,10 +732,7 @@ where
         Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)),
         |input| {
             let Some(command) = commands.leaf(input.path(), |_| {}) else {
-                return (
-                    Err(CommandError::general("missing selected command descriptor")),
-                    Vec::new(),
-                );
+                return missing_descriptor();
             };
             let mut context = generated_invocation_context(name, input, ExecutionMode::Sync);
             // Name the leaf (and async handler)
@@ -748,14 +741,9 @@ where
             // not carry yet; sync handlers with async deps already get
             // the named precheck error inside their generated adapter.
             let mode_rejection = if command.adapter.is_none() {
-                let identity = command.metadata.identity();
-                let leaf_name = identity.effective_name();
+                let leaf_name = command.metadata.identity().effective_name();
                 let leaf = leaf_name.as_ref();
-                let handler_part = if command.async_adapter.is_some() {
-                    " (async handler)"
-                } else {
-                    ""
-                };
+                let handler_part = command.async_adapter.map_or("", |_| " (async handler)");
                 Some(format!(
                     "command `{leaf}`{handler_part} requires an async execution path beyond the minimal sync executor"
                 ))
@@ -784,6 +772,13 @@ where
         Some(version) => parser.with_version(version).parse(args),
         None => parser.parse(args),
     }
+}
+
+fn missing_descriptor() -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
+    (
+        Err(CommandError::general("missing selected command descriptor")),
+        Vec::new(),
+    )
 }
 
 /// Fold a parse result into the `(primary, secondary)` pair every
@@ -827,10 +822,7 @@ where
         }
         Ok(ParseOutcome::Invoke(input)) => {
             let Some(command) = commands.leaf(input.path(), |_| {}) else {
-                return (
-                    Err(CommandError::general("missing selected command descriptor")),
-                    Vec::new(),
-                );
+                return missing_descriptor();
             };
             let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
             invoke_async(AsyncDispatch {
