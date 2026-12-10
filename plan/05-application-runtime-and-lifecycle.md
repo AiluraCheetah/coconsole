@@ -83,7 +83,6 @@ the stage still requires the 05.20 consolidation/audit gate.
 
 The consolidation audit ran against the integrated stack head (implementation substages verified individually in the table above; full evidence, quality matrix with exact commands/results, and unavailable coverage in the [audit logbook](../odd/tasks/stage-05-audit.md)). Verdicts: 05.01–05.19 pass (05.18 merged in #313; 05.19 merged in #314); 05.07 advisories from the #203 review converted to follow-ups; 05.21 fails as recorded-complete without implementation and is deferred via reopened #224. Actionable findings, each its own bounded issue in `status:needs-review`: [#305](https://github.com/ailuracollective/coconsole/issues/305) (dispatch phase asserts), [#306](https://github.com/ailuracollective/coconsole/issues/306) (dispatch input split), [#307](https://github.com/ailuracollective/coconsole/issues/307) (shared test helpers), [#308](https://github.com/ailuracollective/coconsole/issues/308) (`tokio_multithread` setter vs SPEC-13), [#309](https://github.com/ailuracollective/coconsole/issues/309) (unused public `LifecycleOutcome`), [#310](https://github.com/ailuracollective/coconsole/issues/310) (all-features clippy), [#311](https://github.com/ailuracollective/coconsole/issues/311) (stale SPEC-13/SPEC-15 sentences), [#312](https://github.com/ailuracollective/coconsole/issues/312) (async binding-failure coverage). The stage is **not consolidated**: #195 stays open until the remediation issues above (and reopened #224) are resolved and the stack PRs land, per the completion gate below.
 
-
 ## Existing implementation files in scope
 
 The following repository files already exist and MUST be inspected as part of the corresponding work. Extend or refactor them only where the substage requires it; do not duplicate their responsibilities in parallel modules merely to make the plan fit the current layout.
@@ -136,7 +135,6 @@ Stage 05 implementation is complete only when all implementation substages have 
 Stage 05 MUST NOT be declared complete until the mandatory 05.20 audit (#195) has verified all prior issue outcomes and every actionable defect or quality gap has been recorded in its own remediation issue. Stage 05 MUST NOT be declared consolidated until those remediation issues are resolved and their fixes are verified.
 
 All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. Use the existing [quality policy](../docs/quality.md) and [work management](work-management.md).
-
 
 ### Stage 05 implementation issue index
 

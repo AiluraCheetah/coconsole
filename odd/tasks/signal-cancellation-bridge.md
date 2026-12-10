@@ -23,7 +23,7 @@ Assumptions (marked): A1 — user-approved scope (2026-12-10): declarative opt-i
 
 ## Log
 
-- L1: "https://github.com/ailuracollective/coconsole/issues/212"
+- L1: "<https://github.com/ailuracollective/coconsole/issues/212>"
 - L2: Issue #212 verified OPEN, `status:ready`, complexity:high, priority:low. Blocker #211 is implemented (token + dispatcher checks, commits #286-#288 on this branch base `f7509a3`). Stage 05 row 05.16 pending. Experiment 01-15 (`experiments/01-15-platform-features`) already validated `ctrlc` 3.x: Unix SIGINT after ready handshake, Windows console-handler registration (no live interrupt claimed).
 - L3: User decision (2026-12-10): "Opt-in declarativo INT+TERM+HUP (Recommended)" — facade feature `signals` + `Application::signals()` builder; SIGINT/SIGTERM/SIGHUP on Unix, console interrupt on Windows; cooperative only. Authorization to implement #212 established.
 - L4: Classification: large (new optional platform dependency, public builder API, process-signal entry points, cross-platform docs/tests). Route: inline (one coherent behavior unit; no writer trigger). Risk line: items 3 (new public facade API/feature), 4 (signal-handler statics/concurrency), 5 (new `ctrlc` dependency). Baseline commit: `f7509a3`.

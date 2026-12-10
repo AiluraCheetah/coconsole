@@ -22,7 +22,7 @@ Objective: generate erased adapters for annotated `#[before]`/`#[after]`/`#[fina
 
 ## Log
 
-- L1 (2026-12-09): "https://github.com/ailuracollective/coconsole/issues/205" — user supplied the issue URL; branch `SiddharthaGF/fix-issue-205` prepared; issue carries `status:ready` (gate in `.github/workflows/policy.yml`), blocker #204 closed via PR #260.
+- L1 (2026-12-09): "<https://github.com/ailuracollective/coconsole/issues/205>" — user supplied the issue URL; branch `SiddharthaGF/fix-issue-205` prepared; issue carries `status:ready` (gate in `.github/workflows/policy.yml`), blocker #204 closed via PR #260.
 - L2 (2026-12-09): user decision on adapter inputs: "Solo servicios (recomendado)" — erased adapters receive only `Option<&FrozenServices>`; ExecutionContext not injectable in #205 (see S7). Defaults accepted: `__typed()` stays; inherited visibility; no dispatch in #205.
 - Evidence: mapping by read-only explorer (plan 05.09, ADR-15, SPEC-15, #260 descriptors, `command.rs`/`inputs.rs` precedent, fixture harness). Gap: `Hooks::register` currently discards the callable (`crates/coconsole/src/hooks.rs:116-123`); macro generates typed invoker but installs nothing erased (`crates/coconsole-macros/src/hook.rs:97-121`).
 - Next: T1+T2 RED first (adapter fixture + runtime test through HookSet), then implement.

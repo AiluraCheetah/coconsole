@@ -2,3 +2,20 @@
 set -e
 
 cargo run --locked --quiet --manifest-path crates/coconsole-internal-tools/Cargo.toml --bin staged-rustfmt
+
+staged_md=$(git diff --cached --name-only --diff-filter=ACM -- '*.md' '*.markdown')
+if [ -n "$staged_md" ]; then
+  runner=${RUMDL:-}
+  if [ -z "$runner" ]; then
+    if command -v rumdl >/dev/null 2>&1; then
+      runner=rumdl
+    elif command -v uvx >/dev/null 2>&1; then
+      runner="uvx rumdl"
+    fi
+  fi
+  if [ -z "$runner" ]; then
+    echo "pre-commit: rumdl/uvx not found, skipping Markdown check (install: cargo install rumdl)" >&2
+  else
+    $runner fmt --check $staged_md
+  fi
+fi

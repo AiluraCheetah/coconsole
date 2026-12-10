@@ -1,0 +1,44 @@
+---
+name: Portability
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portability-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Portability (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            python: python3
+          - platform: windows
+            runner: windows-latest
+            python: python
+          - platform: macos
+            runner: macos-latest
+            python: python3
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run isolated feature and OS matrix
+        run: ${{ matrix.python }} experiments/01-15-platform-features/run-matrix.py --output portability.json
+      - name: Upload evidence
+        if: ${{ !cancelled() && hashFiles('portability.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: portability-${{ matrix.platform }}
+          path: portability.json
+          retention-days: 3

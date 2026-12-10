@@ -39,8 +39,12 @@ cargo test --locked --manifest-path crates/coconsole-internal-tools/Cargo.toml
 ```
 
 The pre-commit hook checks only staged Rust file contents, without rewriting
-or staging files. The commit-msg hook uses `commitlint-rs` and
-`.commitlintrc.yml`. Both hooks use the tools crate manifest directly.
+or staging files. It also fails staged Markdown that `rumdl fmt --check`
+would change, using [.rumdl.toml](../.rumdl.toml) (which excludes
+`.github/`, `.ailura/`, and `.agents/skills/`); the Markdown check is
+skipped with a warning when neither `rumdl` nor `uvx` is installed. The
+Rust check and the commit-msg hook use the tools crate manifest directly,
+and the commit-msg hook uses `commitlint-rs` and `.commitlintrc.yml`.
 
 ## Orca worktrees
 

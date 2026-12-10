@@ -20,7 +20,7 @@ Objective: deterministic failure precedence — primary command/before-hook fail
 
 ## Log
 
-- L1 (2026-12-09): "https://github.com/ailuracollective/coconsole/issues/209"
+- L1 (2026-12-09): "<https://github.com/ailuracollective/coconsole/issues/209>"
 - L2 (2026-12-09): User decision on the open SPEC-15 question (effect of after/finalization failures without a primary error): promote the first secondary — see S6. Approved label gate: `status:ready` matches `approved-label` in `.github/workflows/policy.yml`; blockers #206/#207/#208 are closed and merged at HEAD.
 - L3: Design constraint found in code: `LifecycleOutcome`/`SecondaryFailure` exist in `coconsole-core` but dispatch discards finally failures (`_pending_secondary`) and drops after-hook failures. 191 test call sites use `execute_* -> Result<SyncOutcome, CommandError>`; macros do not call `execute_*`. Chosen route: additive `*_full` executors returning `(Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)`; plain `execute_*` delegates and discards (doc(hidden) internal ABI, documented). Application paths use `*_full`.
 - L4 (2026-12-09): T1 landed in `fc65066` (RED first: `secondary_failure_reporting` failed to compile on missing `execute_*_full`/`SecondaryFailure` exports; GREEN after threading). T2 landed in `7e498a7` (RED: `render_text_with_secondary` missing; GREEN: 5 new `text_output` unit tests pin stderr lines, ordering, and exit-code precedence including explicit-exit promotion). Closing slice: Tokio integration test, SPEC-15/POC-04 docs, dead-code removal of superseded plain `execute_application*`/`write_process_result`.

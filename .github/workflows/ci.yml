@@ -1,0 +1,276 @@
+---
+name: CI
+
+"on":
+  pull_request:
+    branches: [main]
+    types: [synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.md"
+      - "**/*.rs"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/**"
+      - ".rumdl.toml"
+      - ".github/workflows/**"
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  changes:
+    name: Detect changed areas
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+      analysis: ${{ steps.detect.outputs.analysis }}
+      markdown: ${{ steps.detect.outputs.markdown }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: detect
+        name: Classify changed files
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            files="__all__"
+          else
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              range="${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}"
+            else
+              range="${{ github.event.before }}..${{ github.event.after }}"
+            fi
+            files=$(git diff --name-only "$range" 2>/dev/null) || files="__all__"
+            [ -n "$files" ] || files="__all__"
+          fi
+          echo "$files"
+          rust=false; analysis=false; markdown=false
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|^scripts/|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$'; then rust=true; fi
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.rs$|^(Cargo\.toml|Cargo\.lock)$'; then analysis=true; fi
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.md$|^\.rumdl\.toml$'; then markdown=true; fi
+          if printf '%s\n' "$files" | grep -Eq '^\.github/workflows/'; then rust=true; analysis=true; markdown=true; fi
+          {
+            echo "rust=$rust"
+            echo "analysis=$analysis"
+            echo "markdown=$markdown"
+          } >> "$GITHUB_OUTPUT"
+
+  quality:
+    name: Rust quality
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-quality-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-quality-
+      - name: Use pinned development toolchain
+        run: cargo --version
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy signal bridge (#212)
+        run: cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
+      - name: Architecture guard and fixtures
+        run: |
+          python3 -m unittest discover -s scripts -p "test_*.py"
+          python3 scripts/check_architecture.py
+      - name: Downstream macro diagnostic fixtures
+        run: |
+          cargo fetch --locked
+          python3 crates/coconsole-macros/tests/run-fixtures.py
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  build:
+    name: Rust build and test
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+    needs: [changes]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+          - platform: windows
+            runner: windows-latest
+          # macOS disabled — GitHub is having problems with it (2026-12-08, #235)
+          # - platform: macos
+          #   runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-build-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-build-
+      - name: Use pinned development toolchain
+        run: cargo --version
+      - name: Check default workspace
+        run: cargo check --workspace --locked
+      - name: Test default workspace
+        run: cargo test --workspace --locked
+      - name: Check minimal facade
+        run: cargo check -p coconsole --no-default-features --locked
+      - name: Test minimal facade
+        run: cargo test -p coconsole --no-default-features --locked
+      - name: Test signal bridge (#212)
+        run: |
+          cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
+          cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  analysis:
+    name: Rust code analysis
+    if: ${{ !cancelled() && needs.changes.outputs.analysis == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install rust-code-analysis-cli (pinned, checksum-verified)
+        run: |
+          version=$(cargo tree --locked --quiet --manifest-path crates/coconsole-internal-tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
+          case "$version" in
+            0.0.25) expected=9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894 ;;
+            *) echo "no pinned sha256 for rust-code-analysis-cli $version; update ci.yml" >&2; exit 1 ;;
+          esac
+          asset="rust-code-analysis-linux-cli-x86_64.tar.gz"
+          curl -fsSL -o "$asset" "https://github.com/mozilla/rust-code-analysis/releases/download/v${version}/${asset}"
+          echo "${expected}  ${asset}" | sha256sum -c -
+          tar -xzf "$asset"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 rust-code-analysis-cli "$RUNNER_TEMP/bin/rust-code-analysis-cli"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rust-code-analysis-cli" --version
+      - name: Run rust-code-analysis
+        uses: ailuracollective/actions/rust-code-analysis@cc49c262aa2059fefcf25872eaee1cd7e2c53cce
+        with:
+          paths: crates
+          excludes: "**/target/** **/tests/** **/tests.rs **/tests/fixtures/**"
+          cognitive-threshold: "140"
+          cyclomatic-threshold: "180"
+          sloc-threshold: "850"
+          maintainability-threshold: "-35"
+          output-dir: target/rust-code-analysis
+          enable-status-comment: "true"
+          comment-author: AiluraKitty
+          comment-token: ${{ secrets.AILURA_KITTY_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload metrics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-code-analysis-metrics
+          path: target/rust-code-analysis
+          retention-days: 3
+
+  markdown:
+    name: Markdown (rumdl)
+    if: ${{ !cancelled() && needs.changes.outputs.markdown == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install rumdl (pinned, checksum-verified)
+        run: |
+          version=0.4.1
+          asset="rumdl-v${version}-x86_64-unknown-linux-gnu.tar.gz"
+          base="https://github.com/rvben/rumdl/releases/download/v${version}"
+          curl -fsSL -o "$asset" "$base/$asset"
+          curl -fsSL -o "${asset}.sha256" "$base/${asset}.sha256"
+          sha256sum -c "${asset}.sha256"
+          tar -xzf "$asset"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 rumdl "$RUNNER_TEMP/bin/rumdl"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rumdl" --version
+      # MD013 disabled pending baseline calibration.
+      - name: Check Markdown
+        run: rumdl check --disable MD013 .
+
+  gate:
+    name: CI gate
+    if: ${{ always() }}
+    needs: [changes, quality, build, analysis, markdown]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Reject incomplete or unsuccessful checks
+        if: >-
+          ${{ (needs.changes.result != 'success' && needs.changes.result != 'skipped') ||
+          (needs.quality.result != 'success' && needs.quality.result != 'skipped') ||
+          (needs.build.result != 'success' && needs.build.result != 'skipped') ||
+          (needs.analysis.result != 'success' && needs.analysis.result != 'skipped') ||
+          (needs.markdown.result != 'success' && needs.markdown.result != 'skipped') }}
+        run: exit 1
+      - name: Record passing checks
+        run: echo "Applicable checks passed (or intentionally skipped for draft PRs or unchanged areas)."

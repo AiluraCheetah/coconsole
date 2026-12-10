@@ -24,7 +24,7 @@ Assumptions (marked): A1 — user-approved scope (2026-12-09): full observabilit
 
 ## Log
 
-- L1: "https://github.com/ailuracollective/coconsole/issues/211"
+- L1: "<https://github.com/ailuracollective/coconsole/issues/211>"
 - L2: Issue #211 verified open, `status:ready`, complexity:high, priority:high, milestone Stage 05. Blockers #203 and #208 are CLOSED; downstream #212-#215 confirmed open. Workspace branch already `feat-provide-cooperative-cancellation-primitives`, clean tree at `0922f00`.
 - L3: Exploration evidence: no public cancellation primitive exists (no token type, request handle, `tokio-util`, or `watch` in `crates/`); `ExecutionContext` (`crates/coconsole-core/src/lifecycle.rs:195-202`) is `Clone+Eq` with no token; generated adapters receive no context (`crates/coconsole/src/execution.rs:50-70`, hooks `crates/coconsole/src/hooks.rs:32-43`; `crates/coconsole/tests/lifecycle_hook_adapters.rs:283` pins ExecutionContext explicitly not injected). Stage 04 singleton reset/retry already proven for drop/panic/cooperative-`Err` (`singleton_cancellation.rs`, `async_resolution.rs`). SPEC-14 (`runtime-and-io.md:98-101`) fixes cooperative + RAII + panic behavior; SPEC-13 (`:87-88`) says cancellation consumes the same context; SPEC-15 (`:113`) left exact cancellation points needing evidence.
 - L4: User decision (2026-12-09): "Completo: token inyectable (Recommended)" — full-scope option: token in context, `#[cancellation]` injection into handlers/hooks, dispatcher pre-handler check, before/during-await tests; DI constructors keep Stage 04 paths. Authorization to implement #211 established.
