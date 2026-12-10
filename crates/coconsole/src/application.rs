@@ -67,6 +67,31 @@ pub struct Application {
     hooks: Option<HookSet>,
     #[cfg(feature = "tokio")]
     tokio_flavor: TokioFlavor,
+    #[cfg(feature = "signals")]
+    signals_enabled: bool,
+}
+
+/// Install the signal-to-cancellation bridge for one process entry
+/// when the application opted in (#212); a no-op otherwise. On
+/// installation failure the invocation must not run.
+#[cfg(feature = "signals")]
+fn begin_signal_bridge(enabled: bool) -> Result<(), crate::CommandError> {
+    crate::signals::set_enabled(enabled);
+    if enabled {
+        crate::signals::install().map_err(|error| {
+            crate::CommandError::general(format!("failed to install signal handler: {error}"))
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// Detach the finished invocation from the signal bridge (#212).
+#[cfg(feature = "signals")]
+fn end_signal_bridge(enabled: bool) {
+    if enabled {
+        crate::signals::clear();
+    }
 }
 
 impl Application {
@@ -79,6 +104,8 @@ impl Application {
             hooks: None,
             #[cfg(feature = "tokio")]
             tokio_flavor: TokioFlavor::CurrentThread,
+            #[cfg(feature = "signals")]
+            signals_enabled: false,
         }
     }
 
@@ -158,6 +185,45 @@ impl Application {
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(mut self) -> Self {
         self.tokio_flavor = TokioFlavor::MultiThread;
+        self
+    }
+
+    /// Opt in to bridging process signals to cooperative cancellation (#212).
+    ///
+    /// Available only with the `signals` feature. The choice is declarative
+    /// and fixed at composition time, like
+    /// [`tokio_multithread`](Self::tokio_multithread): made here on the
+    /// draft, before [`root`](Self::root) or [`commands`](Self::commands)
+    /// publishes the application, with no way to change it afterwards.
+    ///
+    /// When an opted-in application runs through a process entry point
+    /// (`run`, `run_async`, `run_tokio`), the bridge installs its handler
+    /// once per process and translates supported signals into a
+    /// cancellation request on the invocation's
+    /// [`CancellationToken`](crate::CancellationToken): SIGINT, SIGTERM
+    /// and SIGHUP on Unix; console Ctrl+C and Ctrl+Break events on
+    /// Windows. The request is cooperative only and is observed exactly
+    /// like any other cancellation (#211): dispatch checks it before the
+    /// handler, and running work observes it through a `#[cancellation]`
+    /// parameter. It never forcibly terminates blocking work and is not
+    /// a supervisor. Without this opt-in (or the feature) no handler is
+    /// installed and default signal disposition applies; if the handler
+    /// cannot be installed — for example because the consumer already
+    /// installed their own — the invocation does not run and the entry
+    /// point reports a general failure.
+    ///
+    /// ```compile_fail,E0599
+    /// use coconsole::{Application, command};
+    ///
+    /// #[command]
+    /// fn greet() {}
+    ///
+    /// let root = Application::new("greet").root(greet::COMMAND).unwrap();
+    /// let _ = root.signals();
+    /// ```
+    #[cfg(feature = "signals")]
+    pub fn signals(mut self) -> Self {
+        self.signals_enabled = true;
         self
     }
 
@@ -252,11 +318,17 @@ impl<D> RootApplication<D> {
     /// silently switches to asynchronous execution. Use
     /// [`run_async`](Self::run_async) for asynchronous leaves.
     pub fn run(self) -> ExitCode {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
+            return write_process_result_full(Err(error), &[]);
+        }
         let (result, secondary) = execute_root_full(
             &self,
             self.application.version.as_deref(),
             std::env::args_os(),
         );
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
     }
 
@@ -279,11 +351,17 @@ impl<D> RootApplication<D> {
     /// all synchronous should use [`run`](Self::run) instead and needs no
     /// executor at all; no Tokio dependency is required by either path.
     pub async fn run_async(self) -> ExitCode {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
+            return write_process_result_full(Err(error), &[]);
+        }
         // Materialize argv first: `ArgsOs` is not `Send`, and holding it
         // across the await would make this future unspawnable.
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
         let (result, secondary) =
             execute_root_async_full(&self, self.application.version.as_deref(), args).await;
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
     }
 
@@ -310,11 +388,17 @@ impl<D> RootApplication<D> {
     /// text before any runtime is started.
     #[cfg(feature = "tokio")]
     pub fn run_tokio(self) -> ExitCode {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
+            return write_process_result_full(Err(error), &[]);
+        }
         let (result, secondary) = execute_root_tokio_full(
             &self,
             self.application.version.as_deref(),
             std::env::args_os(),
         );
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
     }
 }
@@ -347,6 +431,10 @@ impl CommandApplication {
     /// without being polled; [`run_async`](Self::run_async) is the entry
     /// point for trees containing asynchronous leaves.
     pub fn run(self) -> ExitCode {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
+            return write_process_result_full(Err(error), &[]);
+        }
         let (result, secondary) = execute_application_full(
             self.application.identity.name(),
             &self.commands,
@@ -356,6 +444,8 @@ impl CommandApplication {
             self.application.version.as_deref(),
             std::env::args_os(),
         );
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
     }
 
@@ -369,6 +459,10 @@ impl CommandApplication {
     /// constructors run inline and may block the polling thread), and no
     /// runtime is required by the framework itself.
     pub async fn run_async(self) -> ExitCode {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
+            return write_process_result_full(Err(error), &[]);
+        }
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
         let (result, secondary) = execute_application_async_full(
             self.application.identity.name(),
@@ -380,6 +474,8 @@ impl CommandApplication {
             args,
         )
         .await;
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
     }
 
@@ -397,6 +493,10 @@ impl CommandApplication {
     /// [`run`](Self::run) remains the runtime-free synchronous entry.
     #[cfg(feature = "tokio")]
     pub fn run_tokio(self) -> ExitCode {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
+            return write_process_result_full(Err(error), &[]);
+        }
         let (result, secondary) = execute_application_tokio_full(
             self.application.identity.name(),
             &self.commands,
@@ -407,6 +507,8 @@ impl CommandApplication {
             self.application.tokio_flavor,
             std::env::args_os(),
         );
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
     }
 

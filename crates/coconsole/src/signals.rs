@@ -1,0 +1,241 @@
+//! Signal-to-cancellation bridge (#212, SPEC-14).
+//!
+//! Translates supported process signals into a cancellation request on
+//! the active invocation's [`CancellationToken`](crate::CancellationToken):
+//! SIGINT, SIGTERM and SIGHUP on Unix, and console Ctrl+C / Ctrl+Break
+//! events on Windows (via `ctrlc`'s `termination` support). The request
+//! is cooperative only — dispatch and handlers observe it exactly like a
+//! token cancelled any other way; nothing here promises forced
+//! termination or supervision.
+//!
+//! The bridge is installed by the process entry points when an
+//! application opts in with `Application::signals()` and the `signals`
+//! feature is enabled. Installation happens once per process (the
+//! handler reads the currently registered token, so per-invocation
+//! registration needs no reinstall). A signal that arrives after
+//! installation but before the invocation context registers its token
+//! is remembered and cancels that token on registration, so no signal
+//! is lost in that window. Without the opt-in no handler is installed
+//! and default signal disposition applies.
+
+use std::sync::{
+    Mutex, MutexGuard,
+    atomic::{AtomicBool, Ordering},
+};
+
+use crate::CancellationToken;
+
+/// Token of the invocation currently dispatching, when one registered.
+static ACTIVE: Mutex<Option<CancellationToken>> = Mutex::new(None);
+/// A supported signal arrived while no token was registered.
+static PENDING: AtomicBool = AtomicBool::new(false);
+/// The OS handler is installed (once per process; never uninstalled).
+static INSTALLED: AtomicBool = AtomicBool::new(false);
+/// The invocation entering dispatch opted in. The handler outlives a
+/// single invocation (it cannot be uninstalled), so registration also
+/// requires this gate: a later invocation that did not opt in must not
+/// be cancelled by a handler installed for an earlier one.
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+fn lock_active() -> MutexGuard<'static, Option<CancellationToken>> {
+    // A poisoned slot only means a previous holder panicked; the
+    // registration state remains usable either way.
+    ACTIVE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Install the process signal handler once, resetting any remembered
+/// signal from a previous invocation in this process.
+///
+/// Fails when a handler is already installed outside this bridge (for
+/// example by the consumer): the existing handler is left untouched and
+/// the caller reports the failure without running the invocation.
+pub(crate) fn install() -> Result<(), String> {
+    begin();
+    if INSTALLED.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    match ctrlc::set_handler(request_cancellation) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            INSTALLED.store(false, Ordering::SeqCst);
+            Err(format!("{error}"))
+        }
+    }
+}
+
+/// Forget any signal remembered before this invocation starts, so a
+/// signal meant for a previous invocation cannot pre-cancel this one.
+pub(crate) fn begin() {
+    PENDING.store(false, Ordering::SeqCst);
+}
+
+/// The ctrlc handler body: cancel the active token, or remember the
+/// signal for the next registration when no invocation is dispatching.
+pub(crate) fn request_cancellation() {
+    let active = lock_active().clone();
+    match active {
+        Some(token) => token.cancel(),
+        None => PENDING.store(true, Ordering::SeqCst),
+    }
+}
+
+/// Record whether the invocation entering a process entry point
+/// opted in. Registration only happens for opted-in invocations.
+pub(crate) fn set_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::SeqCst);
+}
+
+/// Register the token of the invocation entering dispatch, cancelling
+/// it immediately when a signal already arrived since installation.
+/// A no-op while the bridge is not installed or the invocation did not
+/// opt in, so contexts created without the opt-in never touch the slot.
+pub(crate) fn register(token: &CancellationToken) {
+    if !INSTALLED.load(Ordering::SeqCst) || !ENABLED.load(Ordering::SeqCst) {
+        return;
+    }
+    *lock_active() = Some(token.clone());
+    if PENDING.swap(false, Ordering::SeqCst) {
+        token.cancel();
+    }
+}
+
+/// Detach the finished invocation's token, forget any signal that
+/// arrived after dispatch completed, and close the opt-in gate.
+pub(crate) fn clear() {
+    *lock_active() = None;
+    PENDING.store(false, Ordering::SeqCst);
+    ENABLED.store(false, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CancellationToken;
+
+    /// The bridge statics are process-wide; serialize the unit tests
+    /// that manipulate them and reset to a known state.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn reset() {
+        *lock_active() = None;
+        PENDING.store(false, Ordering::SeqCst);
+        INSTALLED.store(false, Ordering::SeqCst);
+        ENABLED.store(false, Ordering::SeqCst);
+    }
+
+    fn serialized() -> MutexGuard<'static, ()> {
+        let guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        reset();
+        guard
+    }
+
+    #[test]
+    fn signal_after_registration_cancels_the_active_token() {
+        let _guard = serialized();
+        INSTALLED.store(true, Ordering::SeqCst);
+        set_enabled(true);
+
+        let token = CancellationToken::new();
+        register(&token);
+        assert!(!token.is_cancelled());
+
+        request_cancellation();
+        assert!(token.is_cancelled());
+    }
+
+    #[test]
+    fn signal_before_registration_pre_cancels_on_register() {
+        let _guard = serialized();
+        INSTALLED.store(true, Ordering::SeqCst);
+        set_enabled(true);
+
+        request_cancellation();
+
+        let token = CancellationToken::new();
+        register(&token);
+        assert!(token.is_cancelled());
+    }
+
+    #[test]
+    fn clear_detaches_the_finished_token() {
+        let _guard = serialized();
+        INSTALLED.store(true, Ordering::SeqCst);
+        set_enabled(true);
+
+        let finished = CancellationToken::new();
+        register(&finished);
+        clear();
+
+        request_cancellation();
+        assert!(!finished.is_cancelled());
+
+        // The signal remembered after clear belongs to no invocation:
+        // beginning the next process entry forgets it.
+        let next = CancellationToken::new();
+        begin();
+        register(&next);
+        assert!(!next.is_cancelled());
+    }
+
+    #[test]
+    fn pending_signal_is_consumed_by_exactly_one_registration() {
+        let _guard = serialized();
+        INSTALLED.store(true, Ordering::SeqCst);
+        set_enabled(true);
+
+        request_cancellation(); // no active token: remembered
+
+        let first = CancellationToken::new();
+        register(&first);
+        assert!(first.is_cancelled());
+
+        let second = CancellationToken::new();
+        register(&second);
+        assert!(!second.is_cancelled(), "pending signal applies once");
+    }
+
+    #[test]
+    fn clear_and_begin_forget_a_remembered_signal() {
+        let _guard = serialized();
+        INSTALLED.store(true, Ordering::SeqCst);
+        set_enabled(true);
+
+        request_cancellation();
+        clear();
+        set_enabled(true);
+        let after_clear = CancellationToken::new();
+        register(&after_clear);
+        assert!(!after_clear.is_cancelled());
+
+        request_cancellation();
+        begin();
+        let after_begin = CancellationToken::new();
+        register(&after_begin);
+        assert!(!after_begin.is_cancelled());
+    }
+
+    #[test]
+    fn registration_requires_the_opt_in_gate() {
+        let _guard = serialized();
+        INSTALLED.store(true, Ordering::SeqCst);
+
+        // Installed by an earlier opted-in invocation, but this one
+        // did not opt in: its token is never registered.
+        let token = CancellationToken::new();
+        register(&token);
+        request_cancellation();
+        assert!(!token.is_cancelled());
+    }
+
+    #[test]
+    fn register_without_install_does_not_touch_the_slot() {
+        let _guard = serialized();
+
+        let token = CancellationToken::new();
+        register(&token);
+        request_cancellation();
+        assert!(!token.is_cancelled());
+    }
+}

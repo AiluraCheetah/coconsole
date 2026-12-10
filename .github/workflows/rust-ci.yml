@@ -53,6 +53,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Clippy signal bridge (#212)
+        # signals only: a pre-existing too-many-arguments lint on the
+        # tokio-gated nested executor (present on main) is out of scope.
+        run: cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
       - name: Architecture guard and fixtures
         run: |
           python3 -m unittest discover -s scripts -p "test_*.py"
@@ -92,6 +96,10 @@ jobs:
         run: cargo check -p coconsole --no-default-features --locked
       - name: Test minimal facade
         run: cargo test -p coconsole --no-default-features --locked
+      - name: Test signal bridge (#212)
+        run: |
+          cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
+          cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
 
   gate:
     name: Rust CI gate

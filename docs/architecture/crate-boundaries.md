@@ -64,6 +64,13 @@ generated-code ABI, not a supported extension API.
   run on a `multi_thread` runtime, all others keep `current_thread`. It is
   not a default feature, and the architecture guard asserts its declaration
   and resolved Tokio path the same way as the `tokio` feature.
+- The facade's `signals` feature (#212) is the optional
+  signal-to-cancellation bridge: an optional normal `ctrlc` dependency of
+  `coconsole` only (with its `termination` support), adding the
+  `Application::signals()` opt-in. It is not a default feature; core never
+  depends on `ctrlc`, and the architecture guard asserts that
+  minimal/default facade trees and the core tree resolve no `ctrlc` while
+  the `signals`-feature tree does.
 - Exact dependency versions and feature wiring are implementation/POC work.
   A declared optional dependency or feature is not proof that it is absent
   from a resolved graph: another selected package can enable it.

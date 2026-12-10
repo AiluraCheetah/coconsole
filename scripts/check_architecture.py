@@ -23,7 +23,8 @@ ALLOWED = {
 }
 CLAP = {"clap", "clap_builder", "clap_derive"}
 TOKIO = {"tokio", "tokio-macros"}
-CORE_FORBIDDEN = CLAP | TOKIO
+SIGNALS = {"ctrlc"}
+CORE_FORBIDDEN = CLAP | TOKIO | SIGNALS
 CONSUMER_FORBIDDEN = {TESTING, CLI, "ratatui"}
 
 
@@ -62,6 +63,8 @@ def declarations(packages):
                 errors.append("Facade Tokio integration must be gated behind the optional dep:tokio feature")
             if features.get("tokio-multithread") != ["tokio", "tokio/rt-multi-thread"]:
                 errors.append("Facade Tokio multithread opt-in must imply the tokio feature and enable tokio/rt-multi-thread")
+            if features.get("signals") != ["dep:ctrlc"]:
+                errors.append("Facade signal bridge must be gated behind the optional dep:ctrlc feature")
         if name == MACROS and not any("proc-macro" in t["kind"] for t in package["targets"]):
             errors.append("Macro target must be a host proc macro")
     return errors
@@ -79,24 +82,27 @@ def tree(package, flags):
     return {line.split()[0] for line in lines if line.strip()}
 
 
-def resolved(core, minimal, default, tokio, multithread):
+def resolved(core, minimal, default, tokio, multithread, signals):
     errors = []
     for mode, found, forbidden in [
         ("core", core, CORE_FORBIDDEN | {FACADE}),
-        ("minimal facade", minimal, TOKIO | CONSUMER_FORBIDDEN),
-        ("default facade", default, TOKIO | CONSUMER_FORBIDDEN),
+        ("minimal facade", minimal, TOKIO | SIGNALS | CONSUMER_FORBIDDEN),
+        ("default facade", default, TOKIO | SIGNALS | CONSUMER_FORBIDDEN),
         ("tokio facade", tokio, CONSUMER_FORBIDDEN),
         ("tokio-multithread facade", multithread, CONSUMER_FORBIDDEN),
+        ("signals facade", signals, CONSUMER_FORBIDDEN),
     ]:
         if matched := found & forbidden:
             errors.append(f"Forbidden {mode} dependencies: {', '.join(sorted(matched))}")
-    for mode, found in [("minimal", minimal), ("default", default), ("tokio", tokio), ("tokio-multithread", multithread)]:
+    for mode, found in [("minimal", minimal), ("default", default), ("tokio", tokio), ("tokio-multithread", multithread), ("signals", signals)]:
         if MACROS not in found:
             errors.append(f"Facade is missing its proc-macro dependency in {mode} build")
     if not (tokio & TOKIO):
         errors.append("Facade tokio feature resolved no Tokio dependency")
     if not (multithread & TOKIO):
         errors.append("Facade tokio-multithread feature resolved no Tokio dependency")
+    if not (signals & SIGNALS):
+        errors.append("Facade signals feature resolved no ctrlc dependency")
     return errors
 
 
@@ -110,11 +116,12 @@ def main():
             tree(FACADE, []),
             tree(FACADE, ["--no-default-features", "--features", "tokio"]),
             tree(FACADE, ["--no-default-features", "--features", "tokio-multithread"]),
+            tree(FACADE, ["--no-default-features", "--features", "signals"]),
         ))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Declared crate boundaries and core/minimal/default/tokio/tokio-multithread dependency paths passed.")
+    print("Declared crate boundaries and core/minimal/default/tokio/tokio-multithread/signals dependency paths passed.")
     return 0
 
 

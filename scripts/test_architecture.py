@@ -14,7 +14,7 @@ def workspace():
         for name in guard.ALLOWED
     }
     packages[guard.FACADE]["dependencies"] = [dependency(guard.MACROS)]
-    packages[guard.FACADE]["features"] = {"default": ["json"], "json": [], "tokio": ["dep:tokio"], "tokio-multithread": ["tokio", "tokio/rt-multi-thread"]}
+    packages[guard.FACADE]["features"] = {"default": ["json"], "json": [], "tokio": ["dep:tokio"], "tokio-multithread": ["tokio", "tokio/rt-multi-thread"], "signals": ["dep:ctrlc"]}
     packages[guard.MACROS]["targets"] = [{"kind": ["proc-macro"]}]
     return packages
 
@@ -51,26 +51,37 @@ class ArchitectureTests(unittest.TestCase):
         # Clap belongs in the facade, not in core; Tokio must stay out of the minimal facade.
         minimal = {guard.FACADE, guard.MACROS, "clap"}
         tokio = minimal | {"tokio"}
-        self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio))
+        signals = minimal | {"ctrlc"}
+        self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, signals))
         self.assertIn("Forbidden minimal facade dependencies: tokio",
-                      guard.resolved({guard.CORE}, tokio, minimal, tokio, tokio))
+                      guard.resolved({guard.CORE}, tokio, minimal, tokio, tokio, signals))
         self.assertIn("Forbidden default facade dependencies: tokio",
-                      guard.resolved({guard.CORE}, minimal, tokio, tokio, tokio))
+                      guard.resolved({guard.CORE}, minimal, tokio, tokio, tokio, signals))
         self.assertIn("Facade tokio feature resolved no Tokio dependency",
-                      guard.resolved({guard.CORE}, minimal, minimal, minimal, tokio))
+                      guard.resolved({guard.CORE}, minimal, minimal, minimal, tokio, signals))
         self.assertIn("Facade tokio-multithread feature resolved no Tokio dependency",
-                      guard.resolved({guard.CORE}, minimal, minimal, tokio, minimal))
+                      guard.resolved({guard.CORE}, minimal, minimal, tokio, minimal, signals))
         self.assertIn("Forbidden core dependencies: clap",
-                      guard.resolved({guard.CORE, "clap"}, minimal, minimal, tokio, tokio))
+                      guard.resolved({guard.CORE, "clap"}, minimal, minimal, tokio, tokio, signals))
+        # The signal bridge must stay out of the minimal/default facade and core.
+        self.assertIn("Forbidden minimal facade dependencies: ctrlc",
+                      guard.resolved({guard.CORE}, signals, minimal, tokio, tokio, signals))
+        self.assertIn("Forbidden default facade dependencies: ctrlc",
+                      guard.resolved({guard.CORE}, minimal, signals, tokio, tokio, signals))
+        self.assertIn("Facade signals feature resolved no ctrlc dependency",
+                      guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, minimal))
 
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.
         minimal = {guard.FACADE, guard.MACROS}
         tokio = minimal | {"tokio"}
+        signals = minimal | {"ctrlc"}
         self.assertIn("Forbidden core dependencies: coconsole",
-                      guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal, tokio, tokio))
+                      guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal, tokio, tokio, signals))
         self.assertIn("Forbidden core dependencies: tokio",
-                      guard.resolved({guard.CORE, "tokio"}, minimal, minimal, tokio, tokio))
+                      guard.resolved({guard.CORE, "tokio"}, minimal, minimal, tokio, tokio, signals))
+        self.assertIn("Forbidden core dependencies: ctrlc",
+                      guard.resolved({guard.CORE, "ctrlc"}, minimal, minimal, tokio, tokio, signals))
 
 
 if __name__ == "__main__":

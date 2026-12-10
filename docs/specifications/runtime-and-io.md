@@ -124,6 +124,43 @@ future mid-work still runs only RAII cleanup, never finally hooks.
 Verify with `cargo test -p coconsole-core --locked lifecycle` and
 `cargo test -p coconsole --test cooperative_cancellation --locked`.
 
+**Signal bridging (implemented, #212).** The facade's optional `signals`
+feature adds `Application::signals()`, a declarative opt-in made on the
+draft before the application publishes (parallel to
+`tokio_multithread()`), plus an optional `ctrlc` dependency of the facade
+only — `coconsole-core` stays free of platform and signal dependencies.
+When an opted-in application runs through a process entry point (`run`,
+`run_async`, `run_tokio`; root and command tree alike), the bridge
+installs its handler once per process before execution and translates
+supported signals into a cancellation request on the active invocation's
+token, observed exactly like any other cancellation above. A signal
+arriving after installation but before the invocation context registers
+its token is remembered and cancels that token on registration; the
+registration is detached when the invocation finishes. Support matrix:
+
+| Platform | Supported signals | Configuration |
+| --- | --- | --- |
+| Linux, macOS and other Unix | SIGINT, SIGTERM, SIGHUP | `signals` feature + `Application::signals()` |
+| Windows | Console Ctrl+C and Ctrl+Break events (no SIGTERM equivalent exists) | `signals` feature + `Application::signals()` |
+
+Without the feature or the opt-in no handler is installed and default
+signal disposition applies; the runtime-free core is unaffected either
+way. The handler is installed once per process and cannot be
+uninstalled, so in a process that runs an opted-in invocation first, a
+later invocation without the opt-in is not cancelled by the bridge, but
+the signal does not restore default disposition either: it is absorbed.
+The normal one-invocation-per-process shape is unaffected. If installation fails — for example the consumer already installed
+their own handler — the invocation does not run and the entry point
+reports a general failure (`failed to install signal handler: ...`,
+exit 1) without touching the existing handler. Signal handling requests
+cooperative cancellation only: it does not promise forced termination
+of blocking work, hook execution after abrupt termination, or any
+supervisor behavior. Verify with
+`cargo test -p coconsole --no-default-features --features signals --lib --locked signals` and
+`cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked`
+(live-signal cases run on Unix; the sync, async and Tokio entry paths are
+each exercised against a real child process signal).
+
 ### SPEC-15
 
 **Lifecycle hooks.** Use annotated functions and generated adapters. Run

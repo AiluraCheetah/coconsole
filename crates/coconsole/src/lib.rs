@@ -56,6 +56,8 @@ mod execution;
 mod flag_rules;
 mod hooks;
 mod parser;
+#[cfg(feature = "signals")]
+mod signals;
 mod text_output;
 
 #[cfg(test)]

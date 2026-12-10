@@ -1,0 +1,24 @@
+# Isolated downstream probe for the signal-to-cancellation bridge
+# (#212): a real consumer crate shape (own workspace, path dependency
+# on the facade) because the facade's own example/test targets in the
+# same package cannot use `#[command]` (the macro resolves the facade
+# as `crate::` there). Built on demand by
+# `crates/coconsole/tests/signal_cancellation.rs`.
+[workspace]
+
+[package]
+name = "signal-probe-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# Enables the probe's Tokio entry point (`run_tokio` mode).
+tokio = ["coconsole/tokio"]
+
+[dependencies]
+coconsole = { path = "../../..", features = ["signals"] }
+
+[[bin]]
+name = "signal-probe"
+path = "src/main.rs"

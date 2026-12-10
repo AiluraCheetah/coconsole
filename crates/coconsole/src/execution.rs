@@ -91,7 +91,7 @@ pub fn generated_invocation_context(
     input: &Invocation,
     mode: ExecutionMode,
 ) -> ExecutionContext {
-    ExecutionContext::new(
+    let context = ExecutionContext::new(
         ApplicationIdentity::new(name),
         input.path().to_vec(),
         mode,
@@ -100,7 +100,13 @@ pub fn generated_invocation_context(
             mode.async_availability(),
         )],
         LifecyclePhase::Before,
-    )
+    );
+    // When the application opted into signal bridging (#212), the
+    // installed handler cancels this invocation's token; a signal that
+    // arrived before registration pre-cancels it here. No-op otherwise.
+    #[cfg(feature = "signals")]
+    crate::signals::register(&context.cancellation_token());
+    context
 }
 
 /// Failure for a required injected parameter when no registry was supplied.
