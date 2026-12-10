@@ -1,0 +1,209 @@
+---
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit is advisory here. The contribution gate is `.github/workflows/policy.yml`
+# and the Rust gate is `.github/workflows/rust-ci.yml` (fmt, Clippy, architecture
+# checker, macro fixtures, check and test on the default and minimal feature
+# sets); this file reviews content and cross-file invariants only.
+#
+# Adapted from `ailuracollective/standards/.coderabbit.yaml`. Only the parts that
+# match this repository's evidence are carried over: there is no CHANGELOG.md or
+# release-please manifest here yet, so those exclusions wait until those files exist.
+
+# Cite the invariant a change would break, with evidence.
+tone_instructions: >-
+  Be precise and evidence based. Cite the invariant or rule a change would break,
+  such as a crate-boundary edge, declarative-facade rule, or gate command.
+  Prefer concrete counterexamples over praise or speculation. A linter is not
+  verification.
+
+reviews:
+  # No diagrams on a library repository.
+  sequence_diagrams: false
+
+  # CODEOWNERS assigns reviewers; `policy.yml` owns the `type:*` labels.
+  suggested_reviewers: false
+  suggested_labels: false
+
+  auto_review:
+    # Dependency updates (`.github/dependabot.yml`: cargo and github-actions,
+    # weekly) are reviewed by CI, not by CodeRabbit. `policy.yml` already exempts
+    # this actor from the contract checks; do the same here.
+    ignore_usernames:
+      - "dependabot[bot]"
+    # Release pull requests: the gate exempts them by head ref
+    # (`release-please--branches--`), which CodeRabbit cannot match, so skip them
+    # by the label the release flow applies.
+    labels:
+      - "!release:pending"
+    # Draft PRs run no work, matching `rust-ci.yml` (#237). The schema default is
+    # already `false`; pin it so a dashboard override cannot silently re-enable
+    # reviews on drafts.
+    drafts: false
+
+  # Generated, machine-owned and non-product trees: reviewing them is noise.
+  # Dependency intent is reviewed in `Cargo.toml`; the lockfiles are cargo output.
+  # `odd/` holds ODD task logbooks that move on every task transition, and
+  # `experiments/` holds isolated POCs, not production code (see `AGENTS.md`).
+  # `references/`, `plan/` and `docs/reviews/` are non-normative working
+  # documents (design discussion, proposed breakdown, point-in-time audits);
+  # normative contracts stay reviewed under `docs/specifications/` and
+  # `docs/decisions/`. `orca.yaml` is local Orca worktree tooling config and
+  # `.vscode/` is local editor state. Local quality tooling (the Husky shims,
+  # `.commitlintrc.yml` and `crates/coconsole-internal-tools/`) is likewise
+  # excluded; the workflows that consume its pinned tools stay reviewed.
+  path_filters:
+    - "!.atl/**"
+    - "!.codegraph/**"
+    - "!odd/**"
+    - "!experiments/**"
+    - "!**/target/**"
+    - "!**/__pycache__/**"
+    - "!**/Cargo.lock"
+    - "!orca.yaml"
+    - "!.vscode/**"
+    - "!references/**"
+    - "!docs/reviews/**"
+    - "!plan/**"
+    - "!.commitlintrc.yml"
+    - "!.husky/**"
+    - "!crates/coconsole-internal-tools/**"
+
+  path_instructions:
+    - path: "crates/coconsole-core/**"
+      instructions: |
+        Parser- and runtime-neutral contracts only. Core depends on no internal
+        crate and must never acquire Clap, Tokio or the facade
+        (`docs/architecture/crate-boundaries.md`). Optional capabilities
+        (Tokio, JSON, configuration) stay optional; reserved feature wiring is
+        not an implementation.
+    - path: "crates/coconsole-macros/**"
+      instructions: |
+        Procedural macros and generated descriptor/invocation adapters. Generated
+        code reaches the facade only through the hidden generated-code ABI;
+        that creates no Cargo edge from this crate back to the facade, and no
+        handwritten component adapters or manual factories may appear here or in
+        consumers. End-to-end macro coverage lives in downstream fixtures
+        (`crates/coconsole-macros/tests/run-fixtures.py`), not in a reverse
+        dev edge to `coconsole-testing`.
+    - path: "crates/coconsole/**"
+      instructions: |
+        The public declarative facade: annotated functions and explicit
+        composition only, no parallel manual API. The minimal facade must keep
+        building with `--no-default-features` (`rust-ci.yml` checks and tests
+        it), Tokio is an opt-in feature and never a default requirement, and
+        sync minimum builds must not require Tokio. Normal and dev edges may
+        reach core, container, config and macros only, per the allowlist.
+    - path: "crates/coconsole-{container,config}/**"
+      instructions: |
+        Each may depend on `coconsole-core` only. Container is the service
+        registry and graph validation with no command dispatch; config is
+        typed configuration and TOML load/store with no CLI parsing and no
+        Clap dependency. An unlisted internal edge is forbidden in every
+        target and feature combination.
+    - path: "crates/coconsole-{testing,cli}/**"
+      instructions: |
+        The normal dependency graph reachable from the public facade must
+        never include testing or CLI. Testing reaches the facade and core;
+        the CLI scaffolding crate reaches the facade (and testing as a dev
+        dependency) and has no consumer runtime role. Do not add an edge
+        from a lower crate back to these.
+    - path: "**/Cargo.toml"
+      instructions: |
+        Workspace lints forbid `unsafe_code`, and deny `unused_must_use` and
+        `dbg_macro` (root `Cargo.toml`): do not relax them casually, and keep
+        lint exceptions narrow with a justification and a test. Adding or
+        changing an internal dependency edge edits the allowlist in
+        `docs/architecture/crate-boundaries.md` and the guard in
+        `scripts/check_architecture.py` in the same change — the checker, not
+        this review, is the enforcement.
+    - path: ".github/workflows/**"
+      instructions: |
+        Every job sets `timeout-minutes` (the value is per job) and declares
+        only the permissions it needs. Checkout sets `persist-credentials: false`
+        unless credentials are required. A job that runs code from a
+        pull-request head must never receive secrets, and `policy.yml` must keep
+        checking out the base branch. Keep the Dependabot `skip-actors`
+        exemption in `policy.yml` as the contract owner; CodeRabbit skipping
+        the actor does not replace it.
+    - path: "scripts/**"
+      instructions: |
+        Standard-library-only Python plus Cargo metadata: no runtime
+        dependency may enter through the checker. CI runs
+        `python3 -m unittest discover -s scripts` and
+        `python3 scripts/check_architecture.py` in the `rust-ci.yml` quality
+        job, so a new script without a test is unguarded.
+    - path: "docs/**"
+      instructions: |
+        A change to public behavior, configuration or a rule updates the
+        documentation in the same change. `specifications/` is normative,
+        `decisions/` records ADRs, `architecture/crate-boundaries.md` holds
+        the dependency allowlist, and `open-evidence.md` POCs stay isolated
+        from production code. Check that an edited invariant in `AGENTS.md`
+        is reflected here, and never treat example syntax as approved until
+        it compiles in a fixture.
+    - path: "*.md"
+      instructions: |
+        `AGENTS.md` holds repository invariants and never restates the
+        organisation conventions in `.ailura/agents/organization-conventions.md`;
+        `README.md` is the human entry point. Prefer a link to the existing
+        rule over a duplicated paragraph.
+    - path: ".github/PULL_REQUEST_TEMPLATE/**"
+      instructions: |
+        The filenames are the allowed title types, read by `policy.yml` as
+        `title-types` (including `breaking-change`, which has no branch type
+        of its own) with `template-dir` pointing here. A new filename is also
+        a `policy.yml` edit, and `## Verification` asks for evidence, not
+        commands CI already runs.
+
+  # The gate owns the pull-request contract; only cross-file invariants are advisory here.
+  pre_merge_checks:
+    docstrings:
+      mode: "off"
+    title:
+      mode: "off"
+    description:
+      mode: "off"
+    issue_assessment:
+      mode: "off"
+    custom_checks:
+      - name: "Cross-file invariants"
+        mode: "warning"
+        instructions: |
+          Warn when a change edits one side of a documented cross-file invariant
+          without the other. The invariants are: `.github/PULL_REQUEST_TEMPLATE/`
+          filenames <-> `policy.yml`'s `title-types` and `type-labels`;
+          `docs/architecture/crate-boundaries.md` allowlist <->
+          `scripts/check_architecture.py` <-> internal edges in the `Cargo.toml`
+          files; the commands in `AGENTS.md` <-> `docs/quality.md` <-> `Makefile`
+          <-> the steps in `.github/workflows/rust-ci.yml`;
+          `rust-code-analysis.toml` <-> the thresholds in
+          `.github/workflows/rust-code-analysis.yml` (kept in sync on purpose,
+          and `scripts/test_code_analysis_gate.py` fails on drift);
+          `docs/specifications/` <-> `docs/decisions/` when a public contract
+          changes; `.github/CODEOWNERS` <-> repository permissions; required
+          status checks <-> workflow job names. A green linter is not verification.
+
+  # Read-only: no edits to a pull request, and no follow-up ones.
+  finishing_touches:
+    autofix:
+      enabled: false
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+
+  # One failure, one owner: `rust-ci.yml` already runs
+  # `cargo clippy --workspace --all-targets --locked -- -D warnings`, so
+  # CodeRabbit's Clippy would be a second owner of the same files.
+  tools:
+    clippy:
+      enabled: false
+    # Security scanners CI does not run stay enabled by default: zizmor,
+    # gitleaks, trufflehog, semgrep. YAML, Markdown, workflow and shell linters
+    # also stay enabled: no CI job here owns them, so disabling them would
+    # leave those files with no linter at all.
