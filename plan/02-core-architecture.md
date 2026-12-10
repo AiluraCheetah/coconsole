@@ -34,8 +34,8 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 States reflect merged implementation in `coconsole-core`. The crate
 declares no dependencies of its own
 ([Cargo.toml](../crates/coconsole-core/Cargo.toml)), satisfying the
-no-Clap/no-Tokio/no-facade constraint; dependency and footprint
-verification is 02.11.
+no-Clap/no-Tokio/no-facade constraint, with dependency and footprint
+verification.
 
 | Substage | State | Evidence |
 | --- | --- | --- |

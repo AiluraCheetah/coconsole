@@ -35,4 +35,4 @@ Status: proposed work breakdown, based on the approved design in [references/](.
 - Every stage with implementation work ends with a mandatory consolidation/audit issue. It verifies preceding issues against integrated code and evidence, audits dead/repeated/incomplete/over-engineered code and architectural compliance, and creates separate remediation issues for every actionable finding. A stage is not consolidated until findings are tracked.
 - No public manual component API, TUI, mandatory async runtime or speculative expansion.
 
-The detailed issue graph and acceptance criteria must be established as work is refined.
+The detailed issue graph and acceptance criteria are established during refinement of each stage.

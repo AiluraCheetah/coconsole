@@ -7,7 +7,7 @@
 - Subissues: concrete implementation tasks when the parent is too large, e.g. storage contract, lazy initialization, shared ownership, concurrent resolution, retry tests, guarantee documentation.
 - Record explicit blocked-by links once actual issues are created.
 
-Prefer creating milestones and fully refining stages 00–01 before opening all implementation issues. Refine later work as POCs provide evidence. This file does not create any GitHub milestones or issues.
+Milestones and stages 00–01 are fully refined before implementation issues are opened. Later work is refined as evidence becomes available. This file does not create any GitHub milestones or issues.
 
 ## Required issue specification
 

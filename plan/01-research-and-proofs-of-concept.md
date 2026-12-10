@@ -38,9 +38,9 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Every substage below ran as an isolated experiment under
-[`experiments/`](../experiments/README.md) and was consolidated in
-[01.16](../experiments/01-16-evidence-index/README.md) (#45). Decision
+Each substage below corresponds to an isolated experiment under
+[`experiments/`](../experiments/README.md), consolidated in
+[01.16](../experiments/01-16-evidence-index/README.md). Decision
 residuals named there are tracked per POC in the
 [open-evidence register](../docs/specifications/open-evidence.md).
 

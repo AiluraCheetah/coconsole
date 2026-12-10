@@ -1,6 +1,6 @@
 # Coconsole design references
 
-Status: pre-implementation, approved direction as of 2026-12-06. This directory preserves the design discussions, not evidence of implemented functionality.
+Status: design reference index. This directory preserves the design discussions, not evidence of implemented functionality.
 
 - [Vision and scope](vision.md)
 - [Approved architecture decisions and superseded alternatives](decisions.md)
@@ -13,4 +13,4 @@ Status: pre-implementation, approved direction as of 2026-12-06. This directory 
 
 Approved behavioral contracts take precedence over illustrative syntax. Latest decisions supersede earlier proposals. Do not introduce a parallel manual API, a TUI framework, or mandatory async runtime. Do not treat candidate dependencies or uncompiled examples as established APIs. Resolve open implementation questions through focused prototypes and document results before changing approved contracts.
 
-The agreed license is MIT OR Apache-2.0. The initial repository had only an MIT license; see the [current license statement](../README.md#license) for the applied terms.
+The agreed license is MIT OR Apache-2.0.

@@ -1,8 +1,8 @@
 # Stage 03 — Declarative Commands & Parsing
 
-Status: in progress; original completion gate met for 03.01–03.17
-(audited in #122), pinned addition 03.21 pending. No dates or
-deadlines. Substage evidence is tracked in [Traceability](#traceability).
+Status: in progress; the completion gate is met for 03.01–03.17, and
+03.21 is a pinned addition. No dates or deadlines. Substage evidence
+is tracked in [Traceability](#traceability).
 
 ## Objective
 
@@ -32,7 +32,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 03.12 | Root commands | Applications without subcommands |
 | 03.13 | Global options | Global flags and collision detection |
 | 03.14 | Clap adapter | Metadata-to-parser transformation |
-| 03.15 | Built-in commands and options | Help, version and reserved conventions; per-argument help-text source is specified under 09.09 (#253) |
+| 03.15 | Built-in commands and options | Help, version and reserved conventions; per-argument help-text source is specified under 09.09 |
 | 03.16 | Compile-time diagnostics | Actionable compilation errors |
 | 03.17 | Declarative facade | First working declarative application |
 | 03.20 | Repeatable value flags | Repeated occurrences for `Vec<T>` or equivalent repeated-occurrence flags, with metadata cardinality and consistent parser/help behavior ([#219](https://github.com/ailuracollective/coconsole/issues/219) remainder) |
@@ -40,15 +40,11 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-The Stage 03 implementation was audited in
-[03-declarative-commands-audit.md](../docs/reviews/03-declarative-commands-audit.md)
-(#109/#122), whose gate verdict for the minimal executable slice was
-"gate met" (03.17). Its four findings were remediated after the audit:
-naming (#117 → #126), public globals (#118 → #127), unsupported returns
-executing first (#119 → #123), and macro-diagnostic CI coverage
-(#120 → #124). IDs are stable: 03.18 exists only as the separate
-benchmark slice below, and 03.19 has no substage row (left unassigned
-rather than renumbering).
+The gate verdict for the minimal executable slice is met (03.17).
+Stage 03 deliverables include naming, public globals, unsupported
+returns executing first, and macro-diagnostic CI coverage. IDs are
+stable: 03.18 exists only as the separate benchmark slice below, and
+03.19 has no substage row; IDs remain stable without renumbering.
 
 | Substage | State | Evidence |
 | --- | --- | --- |
@@ -60,15 +56,15 @@ rather than renumbering).
 | 03.06 | implemented | Typed named options and explicit short flags (#93) |
 | 03.07 | implemented | Derive and bind explicit argument groups (#94) |
 | 03.08 | implemented | Named option defaults and constraints (#97); validation before binding (#99) |
-| 03.09 | implemented | Effective command names and aliases (#126); audit finding #117 remediated |
+| 03.09 | implemented | Effective command names and aliases |
 | 03.10 | implemented | Explicit command composition (03.10) (#101) |
 | 03.11 | implemented | Groups and nested subcommands (#104) |
 | 03.12 | implemented | Standalone declarative root command (#105) |
-| 03.13 | implemented | Global options across scopes (#106); public global flags (#127), audit finding #118 remediated |
+| 03.13 | implemented | Global options across scopes; public global flags |
 | 03.14 | implemented | Declared command metadata adapted to Clap (#107) |
-| 03.15 | implemented | Scoped help and version fast paths (#108); per-argument help-text source is Stage 09 work (09.09, #253 → #257) |
-| 03.16 | implemented | Actionable declarative compilation errors (#110); exact-diagnostic CI gate (#124), audit finding #120 remediated |
-| 03.17 | implemented | First integrated declarative facade fixture (#115), on synchronous execution (#113) and text-result normalization (#114); audit finding #119 remediated by #123 |
+| 03.15 | implemented | Scoped help and version fast paths; per-argument help-text source is Stage 09 work (09.09) |
+| 03.16 | implemented | Actionable declarative compilation errors; exact-diagnostic CI gate |
+| 03.17 | implemented | First integrated declarative facade fixture, on synchronous execution and text-result normalization |
 | 03.18 | evidence separate | Compilation-cost benchmark (#90, #116); [experiment 03-18](../experiments/03-18-macro-build-cost/README.md), POC-13 |
 | 03.20 | implemented | Repeatable value flags (#300); `Vec<T>`/`Option<Vec<T>>` binding with metadata cardinality, tests in `crates/coconsole/tests/repeatable_value_flags.rs` |
 | 03.21 | pending | Boolean negation pairs (#226); no negation declaration implementation merged |

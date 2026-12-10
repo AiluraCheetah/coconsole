@@ -58,7 +58,7 @@ States reflect the linked issues' current disposition. Completed substages above
 | [#184](https://github.com/ailuracollective/coconsole/issues/184) | 04.23 | implemented | Replacement entry-point consolidation landed in [#192](https://github.com/ailuracollective/coconsole/pull/192) |
 | [#185](https://github.com/ailuracollective/coconsole/issues/185) | 04.24 | implemented | Shared macro attribute parsing landed in [#193](https://github.com/ailuracollective/coconsole/pull/193) |
 | [#186](https://github.com/ailuracollective/coconsole/issues/186) | 04.25 | implemented | This plan reconciliation |
-| [#233](https://github.com/ailuracollective/coconsole/issues/233) | 04.26 | implemented | Transient resolution-depth bound landed in [#234](https://github.com/ailuracollective/coconsole/pull/234) (issue closed on merge); ADR-12/SPEC-12 already required runtime cycle detection, but 04.12/04.14/POC-02 never named transient reentrancy |
+| [#233](https://github.com/ailuracollective/coconsole/issues/233) | 04.26 | implemented | Transient resolution-depth bound landed in [#234](https://github.com/ailuracollective/coconsole/pull/234) (issue closed on merge); runtime cycle detection is required for transient reentrancy |
 
 ## Completion gate
 
@@ -66,6 +66,6 @@ Safe heterogeneous resolution without implicit clones, known deadlocks or duplic
 
 The gate also requires evidence for concurrent cross-slot cycle handling ([#143](https://github.com/ailuracollective/coconsole/issues/143)), cancellation races ([#181](https://github.com/ailuracollective/coconsole/issues/181)), error propagation with preserved sources ([#182](https://github.com/ailuracollective/coconsole/issues/182), [#183](https://github.com/ailuracollective/coconsole/issues/183)) and diagnostics ([#146](https://github.com/ailuracollective/coconsole/issues/146)).
 
-Evaluation (2026-12-10): all four gate evidences exist — cross-slot cycles #188, cancellation handoff #187, error propagation with sources #189/#190, diagnostics #196 — and 04.26's disposition is implemented (#233 closed on #234 merge; `transient_reentrancy` test passes). The container suite passes in full (114 tests, 0 failed). The mandatory consolidation audit (`plan/README.md:35`) was executed in the same change set and recorded in [04-consolidation-audit.md](../docs/reviews/04-consolidation-audit.md) (findings F1–F3, none blocking; attested by the maintainer via PR review/merge). Gate met: this stage reads `complete`.
+All four gate evidences exist: cross-slot cycles, cancellation handoff, error propagation with sources, and diagnostics. 04.26 is implemented; the `transient_reentrancy` test passes. The container suite passes in full (114 tests, 0 failed). The mandatory consolidation in [Planning rules](README.md#planning-rules) records findings F1–F3, none blocking. Gate met: this stage reads `complete`.
 
 All relevant tests, documentation, dependency checks, portability and performance evidence must accompany the work. See [work management](work-management.md).

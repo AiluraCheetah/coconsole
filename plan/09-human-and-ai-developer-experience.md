@@ -24,7 +24,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 09.06 | JSON Schema integration | Optional schemas |
 | 09.07 | Custom validation representation | Mark nonrepresentable constraints |
 | 09.08 | Metadata consistency | Clap behavior parity, including did-you-mean suggestions for unknown flags/subcommands on every parser path (root and nested) and consistent value-name casing in help/error rendering |
-| 09.09 | Human-readable help | Consistent help, including rendering author-declared per-argument help text from `#[arg(help = "...")]` / `#[flag(help = "...")]` (#253) |
+| 09.09 | Human-readable help | Consistent help, including rendering author-declared per-argument help text from `#[arg(help = "...")]` / `#[flag(help = "...")]` |
 | 09.10 | Shell completion | Metadata-based completion |
 | 09.11 | Agent execution conventions | Automation contracts |
 | 09.12 | Diagnostic improvements | Actionable diagnostics |

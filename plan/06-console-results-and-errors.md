@@ -18,7 +18,8 @@ Completing this stage alone does **not** make a 0.1 launch possible. No
 document defines a "0.1" distinct from the public alpha: the release event
 is 11.20 "Alpha release" in
 [Stage 11](11-quality-dogfooding-and-public-release.md), gated on all MVP
-deliverables (`dependencies.md:36`). This stage feeds Stages 08 and 09 and
+deliverables ([Dependency and execution strategy](dependencies.md),
+Parallel work and integration slices). This stage feeds Stages 08 and 09 and
 is a prerequisite slice of the path S06 → S08/S09 → S10 → S11
 (`dependencies.md:13-24`); Stages 07–11, the Stage 11 audits, benchmarks,
 platform/MSRV validation, packaging, and publication are additionally
@@ -35,12 +36,12 @@ Restated in words (the codes below are substages in other stage files):
   minimal executor and basic result/output slices) and 05.19 (lifecycle
   integration, co-owned with 06.18). One owner per shared contract; no
   cyclic blockers (`dependencies.md:30-40`).
-- **Evidence gates:** POC-04 blocks the 06.18 commit-order decision;
-  POC-05 blocks the 06.12–06.14 machine protocol; POC-11 covers the
-  feature/platform matrix. Until that evidence exists, those substages are
-  specified as constraints plus candidate options plus a test matrix, never
-  as invented final contracts (`docs/specifications/README.md` forbids
-  implementing unresolved details as approved).
+- **Evidence gates:** the 06.18 commit-order decision, the 06.12–06.14
+  machine protocol, and the feature/platform matrix require evidence.
+  Those substages are specified as constraints plus candidate options
+  plus a test matrix, never as invented final contracts
+  (`docs/specifications/README.md` forbids implementing unresolved
+  details as approved).
 - Advanced prompts, tables, spinners, and progress are deferred optional
   capabilities (Stage 12 / post-MVP), not Stage 06 scope.
 
@@ -61,16 +62,16 @@ Stage 06 work extends what exists; it must not add a parallel output API.
 | Exit mapping 0/1/2/custom with late range rejection | | JSON rendering, machine framing, structured error documents |
 | | | Redaction, broken-pipe policy, hook-aware output (06.18) |
 
-Two current defects this stage must fix, not carry forward:
+Two defects this stage fixes:
 
 - Native returns are erased to `CommandOutcome<String>` before rendering,
-  so direct JSON success data (SPEC-17) is impossible on this path until
-  the typed value survives to the output layer (06.08/06.11).
+  so direct JSON success data (SPEC-17) is impossible on this path without
+  typed-value preservation to the output layer (06.08/06.11).
 - Custom exit codes accept any `u16` and are rejected only at render time
   with an I/O-flavored message; `custom(0/1/2)` collide with success and
-  the standard codes. When rendering succeeds, command failures already map
+  the standard codes. When rendering succeeds, command failures map
   correctly (`invalid_usage` → 2, representable custom codes retained,
-  general failures → 1). What is conflated today is the failure path: any
+  general failures → 1). The failure path conflates distinct failures: any
   render or flush error — including an unrepresentable custom code — falls
   back to exit 1 with a "could not write command result" diagnostic, so an
   output failure is indistinguishable from a general command failure
@@ -99,25 +100,24 @@ acceptable.
 | 06.09 | Custom command outputs | CommandOutput trait with per-type JSON capability; no mandatory serialization for text-only output |
 | 06.10 | Output derive | Optional custom output derive; must not make the declarative macros optional |
 | 06.11 | JSON serialization | Direct JSON success data (no mandatory envelope); JSON-mode activation mechanism and the return-shape × mode truth table decided first |
-| 06.12 | Structured errors | Machine errors on stderr; error object shape is a POC-05-gated decision, versioned like SPEC-21 metadata |
-| 06.13 | Machine output protocol | Framing and diagnostic separation; POC-05-gated — NDJSON vs. single document vs. suppressed diagnostics is not approved yet |
+| 06.12 | Structured errors | Machine errors on stderr; error object shape is a decision, versioned like SPEC-21 metadata |
+| 06.13 | Machine output protocol | Framing and diagnostic separation; NDJSON vs. single document vs. suppressed diagnostics is unapproved |
 | 06.14 | Exit code management | Standard 0/1/2 and custom codes; portable range, validation at construction, clash rules for 0/1/2 |
 | 06.15 | Noninteractive execution | Avoid waiting for unavailable human input; triggers (capability, machine mode, pipe/EOF/TTY) and failure classification defined |
 | 06.16 | Secret redaction | Prevent sensitive disclosure; one typed mechanism shared with 07.21, enforced before serialization and any stream write |
 | 06.17 | Output failure handling | Broken pipes and write errors; per-stream × per-platform policy matrix (quiet success vs. 141 vs. failure) decided and tested |
-| 06.18 | Lifecycle integration | Integrate lifecycle and results with 05.19; commit order vs. finally hooks is POC-04-gated |
+| 06.18 | Lifecycle integration | Integrate lifecycle and results with 05.19; commit order vs. finally hooks is a decision |
 
 ## Native return line termination
 
-Decided (see the merged native-string newline fix): 06.08 owns
-terminal-text termination for native returns. A non-empty `String` is
+06.08 owns terminal-text termination for native returns. A non-empty
+`String` is
 written verbatim except that one trailing `\n` is added when it is missing;
 interior bytes and an existing terminator are unchanged, never doubled.
 `()` and an empty `String` write nothing; `ExitCode` writes nothing. The
 terminator is framing of the text path only. 06.13 machine framing, when
 specified, states its own payload terminator and inherits no decorative
-text beyond it. This decision supersedes the earlier "unchanged bytes"
-text behavior and is the decided newline policy for 06.05.
+text beyond it. This decision is the newline policy for 06.05.
 
 ## Crate ownership
 
@@ -239,13 +239,13 @@ States reflect the Current state inventory above: implemented slices are noted p
 | 06.09 | — | pending | — |
 | 06.10 | — | pending | — |
 | 06.11 | — | pending | — |
-| 06.12 | — | pending | POC-05-gated |
-| 06.13 | — | pending | POC-05-gated; framing not approved yet |
+| 06.12 | — | pending | — |
+| 06.13 | — | pending | Framing not approved |
 | 06.14 | — | pending | Defect open: custom-code range validation conflated (see Current state) |
 | 06.15 | — | pending | — |
 | 06.16 | — | pending | Shared with 07.21 |
 | 06.17 | — | pending | — |
-| 06.18 | — | pending | Coordination slice with 05.19; POC-04-gated commit order |
+| 06.18 | — | pending | Coordination slice with 05.19; commit order undecided |
 
 ## Completion gate
 

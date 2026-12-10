@@ -22,7 +22,7 @@ A procedural macro cannot inspect the complete type system or automatically trav
 
 ## Dependency storage and cancellation
 
-TypeId/Any-based erased factory storage, Arc for shared ownership and OnceCell-like initialization were investigated. Type erasure is a storage technique, not a public Bag. Distinguish transient values, shared concrete services and dyn-compatible trait handles. A singleton state machine could distinguish uninitialized, initializing, ready and failed/reset states. A failed or cancelled attempt must allow later retry. Detect cycles before waiting on a cell, including concurrent cross-task cycles; a simple recursion stack alone is insufficient for all concurrent cases. Do not hold a registry lock while invoking arbitrary constructors. Exact algorithm and waiter semantics are POC work.
+TypeId/Any-based erased factory storage, Arc for shared ownership and OnceCell-like initialization were investigated. Type erasure is a storage technique, not a public Bag. Distinguish transient values, shared concrete services and dyn-compatible trait handles. A singleton state machine could distinguish uninitialized, initializing, ready and failed/reset states. A failed or cancelled attempt must allow later retry. Detect cycles before waiting on a cell, including concurrent cross-task cycles; a simple recursion stack alone is insufficient for all concurrent cases. Do not hold a registry lock while invoking arbitrary constructors.
 
 ## Output and metadata
 

@@ -24,7 +24,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 11.06 | Startup benchmarks | Startup latency |
 | 11.07 | Memory benchmarks | RAM and allocations |
 | 11.08 | Execution benchmarks | Runtime performance |
-| 11.09 | Compilation benchmarks | Build time and disk usage, including incremental rebuild after a one-file change and macro-generated code size per command (extending the 03.18 cold-cost evidence) |
+| 11.09 | Compilation benchmarks | Build time and disk usage, including incremental rebuild after a one-file change and macro-generated code size per command |
 | 11.10 | Scalability benchmarks | Command/service count growth |
 | 11.11 | Performance budgets | Measured absolute and relative limits |
 | 11.12 | Regression prevention | CI performance thresholds |
@@ -39,19 +39,19 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Release-stage work is future gating; every substage is pending until Stage 11 opens. Baseline measurements tracked under POC-10/POC-11 do not by themselves implement any substage below.
+Release-stage substages are gating substages; every substage is pending. Baseline measurements tracked under POC-10/POC-11 do not by themselves implement any substage below.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
-| 11.01 | — | pending | POC-11 matrix evidence; catalog undecided (ADR-26); dogfooding measurements (coconsole-labs, 2026-12-10) show unused subsystems still compiled and linked into minimal binaries |
-| 11.02 | — | pending | Initial dogfooding evidence (coconsole-labs, 2026-12-10): consumer trees carry both clap and framework crates, plus a `toml_edit` stack in proc-macros that measured consumers do not exercise |
+| 11.01 | — | pending | POC-11 matrix evidence; catalog undecided (ADR-26); dogfooding measurements show unused subsystems are compiled and linked into minimal binaries |
+| 11.02 | — | pending | Dogfooding evidence: consumer trees carry both clap and framework crates, plus a `toml_edit` stack in proc-macros that measured consumers do not exercise |
 | 11.03 | — | pending | — |
 | 11.04 | — | pending | — |
 | 11.05 | — | pending | POC-10 baselines only |
 | 11.06 | — | pending | POC-10 baselines only |
 | 11.07 | — | pending | POC-10 baselines only |
 | 11.08 | — | pending | POC-10 baselines only |
-| 11.09 | — | pending | POC-13 macro-cost evidence only; dogfooding incremental measurements (2026-12-10) show the LTO relink dominates single-file rebuilds in both framework and clap builds |
+| 11.09 | — | pending | POC-13 macro-cost evidence only; dogfooding incremental measurements show the LTO relink dominates single-file rebuilds in both framework and clap builds |
 | 11.10 | — | pending | POC-10 baselines only |
 | 11.11 | — | pending | Budgets undecided (ADR-25) |
 | 11.12 | — | pending | — |

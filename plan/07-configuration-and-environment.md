@@ -42,7 +42,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Configuration work has not started (the config crate is a scaffold only); every substage is pending until its issue lands. Engine/dotenv selection remains the POC-07 decision tracked in the open-evidence register.
+Configuration substages are pending; the config crate contains scaffold scope only. Engine and dotenv selection are decisions tracked in the open-evidence register.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |

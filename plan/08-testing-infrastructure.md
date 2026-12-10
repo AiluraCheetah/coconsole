@@ -35,7 +35,7 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 ## Traceability
 
-Testing infrastructure beyond today's ad-hoc suites has not landed; every substage is pending until its issue lands. The approved standardization design (#267) is noted where it applies and does not by itself implement any substage.
+Testing infrastructure beyond ad-hoc suites is pending; every substage is pending until its issue lands. The standardization design is noted where it applies and does not by itself implement any substage.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Testing infrastructure beyond today's ad-hoc suites has not landed; every substa
 | 08.12 | — | pending | POC-09 isolation evidence |
 | 08.13 | — | pending | — |
 | 08.14 | — | pending | Hooks/cancellation landed in Stage 05; test utilities pending |
-| 08.15 | — | pending | Standardization design approved (#267); checker not implemented |
+| 08.15 | — | pending | Standardization design noted; checker implementation is pending |
 | 08.16 | — | pending | — |
 
 ## Completion gate
