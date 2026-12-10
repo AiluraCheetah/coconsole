@@ -354,6 +354,43 @@ Tokio multithread flavor,
 the suite also runs under default features, so a sync-only application needs
 no Tokio.
 
+**Planned execution (implemented, #224).** A planned command splits its
+domain work in two: preparation builds an immutable plan (`Plan` in
+`coconsole-core::lifecycle`: `requires_confirmation` and a hard
+`protection_error`, both defaulting to no requirement) without mutating
+domain state, and only apply — which consumes the plan by value — may
+change domain state. The runtime alone owns the authorization gate
+(`planned_decision` over an `Authorization` carrying the dry-run,
+confirmed, force and interactive inputs): in fixed order, a dry run
+simulates before protection or confirmation is evaluated; a protection
+error then rejects the plan, and force never bypasses it; an unconfirmed
+plan that requires confirmation either needs interaction or, invoked
+non-interactively, fails closed with `confirmation required: re-run with
+--yes in non-interactive mode` (exit 1, nothing applied); everything else
+applies. A handler declares `--dry-run`, `--yes` and `--force` as ordinary
+flags, builds the `Authorization` from them (interactive is a
+caller-supplied input — the framework performs no terminal detection),
+and the facade's synchronous `run_planned` pipeline drives its
+prepare/simulate/apply closures through the gate: simulation receives
+`&plan` and returns `PlannedOutcome::Simulated` without apply ever
+running (the no-side-effects guarantee is that apply does not run;
+prepare and simulate are contractually read-only), an interactive
+confirmation is asked through the caller's `Confirmer` callback
+(declined, unavailable, or failed confirmation applies nothing and its
+error is primary), and apply receives the plan plus the `Authorization`
+so force/confirmed reach the domain's own conflict policy as inputs, not
+as handler-decided gates. One `PlannedOutcome` enum packages both paths
+for a consumer that serializes outcomes; the framework renders neither.
+A planned handler is an ordinary handler invocation — lifecycle hooks,
+output finalization and status precedence wrap the whole pipeline
+unchanged. The pipeline is synchronous; an asynchronous planned command
+composes the same core gate with its own caller-polled steps (no async
+pipeline variant is provided). No reserved global planned flags,
+injection marker, or trait-object command API is introduced: the
+declarative surface stays the only registration path. Verify with
+`cargo test -p coconsole-core --locked lifecycle` and
+`cargo test -p coconsole --test planned_execution --locked`.
+
 ### SPEC-16
 
 **Stream roles.** Expose a composed `Console` facade. Use stdin for input,

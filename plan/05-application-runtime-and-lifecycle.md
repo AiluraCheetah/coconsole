@@ -77,7 +77,7 @@ the stage still requires the 05.20 consolidation/audit gate.
 | 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | implemented (audit: pass; merged in #313) | Reusable borrowed `try_run_with_args` on both composed types + signal bridging in-process; consumer-loop suite and live-signal pin — [odd task](../odd/tasks/consumer-owned-persistent-applications.md) |
 | 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | implemented (audit: pass; merged in #314) | Integrated lifecycle suite over composed applications (public captured paths + caller-polled async), sync bind-before-mode-check unification, SPEC-15 boundary paragraph; output commit-order remains POC-04/06.18 — [odd task](../odd/tasks/lifecycle-integration.md) |
 | 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | in progress (audit executed; stage not consolidated) | Evidence-based audit with per-substage dispositions and filed follow-ups #305–#312 plus reopened #224 — [odd task](../odd/tasks/stage-05-audit.md) |
-| 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | deferred (audit: fail) | Closed COMPLETED without implementation evidence (plan pinning only); reopened by the 05.20 audit to track the substage |
+| 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | implemented | Core gate (`Authorization`/`Plan`/`PlannedOutcome`/`planned_decision`) + facade `run_planned` pipeline, SPEC-15 paragraph, `planned_execution` suite — [odd task](../odd/tasks/planned-execution.md); reopened by the 05.20 audit after closure without implementation (plan pinning only, #229) |
 
 ### Audit outcome (05.20, #195)
 
