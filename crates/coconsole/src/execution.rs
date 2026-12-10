@@ -11,8 +11,12 @@ use coconsole_core::{
     capability::{Capability, CapabilityBoundary},
     command::ExecutionMode,
     error::CommandError,
-    lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase, SecondaryFailure},
+    lifecycle::{
+        Authorization, CancellationToken, ExecutionContext, LifecyclePhase, Plan, PlannedDecision,
+        PlannedOutcome, SecondaryFailure, confirmation_declined, planned_decision,
+    },
     metadata::PublicInput,
+    outcome::CommandResult,
 };
 
 use crate::{
@@ -107,6 +111,65 @@ pub fn generated_invocation_context(
     #[cfg(feature = "signals")]
     crate::signals::register(&context.cancellation_token());
     context
+}
+
+/// Confirmation callback for [`run_planned`]: asked with the prepared
+/// plan, returns whether application may proceed.
+pub type Confirmer<'a, P> = dyn FnMut(&P) -> CommandResult<bool> + 'a;
+
+/// Run one planned command through the runtime-owned pipeline (#224):
+/// prepare an immutable plan, authorize it, then simulate or apply.
+///
+/// The pipeline owns the order and the policy; the closures own only
+/// the domain work:
+/// 1. `prepare` runs first and must not mutate domain state — its
+///    failure is the outcome, and nothing else runs.
+/// 2. The core gate ([`planned_decision`]) decides from
+///    `authorization`. A dry run returns `Simulated(simulate(&plan))`
+///    without evaluating protection or confirmation and without
+///    applying — simulation has no domain side effects because apply
+///    never runs. A protection error rejects the plan next; force
+///    never bypasses it.
+/// 3. A plan that requires confirmation without it asks `confirm`
+///    when interaction is available: no confirmer, a confirmer
+///    failure, or a declined prompt fails closed — nothing applies.
+/// 4. Otherwise `apply` consumes the plan by value and receives the
+///    `authorization`, so force and confirmed reach the domain's own
+///    conflict policy as inputs, never as handler-decided gates.
+///
+/// A handler declares `--dry-run`, `--yes`, and `--force` as ordinary
+/// flags, builds the [`Authorization`] from them, and passes its
+/// prepare/simulate/apply steps here; the phase checks happen inside
+/// dispatch exactly as for any handler. This pipeline is synchronous:
+/// an asynchronous planned command composes the same core gate with
+/// its own awaited steps instead of calling this function. Failures
+/// from any closure propagate verbatim as the primary outcome.
+pub fn run_planned<P, S, T>(
+    authorization: Authorization,
+    prepare: impl FnOnce() -> CommandResult<P>,
+    simulate: impl FnOnce(&P) -> CommandResult<S>,
+    apply: impl FnOnce(P, Authorization) -> CommandResult<T>,
+    confirm: Option<&mut Confirmer<'_, P>>,
+) -> CommandResult<PlannedOutcome<T, S>>
+where
+    P: Plan,
+{
+    let plan = prepare()?;
+    match planned_decision(&plan, authorization)? {
+        PlannedDecision::Simulate => Ok(PlannedOutcome::Simulated(simulate(&plan)?)),
+        PlannedDecision::ConfirmationRequired => {
+            let Some(confirmer) = confirm else {
+                return Err(CommandError::general(
+                    "confirmation required but no confirmer is available",
+                ));
+            };
+            if !confirmer(&plan)? {
+                return Err(confirmation_declined());
+            }
+            Ok(PlannedOutcome::Applied(apply(plan, authorization)?))
+        }
+        PlannedDecision::Apply => Ok(PlannedOutcome::Applied(apply(plan, authorization)?)),
+    }
 }
 
 /// Failure for a required injected parameter when no registry was supplied.

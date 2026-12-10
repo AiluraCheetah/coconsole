@@ -35,8 +35,8 @@ pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
 pub use coconsole_core::error::CommandError;
 pub use coconsole_core::lifecycle::{
-    CancellationToken, ExecutionContext, HookKind, LifecycleOutcome, LifecyclePhase,
-    SecondaryFailure,
+    Authorization, CancellationToken, ExecutionContext, HookKind, LifecycleOutcome, LifecyclePhase,
+    Plan, PlannedDecision, PlannedOutcome, SecondaryFailure, planned_decision,
 };
 
 pub use application::{Application, CommandApplication, ProcessOutcome, RootApplication};
@@ -46,6 +46,7 @@ pub use coconsole_container::{
 };
 pub use coconsole_macros::console;
 pub use composition_error::CompositionError;
+pub use execution::{Confirmer, run_planned};
 
 mod application;
 mod commands;
