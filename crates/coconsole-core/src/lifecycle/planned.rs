@@ -1,4 +1,4 @@
-//! Planned execution: prepare → authorize → apply or simulate (#224).
+//! Planned execution: prepare → authorize → apply or simulate.
 //!
 //! A planned command splits its work in two: domain code prepares an
 //! immutable [`Plan`] without mutating domain state, and the runtime
@@ -120,7 +120,7 @@ pub enum PlannedDecision {
     /// The plan requires confirmation that was not granted, and
     /// interaction is available: ask, then apply only on approval.
     ConfirmationRequired,
-    /// Apply the plan.
+    /// Applies the plan.
     Apply,
 }
 

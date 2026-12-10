@@ -1,1 +1,1 @@
-//! Isolated testing support scaffold.
+//! Testing support for coconsole applications.

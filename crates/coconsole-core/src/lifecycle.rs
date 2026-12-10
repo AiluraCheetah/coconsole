@@ -1,20 +1,17 @@
 //! Lifecycle boundaries for command dispatch.
 //!
-//! These contracts name the agreed dispatch phases and preserve the distinction
+//! These contracts name the dispatch phases and preserve the distinction
 //! between a primary command outcome and secondary finalization failures.
 //! They do not schedule or invoke hooks, start a runtime, convert panics to
 //! ordinary results, or decide output/finalization ordering.
 //!
-//! Scope notes:
-//! - Cancellation is cooperative (SPEC-14); this module does not model
-//!   interruption of blocking code or promise hook execution after abrupt
-//!   termination.
-//! - Panics retain natural Rust behavior and are not represented as command
-//!   errors here.
-//! - Planned execution (`planned`) decides — without invoking domain
-//!   work — whether a prepared plan is simulated, needs confirmation,
-//!   or applies; driving prepare/simulate/apply closures through that
-//!   decision is the facade's pipeline, not this module's.
+//! Cancellation is cooperative; this module does not model interruption of
+//! blocking code or promise hook execution after abrupt termination.
+//! Panics retain natural Rust behavior and are not represented as command
+//! errors here. Planned execution (`planned`) decides — without invoking
+//! domain work — whether a prepared plan is simulated, needs confirmation,
+//! or applies; driving prepare/simulate/apply closures through that
+//! decision is the facade's pipeline, not this module's.
 
 use core::fmt;
 
@@ -24,7 +21,7 @@ use crate::command::{AsyncInvoker, ExecutionMode, SyncInvoker};
 use crate::error::CommandError;
 use crate::outcome::CommandOutcome;
 
-/// Agreed dispatch phase boundaries.
+/// Dispatch phase boundaries.
 ///
 /// Ordering rules are defined by the runtime contract (before hooks in
 /// registration order; after/finally in reverse). This enum names the phases
@@ -44,7 +41,7 @@ pub enum LifecyclePhase {
 /// Kind of lifecycle hook declared by an annotated function.
 ///
 /// Before hooks run in registration order; after and finally hooks run in
-/// reverse registration order (SPEC-15). Dispatch semantics are owned by the
+/// reverse registration order. Dispatch semantics are owned by the
 /// runtime integration, not by this descriptor contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum HookKind {
@@ -106,7 +103,7 @@ pub struct HookDeclaration<M> {
 }
 
 impl<M> HookDeclaration<M> {
-    /// Wrap static hook metadata.
+    /// Wraps static hook metadata.
     pub const fn new(meta: M) -> Self {
         Self { meta }
     }
@@ -125,7 +122,7 @@ pub struct SyncHook<M, H> {
 }
 
 impl<M, H> SyncHook<M, H> {
-    /// Create a synchronous hook from declaration metadata and a typed invoker.
+    /// Creates a synchronous hook from declaration metadata and a typed invoker.
     pub const fn new(declaration: HookDeclaration<M>, invoker: SyncInvoker<H>) -> Self {
         Self {
             declaration,
@@ -157,7 +154,7 @@ pub struct AsyncHook<M, H> {
 }
 
 impl<M, H> AsyncHook<M, H> {
-    /// Create an asynchronous hook from declaration metadata and a typed invoker.
+    /// Creates an asynchronous hook from declaration metadata and a typed invoker.
     pub const fn new(declaration: HookDeclaration<M>, invoker: AsyncInvoker<H>) -> Self {
         Self {
             declaration,

@@ -4,10 +4,9 @@
 //! exit outcomes without binding to terminal output, JSON rendering, or stderr
 //! framing.
 //!
-//! The approved native return shapes (`()`, `String`, `ExitCode`) and the
-//! compatible `Result<T, E>` shape are represented as contract-level cases.
-//! Rendering, output traits, and stderr/error-object framing are intentionally
-//! out of scope.
+//! The native return shapes (`()`, `String`, `ExitCode`) and the compatible
+//! `Result<T, E>` shape are represented as cases. Rendering, output traits,
+//! and stderr/error-object framing are outside this module.
 
 use std::process::ExitCode;
 
@@ -21,10 +20,10 @@ pub type CommandResult<T> = Result<T, CommandError>;
 
 /// Normalized outcome of a command invocation.
 ///
-/// This contract separates the cases required by the runtime specification:
-/// - a successful value (`()`, `String`, or another value),
-/// - an explicit exit status (`ExitCode` / custom process status),
-/// - a classified failure (invalid usage, general failure, or custom failure).
+/// This contract separates:
+/// - A successful value (`()`, `String`, or another value).
+/// - An explicit exit status (`ExitCode` or a custom process status).
+/// - A classified failure (invalid usage, general failure, or custom failure).
 ///
 /// It does not render JSON, write to streams, or decide output/error framing.
 #[derive(Debug)]

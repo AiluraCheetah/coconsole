@@ -1,9 +1,7 @@
-//! Shared bounded-wait helpers for in-repo tests.
+//! Shared bounded-wait helpers for tests.
 //!
-//! This crate is a dev-only leaf (ADR-22 amendment, #307): it depends on no
-//! other workspace crate and exists only so workspace test targets share one
-//! bounded polling implementation. It is not part of any consumer's normal
-//! dependency graph and is never published.
+//! This crate provides one bounded polling implementation for test targets
+//! and depends on no other workspace crate.
 
 use std::{
     future::Future,
@@ -11,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Poll `future` until it completes, bounded by a 10 second deadline.
+/// Polls `future` until it completes, bounded by a 10 second deadline.
 ///
 /// A future that stays pending past the deadline panics with
 /// "future did not complete within the block_on deadline" instead of
@@ -37,7 +35,7 @@ pub fn complete<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// Poll `future` exactly once, panicking with `message` if it is pending.
+/// Polls `future` exactly once, panicking with `message` if it is pending.
 ///
 /// For immediacy assertions: sites that require a future to be ready on
 /// the first poll keep that semantics instead of loosening to [`complete`].

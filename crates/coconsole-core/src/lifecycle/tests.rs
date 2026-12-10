@@ -467,7 +467,6 @@ fn cancel_racing_waker_registration_never_loses_the_wakeup() {
     use std::task::{Context, Poll, Waker};
     use std::time::{Duration, Instant};
 
-    // Adopted from the independent verifier probes for #211.
     let deadline = Instant::now() + Duration::from_secs(30);
     for iteration in 0..512 {
         let token = CancellationToken::new();
