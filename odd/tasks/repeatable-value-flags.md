@@ -24,7 +24,7 @@ commits on the feature branch; test runner: `cargo test --workspace --locked`. R
 
 ## Log
 
-- L1: "https://github.com/ailuracollective/coconsole/issues/300"
+- L1: "<https://github.com/ailuracollective/coconsole/issues/300>"
 - L2: Issue #300 read in full. Absent semantics were not pinned by #219/#230; decided and specified here (S2): absent `Vec<T>` is `[]` (Clap `Append` idiom, metadata not required), `Option<Vec<T>>` absent is `None`, defaulted repeatable absent is a one-element collection and explicit occurrences replace the default entirely (mirrors scalar "explicit value wins"). Repeatable switches/counting remain Stage 03.21 non-goals.
 - L3: Metadata design: add `repeatable: bool` to `InputKind::Flag` (orthogonal to `FlagMode`/`required`); workspace is unpublished (`0.0.0`, `publish = false`), so updating in-repo constructions is the migration. Risk line at close: item 3 (public metadata contract changes).
 - L4: GREEN evidence: `crates/coconsole/tests/repeatable_value_flags.rs` (10 tests: order, short/`=` spellings, single occurrence, absent `[]`/`None`, seeded defaults replaced by explicit occurrences, `Option<Vec<T>>` + default, grouped `#[args]`, invalid typed value, metadata cardinality, help note, repeatable global across levels). Clap `Append` renders no ellipsis in this layout, so help reflects cardinality via a synthesized "May be repeated" note unless declared help or the global note already applies.

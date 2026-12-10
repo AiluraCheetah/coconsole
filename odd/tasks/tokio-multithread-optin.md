@@ -1,8 +1,10 @@
 # #201 Declarative multithread Tokio opt-in (Stage 05.05)
+
 Branch: SiddharthaGF/feat-issue-201. Delivery: ask-on-risk (default); forecast ~400 authored lines, one coherent work unit on this branch, no push/PR without user decision.
 Test runner: cargo (pinned 1.100.1). Focused: `cargo test -p coconsole --features tokio-multithread --test tokio_multithread --locked`; full: AGENTS.md quality commands.
 
 ## Specs
+
 - S1: "An application can opt into multithread execution through a declarative setting before invocation."
 - S2: "Applications that do not opt in continue to use current_thread."
 - S3: "The setting cannot be changed after execution has begun."
@@ -12,6 +14,7 @@ Test runner: cargo (pinned 1.100.1). Focused: `cargo test -p coconsole --feature
 - Assumption (marked): feature name `tokio-multithread` (`["tokio", "tokio/rt-multi-thread"]`) and draft builder `Application::tokio_multithread()`, decided here because the issue leaves exact wiring open (references/architecture.md: exact feature names/wiring remain provisional; #200 precedent).
 
 ## Tasks
+
 - T1 [S1,S4,S5] route: inline — facade Cargo: `tokio-multithread` feature alongside `tokio`; no default-feature change; sync/minimal trees stay Tokio-free. Status: done.
 - T2 [S1,S2] route: inline — `TokioFlavor` internal tag + flavor-aware runtime build in execution (nested refusal unchanged; requesting multithread without the feature fails instead of silently downgrading); `execute_root_tokio` reads flavor from the composed root, `execute_nested_tokio` takes the flavor. Status: done.
 - T3 [S1,S2,S3] route: inline — `Application::tokio_multithread()` draft builder (`#[cfg(feature = "tokio-multithread")]`) carried immutably into `RootApplication`/`CommandApplication`; no setter exists on composed types; `run_tokio` rustdoc updated. Status: done.
@@ -19,6 +22,7 @@ Test runner: cargo (pinned 1.100.1). Focused: `cargo test -p coconsole --feature
 - T5 [S4,S5] route: inline — SPEC-13, crate-boundaries docs and `scripts/check_architecture.py` guard (incl. python tests) for the new feature/tree. Status: done.
 
 ## Log
+
 - L1 (user, verbatim): "Implementa la issue 201"
 - L2: Issue #201 verified: OPEN, `status:ready`, `type:feature`, complexity:high, priority:low; blocked-by #200 is satisfied (#249 merged `current_thread` integration). SPEC-13 already prescribes the behavior; exact feature/builder names are the marked assumption above.
 - L3: RED observed first (`cargo test -p coconsole --features tokio-multithread --test tokio_multithread`: feature missing), then GREEN. Evidence: tokio_multithread 8/8; tokio_runtime 7/7 (incl. no-silent-downgrade probe under `tokio` only) and ownership 6/6 under `--features tokio`; downstream `tokio_executable` 1/1 (new `MultiThread` bin); facade `--no-default-features` suite green; doctests 8/8 under `tokio-multithread` (incl. compile-fail draft-only check); workspace fmt/clippy/check/test green (clippy also `-p coconsole` under `tokio`, `tokio-multithread`, `--no-default-features`); python unittests 10/10; `check_architecture.py` green; minimal tree resolves no Tokio. Risk: item 3 (additive public builder/feature + `__internal` signature) and item 5 (new Tokio feature wiring).

@@ -1,8 +1,10 @@
 # #200 Optional Tokio runtime integration (Stage 05.04)
+
 Branch: SiddharthaGF/feat-issue-200-tokio. Delivery: ask-on-risk (default); forecast ~450 authored lines, one work-unit chain on this branch, no push/PR without user decision.
 Test runner: cargo (pinned 1.100.1). Focused: `cargo test -p coconsole --features tokio --test tokio_runtime --locked`; full: AGENTS.md quality commands.
 
 ## Specs
+
 - S1: "A synchronous build and application can operate without the Tokio dependency."
 - S2: "Enabling async runtime support makes the Tokio integration available without changing the synchronous execution contract."
 - S3: "The default Tokio runtime flavor for async applications is current_thread."
@@ -13,12 +15,14 @@ Test runner: cargo (pinned 1.100.1). Focused: `cargo test -p coconsole --feature
 - Assumption (marked): feature name `tokio` and entry points `run_tokio` on both application types, decided here because the issue leaves exact wiring open (references/architecture.md: "Exact feature names/wiring ... remain provisional"); multithread opt-in is #201 and out of scope.
 
 ## Tasks
+
 - T1 [S1,S6,S7] route: inline (single dependent chain, no writer trigger) — facade Cargo: optional tokio dep + `tokio` feature (rt+time), update Cargo.lock; no default-feature change. Status: done.
 - T2 [S2,S3,S4,S6] route: inline — `run_tokio` entries + internal `execute_root_tokio`/`execute_nested_tokio`: parse first (help/version need no runtime), reject when a Tokio handle is current (no nested runtime), else build `current_thread` runtime owned for the call and `block_on` the existing async path. Status: done. RED observed first (unresolved `execute_*_tokio` imports), then GREEN.
 - T3 [S3,S4] route: inline — tests `tokio_runtime.rs`: handler observes `CurrentThread` flavor, creation via root+nested paths, nested-context refusal without polling the handler, help inside an existing runtime stays display-only, reuse path (`run_async` polled on caller's runtime) works. Status: done (6 tests).
 - T4 [S4,S5] route: inline — docs (SPEC-13, crate-boundaries, rustdoc) and `scripts/check_architecture.py` guards (default/minimal trees contain no Tokio; `--features tokio` tree does). Status: done; `test_architecture.py` fixtures updated to the new guard signature.
 
 ## Log
+
 - L1 (user, verbatim): "Implementa la issue 200"
 - L2: Issue #200 verified: OPEN, `status:ready` (approval label per .github/workflows/policy.yml), `type:feature`, complexity:high; no blockers. #199 (05.03 caller-polled async) is CLOSED; #201 (multithread) is separate and out of scope.
 - L3: Baseline: `run` sync runtime-free, `run_async` caller-polled, framework owns no runtime (crates/coconsole/src/application.rs, execution.rs). Design decision: parse-before-runtime so help/version never start a runtime (SPEC-13); inside an existing runtime `run_tokio` returns a general failure guiding to `run_async` (reuse = caller's runtime polls the future), never a nested `block_on`.

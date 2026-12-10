@@ -57,18 +57,18 @@ files in `coconsole`, 12 in `coconsole-container`), and fixture suites
 which only `canonical`, `aliased`, and `executable` are Cargo packages).
 The same support patterns were copied instead of shared:
 
-- a `TEST_LOCK` mutex redeclared in five container test files;
-- 62 static `AtomicUsize` counter declarations across 14 test files, in
+* a `TEST_LOCK` mutex redeclared in five container test files;
+* 62 static `AtomicUsize` counter declarations across 14 test files, in
   two different sharing scopes (function-local per test in facade tests,
   module-level per binary in container tests) treated as one pattern;
-- build/reset helpers reimplemented per file, a `Gate` rendezvous struct
+* build/reset helpers reimplemented per file, a `Gate` rendezvous struct
   copied four times, and a `run_bounded` helper copied three times across
   container tests;
-- three independent fixture-driver harnesses (Python runner, cargo-check
+* three independent fixture-driver harnesses (Python runner, cargo-check
   driver, cargo-build/process driver) with three failure-reporting styles,
   and macro diagnostic strings duplicated between the Python runner tables
   and production messages;
-- facade integration tests importing the hidden surface directly
+* facade integration tests importing the hidden surface directly
   (`coconsole::__internal::{execute_root, execute_nested}` in at least
   10 test files) instead of a shared harness or a stated policy.
 

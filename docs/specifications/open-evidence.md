@@ -26,7 +26,7 @@ Status vocabulary, applied per entry below:
   carries a plain trigger line naming its future owner (ADR, SPEC, or
   stage substage).
 
-### POC-01
+## POC-01
 
 **Descriptors, syntax and parser edge cases.**
 

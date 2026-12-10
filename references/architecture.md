@@ -70,6 +70,6 @@ Check feature unification and actual dependency graphs. Generated code may requi
 
 Validate macro hygiene, renamed dependencies, visibility, cfg and reexports.
 
-## Prompt provider composition
+### Prompt provider composition
 
 The prompt-provider contract is normative in [SPEC-27](../docs/specifications/runtime-and-io.md#spec-27) (ADR-27); this design input adds no further contract.

@@ -4,7 +4,7 @@ Source: [ADR-08–ADR-12](../../references/decisions.md#dependency-injection).
 See the [traceability index](README.md#adr-coverage) and
 [POC-02](open-evidence.md#poc-02) for storage, ownership and concurrency evidence.
 
-### SPEC-08
+## SPEC-08
 
 **Service declarations.** Public services MUST be annotated constructor
 functions with generated descriptors and explicit composition. Do not support

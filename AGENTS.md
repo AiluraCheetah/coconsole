@@ -100,6 +100,14 @@ python scripts/check_architecture.py
 git diff --check
 ```
 
+Markdown prose is linted with [rumdl](https://rumdl.dev) as part of
+`make lint`/`make check`; `make check-md` and `make check-rs` split
+the Markdown and Rust halves, and `make check-md-full` gives the
+full report including the MD013 baseline. Config
+[.rumdl.toml](.rumdl.toml) excludes `.github/`, `.ailura/`, and the
+vendored `.agents/skills/`; see [docs/quality.md](docs/quality.md)
+and [docs/ci.md](docs/ci.md).
+
 The Python command may be `python3` on some platforms. The `coconsole-cli`
 developer binary reports that developer tooling is unavailable and exits
 with failure; declarative commands are exercised through the library API

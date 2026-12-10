@@ -4,7 +4,7 @@ Source: [ADR-21–ADR-26](../../references/decisions.md#agents-packaging-and-qua
 [SPEC-23](runtime-and-io.md#spec-23) is in the runtime specification.
 See the [traceability index](README.md#adr-coverage) for related milestones.
 
-### SPEC-21
+## SPEC-21
 
 **Metadata and introspection.** Use canonical effective command metadata for
 the parser, human help, completion and machine introspection. Publish basic

@@ -3,6 +3,7 @@
 Evidence for cross-crate composition using existing declarative API.
 
 ## Build/run
+
 ```sh
 cd experiments/01-17-cross-crate-coco-composition
 cargo build --workspace
@@ -11,6 +12,7 @@ cargo run -p coco-host
 ```
 
 ## Results
+
 - base exports command, group, service; private `secret` not exported.
 - a selectively imports status and adds own command; re-exports base commands.
 - b consumes grouped composition from base and adds own.

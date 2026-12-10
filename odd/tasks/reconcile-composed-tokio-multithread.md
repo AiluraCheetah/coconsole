@@ -1,8 +1,10 @@
 # #308 Reconcile composed `tokio_multithread` setter with SPEC-13 (Stage 05 audit follow-up)
+
 Branch: `AiluraCheetah/improvement-reconcile-composed-tokio_multithread`. Delivery: ask-on-risk (default); forecast ~150 authored lines, one coherent work unit on this branch, no push/PR without user decision.
 Test runner: cargo (pinned 1.100.1). Focused: `cargo test -p coconsole --features tokio-multithread --test tokio_multithread --locked`; full: AGENTS.md quality commands.
 
 ## Specs
+
 - S1: "SPEC-13 text and the public API agree (grep-verifiable: setter presence matches the sentence)."
 - S2: "Root and command applications behave symmetrically, or the asymmetry is documented as decided in SPEC-13."
 - S3: "Tokio flavor tests (draft opt-in, multithread, current-thread default) pass."
@@ -11,11 +13,13 @@ Test runner: cargo (pinned 1.100.1). Focused: `cargo test -p coconsole --feature
 - Decision (user, 2026-12-10): symmetrize the setters on both composed types and amend SPEC-13 (chosen over removing the setter draft-only).
 
 ## Tasks
+
 - T1 [S1,S2,S3] route: inline — RED tests first in `tokio_multithread.rs`: composed `RootApplication` setter and composed `CommandApplication` setter each select a `multi_thread` runtime through the public captured path. Status: done.
 - T2 [S1,S2] route: inline — add `RootApplication::tokio_multithread(&mut self)` mirroring `CommandApplication`'s; align draft/composed rustdoc and amend SPEC-13; macro `#[app(flavor: multi_thread)]` keeps using the composed setter, now on both types. Status: done.
 - T3 [S3] route: inline — focused tokio suites, doctests under `tokio-multithread`, and AGENTS.md quality commands. Status: done.
 
 ## Log
+
 - L1 (user, verbatim): "Implementa"
 - L2: Issue #308 verified: OPEN, `status:needs-review`, `type:improvement`, complexity:medium, priority:medium; found by Stage 05 audit #195, relates to #201 and #215. Decision above recorded by the user on 2026-12-10 after the removal-vs-symmetrize tradeoff was presented. Caller audit: the only in-tree caller of the composed setter is the generated `#[app(flavor: multi_thread)]` build in `crates/coconsole-macros/src/container.rs`; all tests use the draft setter.
 - L3: RED observed first (`root_composed_setter_creates_a_multi_thread_runtime`): `E0599` no method `tokio_multithread` on `RootApplication` at baseline. GREEN after implementation: `tokio_multithread` suite 9/9 before verifier probes, workspace tests exit 0 (73 suites ok), `tokio_runtime` 7/7 under `tokio`, `persistent_application` + `lifecycle_integration` green under `tokio-multithread`, doctests green, clippy (AGENTS.md workspace command) green, `cargo check --workspace` and `--no-default-features` green, python unittests 10 OK, `check_architecture.py` passed, `git diff --check` clean. Known pre-existing failure, out of scope: clippy under `--features tokio-multithread` fails `too_many_arguments` on `execute_nested_tokio` identically on the baseline tree (tracked as #310; not in the AGENTS.md clippy command). Note: in-crate compile-pass doctests using `#[command]` cannot work in this crate (generated paths resolve `crate::__internal` against the doctest root; existing in-crate doctests are compile-fail only, per #214 precedent), so positive pins live in the integration suite.

@@ -4,7 +4,7 @@ Source: [ADR-01–ADR-07](../../references/decisions.md#api-and-composition).
 The [traceability index](README.md#adr-coverage) maps each requirement to its plan
 substage. Parser and macro evidence is tracked in [POC-01](open-evidence.md#poc-01).
 
-### SPEC-01
+## SPEC-01
 
 **Declarative-only public component API.** Public component declarations and
 composition MUST use the declarative model. The framework MUST NOT expose a

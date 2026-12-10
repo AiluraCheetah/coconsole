@@ -20,7 +20,12 @@ The root [`Makefile`](../Makefile) mirrors these commands for Unix-like
 shells (including Git Bash on Windows). `make help` lists the targets;
 `make verify` runs the full local gate: both feature sets, the script
 tests, the architecture guard, the macro diagnostic fixtures, the
-internal-tools tests, and `git diff --check`. CI does not use the
+internal-tools tests, and `git diff --check`. Target names are
+differentiated by scope: bare names are global (`make check` runs
+every static check, `make fmt` applies both formatters), `-md` is
+Markdown-only (`make check-md`), and `-rs` is Rust-only
+(`make check-rs`). `make verify` is `make check` plus tests and
+fixtures. CI does not use the
 `Makefile`; it runs the same commands directly. This page and `AGENTS.md`
 remain the source of truth — update the `Makefile` in the same change when
 a documented command changes. If the Python executable has another name,
@@ -33,29 +38,40 @@ Code metrics require `rust-code-analysis-cli` at the version pinned by
 `cargo install --locked rust-code-analysis-cli --version <pinned version>`:
 
 ```sh
-rm -rf target/rust-code-analysis
-mkdir -p target/rust-code-analysis
-rust-code-analysis-cli -m -O json --pr \
-  -p crates \
-  -X '**/target/**' \
-  -X '**/tests/**' \
-  -X '**/tests.rs' \
-  -X '**/tests/fixtures/**' \
-  -o target/rust-code-analysis
+make code-analysis
 ```
 
-The same gate runs locally through `python3 scripts/run_code_analysis.py`,
-which reads its paths, excludes, and thresholds from
-[`rust-code-analysis.toml`](../rust-code-analysis.toml). The CLI does not
-read that file itself; the runner translates it into CLI flags and
-enforces the thresholds, exiting nonzero on any violation. The TOML
-values deliberately duplicate the workflow inputs, and
-`scripts/test_code_analysis_gate.py` fails if the two sides drift apart.
+The target runs `scripts/run_code_analysis.py`, which loads
+paths, excludes, and thresholds from
+[`rust-code-analysis.toml`](../rust-code-analysis.toml), translates
+them into CLI flags, and enforces the thresholds locally. The CI
+job inputs in [`ci.yml`](../.github/workflows/ci.yml) mirror those
+values — keep them in sync when calibrating.
 
-The Rust code analysis workflow enforces these metrics as a quality gate
+The CI analysis job enforces these metrics as a quality gate
 with per-file thresholds.
 
 ## Downstream macro diagnostics
+
+Optional Markdown lint and format (requires `uvx`, or a native `rumdl`
+binary installed with `cargo install rumdl`):
+
+```sh
+make check-md
+make fmt-md
+make check-md-full
+```
+
+The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
+`.ailura/`, and the vendored `.agents/skills/` tree. Like
+`code-analysis`, the full-report `check-md-full` stays out of
+`make verify` for now: the default MD013 line-length rule (80
+columns) flags many existing long prose lines, so it needs a
+calibrated baseline before it can gate locally. The gated
+`lint-md`/`check-md` targets and Markdown CI
+([`ci.yml`](../.github/workflows/ci.yml)) run the
+same check with MD013 disabled until that calibration lands;
+`check-md-full` above is the full local report.
 
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are
@@ -66,7 +82,7 @@ cargo fetch --locked
 python3 crates/coconsole-macros/tests/run-fixtures.py
 ```
 
-The Rust CI quality job runs formatting, linting, the architecture checks,
+The CI quality job runs formatting, linting, the architecture checks,
 and the macro fixture harness; build/test jobs run across platforms. See the [CI contract](ci.md) for triggers, expected jobs and required-check behavior.
 
 ## Architecture and exceptions
@@ -94,13 +110,13 @@ record examples and evaluate existing rustfmt, Clippy, Cargo and review
 signals first. Do not introduce numerical limits or external complexity,
 duplication or dependency-pruning tools until representative evidence shows a
 useful threshold or gap. The one exception is the code-metrics gate in
-`.github/workflows/rust-code-analysis.yml`: its per-file thresholds tighten
+`.github/workflows/ci.yml`: its per-file thresholds tighten
 as files shrink, and a file splits rather than a threshold rises to let it
 grow.
 
 ## References
 
 - Code-metrics calibration: the per-file thresholds in
-  `.github/workflows/rust-code-analysis.yml` derive from the measured
+  `.github/workflows/ci.yml` derive from the measured
   distribution of this codebase (2026-12-08) and act as a ratchet; see the
   calibration note in that workflow before changing a value.
