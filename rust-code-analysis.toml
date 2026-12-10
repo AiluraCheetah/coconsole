@@ -1,0 +1,16 @@
+# Local defaults for the rust-code-analysis quality gate.
+# The Makefile `code-analysis` target translates these into CLI flags
+# and enforces the thresholds locally; ci.yml job inputs mirror them.
+
+[analysis]
+paths = ["crates"]
+excludes = ["**/target/**", "**/tests/**", "**/tests.rs", "**/tests/fixtures/**"]
+output-dir = "target/rust-code-analysis"
+format = "json"
+pretty = true
+
+[thresholds]
+cognitive = 140
+cyclomatic = 180
+sloc = 850
+maintainability = -35

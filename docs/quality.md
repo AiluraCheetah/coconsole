@@ -36,20 +36,14 @@ pinned by `crates/coconsole-internal-tools`; install it with
 `cargo install --locked rust-code-analysis-cli --version <pinned version>`):
 
 ```sh
-rm -rf target/rust-code-analysis
-mkdir -p target/rust-code-analysis
-rust-code-analysis-cli -m -O json --pr \
-  -p crates \
-  -X '**/target/**' \
-  -X '**/tests/**' \
-  -X '**/tests.rs' \
-  -X '**/tests/fixtures/**' \
-  -o target/rust-code-analysis
+make code-analysis
 ```
 
-Thresholds are enforced only by the CI job in
-[`ci.yml`](../.github/workflows/ci.yml); the local CLI run above is
-for inspection and does not enforce them.
+The target runs the same CLI flags as the CI job in
+[`ci.yml`](../.github/workflows/ci.yml) and enforces the same
+thresholds locally, loading paths, excludes, and thresholds from
+[`rust-code-analysis.toml`](../rust-code-analysis.toml). The CI
+job inputs mirror those values — keep them in sync when calibrating.
 
 The Rust code analysis workflow enforces these metrics as a quality gate
 with per-file thresholds calibrated from the measured distribution;
