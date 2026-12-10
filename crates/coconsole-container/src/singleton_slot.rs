@@ -181,10 +181,10 @@ impl SingletonSlot {
     /// Cancels one registered waiter: it returns without touching the active
     /// owner's lease, and surviving waiters keep waiting. Cancelling a token
     /// that is no longer registered (already served or deregistered) is a
-    /// no-op.
+    /// no-op. The synchronous API exposes no cancellation trigger.
     #[cfg_attr(
         not(test),
-        allow(dead_code, reason = "Retained for waiter cancellation")
+        allow(dead_code, reason = "Retained for asynchronous waiter cancellation")
     )]
     pub(crate) fn cancel_waiter(&self, token: u64) {
         // Staged for the async execution boundary (05.15).

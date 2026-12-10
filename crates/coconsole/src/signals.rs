@@ -130,7 +130,7 @@ pub(crate) fn register(token: &CancellationToken) {
 }
 
 /// Detaches the finished invocation's token, forgets any signal that
-/// arrived after dispatch completed, and close the opt-in gate.
+/// arrived after dispatch completed, and closes the opt-in gate.
 pub(crate) fn clear() {
     {
         let mut state = lock_state();

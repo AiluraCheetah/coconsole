@@ -14,8 +14,9 @@
 //! with a bounded watchdog: no sleeps, and a hypothetical deadlock fails
 //! explicitly instead of hanging.
 //!
-//! Boundary: this file exercises the synchronous boundary only, and
-//! asynchronous future-drop correctness is outside the scope described here.
+//! Boundary: this file exercises the synchronous boundary only.
+//! Asynchronous singleton constructors report a mode mismatch, so
+//! asynchronous future-drop correctness is outside the boundary covered here.
 
 use std::any::Any;
 use std::sync::Arc;
