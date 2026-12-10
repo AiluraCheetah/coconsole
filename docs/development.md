@@ -8,7 +8,7 @@ pins a stable **development** version and requests rustfmt and Clippy. Let
 rustup select it automatically in this checkout, or install it explicitly:
 
 ```sh
-rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+rustup toolchain install --profile minimal --component rustfmt --component clippy  # installs the pinned version from rust-toolchain.toml
 rustc --version
 cargo --version
 cargo fmt --version
@@ -60,7 +60,4 @@ settings. See [crate boundaries](architecture/crate-boundaries.md) for
 separate minimal/default feature and dependency audits. See [quality checks](quality.md)
 for the architecture guard and lint policy.
 
-The initial workspace intentionally implements no framework functionality.
-The facade’s default `json` marker is disableable, but does not serialize output
-yet. Procedural macros are a required facade dependency; the macro crate does
-not define any public macro yet. The developer CLI is not usable at this stage.
+The workspace implements the declarative framework: the `coconsole` facade (commands, Clap parser adapter, execution, DI integration, lifecycle hooks, text output), `coconsole-core` contracts, `coconsole-container` dependency injection, and `coconsole-macros` procedural macros (`#[command]`, `#[service]`, `#[singleton]`, hook attributes). The facade's default `json` marker is disableable and does not by itself serialize output. The developer CLI (`coconsole-cli`) is not implemented yet; declarative commands are exercised through the library API and the test suite.

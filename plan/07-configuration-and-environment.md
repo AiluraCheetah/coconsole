@@ -40,6 +40,36 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 07.22 | Configuration injection | Integrate DI |
 | 07.23 | Configuration integration tests | End-to-end validation |
 
+## Traceability
+
+Configuration work has not started (the config crate is a scaffold only); every substage is pending until its issue lands. Engine/dotenv selection remains the POC-07 decision tracked in the open-evidence register.
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 07.01 | — | pending | POC-07 decision pending (ADR-18) |
+| 07.02 | — | pending | — |
+| 07.03 | — | pending | — |
+| 07.04 | — | pending | — |
+| 07.05 | — | pending | — |
+| 07.06 | — | pending | — |
+| 07.07 | — | pending | — |
+| 07.08 | — | pending | — |
+| 07.09 | — | pending | — |
+| 07.10 | — | pending | — |
+| 07.11 | — | pending | — |
+| 07.12 | — | pending | — |
+| 07.13 | — | pending | — |
+| 07.14 | — | pending | — |
+| 07.15 | — | pending | Dotenv precedence pending (ADR-18) |
+| 07.16 | — | pending | — |
+| 07.17 | — | pending | POC-08 persistence evidence (Linux only) |
+| 07.18 | — | pending | POC-08 durability clause pending (ADR-20) |
+| 07.19 | — | pending | POC-08 durability clause pending (ADR-20) |
+| 07.20 | — | pending | — |
+| 07.21 | — | pending | Shared secret handling with 06.16 |
+| 07.22 | — | pending | — |
+| 07.23 | — | pending | — |
+
 ## Completion gate
 
 Load, merge, inspect and edit TOML safely, with typed portable behavior.

@@ -346,24 +346,13 @@ hardening step: fixtures that must fail (wrong exit code, wrong stream
 separation, leaked singleton, mutated environment), each asserted to fail
 for the stated reason.
 
-**Sliced growth** follows the staging in Goals: builder/invocation first
-(08.01/08.02 after 03.17 + minimal 05/06), DI-coupled pieces after their
-04 contracts (08.03/08.05), 08.04 only after the written 04.17 contract and
-facade-surface decision, output split (08.07 injected vs process), JSON
-after 06.11/06.13 behind the `json` feature with golden fixtures generated
-from recorded protocol inputs, async/lifecycle (08.13/08.14) after the
-coordinated 04/05 contracts under one owner, feature matrix mirroring
-optional JSON/config/async with no mandatory Tokio.
+**Sliced growth** follows the gated staging in [Goals](#goals), sequenced
+per file in Unit 7 of the Detailed Implementation Plan.
 
 ### Planning-document changes the architecture requires
 
-Stage 08's objective gains the sentence excluding internal test
-organization; its dependency line is replaced by the slice map reference
-and the statement that framework tests must pass regardless of Stage 08 and
-must not depend on its tools; `plan/dependencies.md` states arrows are
-stage-level only and Stage 08's edges gate Layer B only; the
-work-management definition of done gains the test-organization row. Exact
-rewordings are enumerated in the Detailed Implementation Plan step.
+The exact rewordings are enumerated in Unit 0, items 5–8, of the Detailed
+Implementation Plan.
 
 ## Alternatives Considered
 

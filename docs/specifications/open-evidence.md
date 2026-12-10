@@ -2,8 +2,7 @@
 
 This is an evidence register, not a list of accepted API choices or completed
 prototypes. [Stage 01](../../plan/01-research-and-proofs-of-concept.md#substages)
-defines the experiments; [the validation reference](../../references/validation.md#required-pocs)
-records their source. Test approved constraints without choosing an API by
+defines the experiments; this register records their source (consolidated here after the validation reference was retired). Test approved constraints without choosing an API by
 inference. Capture commands, feature combinations, platform/toolchain,
 observations and failures; 01.16 consolidates findings and any resulting
 decision. A candidate becomes normative only after approval, not because
@@ -17,21 +16,25 @@ Status vocabulary, applied per entry below:
   for later experiments in their own README. Residual unverified cases stay
   named in the entry's status line; "collected" never means "all cases
   passed".
-- **Decision recorded:** an ADR, normative specification, or approved plan
-  section now owns the choice, linked from the status line.
+- **Decision recorded:** an ADR or a normative specification now owns the
+  choice, linked from the status line. An approved plan section may
+  reference such a decision but never originates one; an experiment's own
+  conclusion never qualifies.
 - **Decision pending:** no approved choice is recorded yet. The entry stays
   in this register until its decision status points at the owning
-  ADR/specification/plan section; evidence alone does not close an entry.
+  ADR/specification; evidence alone does not close an entry. Each clause
+  carries a plain trigger line naming its future owner (ADR, SPEC, or
+  stage substage).
 
 ### POC-01
 
 **Descriptors, syntax and parser edge cases.**
 
-**Status:** evidence collected (experiments 01-01–01-04, consolidated in
-01.16); decision recorded for the core representation in SPEC-02–07 and the
-Stage 02/03 implementation. Decision pending (ADR-02/ADR-07 follow-ups):
-descriptor layout, allocation and collision strategy remain proposals, and
-the explicit mixed root/subcommand policy is still unapproved.
+**Status:** evidence collected (experiments 01-01–01-04, consolidated in 01.16).
+
+- core representation — recorded (SPEC-02–07; Stage 02/03 implementation)
+- layout/allocation/collision strategy — pending; trigger: ADR-02
+- mixed root/subcommand policy — pending; trigger: ADR-07
 
 [Plan 01.01–01.04](../../plan/01-research-and-proofs-of-concept.md#substages).
 Compile positive and negative cases demonstrating preserved callable functions,
@@ -48,11 +51,10 @@ grammar.
 
 **DI storage, trait bindings and concurrent initialization.**
 
-**Status:** evidence collected (experiments 01-05–01-06, consolidated in
-01.16); decision recorded for the core contracts in SPEC-09–12 and the
-Stage 04 implementation — prototype bounds must not be generalized.
-Decision pending (ADR-12 follow-up): async cancellation after task drop,
-wait-graph cleanup and bounded fairness under realistic contention.
+**Status:** evidence collected (experiments 01-05–01-06, consolidated in 01.16; prototype bounds must not be generalized).
+
+- core DI contracts — recorded (SPEC-09–12; Stage 04 implementation)
+- async cancellation after task drop / wait-graph cleanup / bounded fairness — pending; trigger: ADR-12
 
 [Plan 01.05–01.06](../../plan/01-research-and-proofs-of-concept.md#substages).
 Demonstrate `T`, `Arc<T>` and `Arc<dyn Trait>` ownership without cloning service
@@ -68,11 +70,10 @@ deadlock; don't choose a cell or graph algorithm without evidence.
 
 **Sync/async integration and portability.**
 
-**Status:** evidence collected (experiment 01-07, consolidated in 01.16);
-decision recorded in SPEC-13/14 and the Stage 05 constraints, implemented
-in 05.04–05.06 (opt-in Tokio, current-thread by default, explicit
-multithread, sync handlers reject transitive async dependencies). Aborting
-running blocking work did not preempt it; cancellation stays cooperative.
+**Status:** evidence collected (experiment 01-07, consolidated in 01.16).
+
+- execution modes (opt-in Tokio, current-thread default, explicit multithread, sync rejects transitive async) — recorded (SPEC-13/14; implemented 05.04–05.06)
+- blocking-work preemption — recorded limitation (SPEC-13/14 cooperative cancellation; aborting running blocking work did not preempt it)
 
 [Plan 01.07 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages).
 Build a sync-only app and verify its dependency tree has no Tokio. Test direct
@@ -85,11 +86,11 @@ macOS. Host-runtime embedding stays deferred.
 
 **Hook adapters, cleanup and output ordering.**
 
-**Status:** evidence collected (experiments 01-08–01-09, consolidated in
-01.16; full ordering remained open there). Decision recorded in part:
-Stage 05 hook order and failure propagation are implemented (05.08–05.13).
-Decision pending: the output-commit/finalization boundary with Stage 06
-(05.19, 06.18) and the ADR-15/ADR-17 follow-ups on real writer failures.
+**Status:** evidence collected (experiments 01-08–01-09, consolidated in 01.16; full ordering remained open there).
+
+- hook ordering and failure propagation — recorded (SPEC-15; implemented 05.08–05.13)
+- output-commit/finalization boundary — pending; trigger: stage:06.18 (coordination slice with 05.19)
+- real writer failures / streaming output modes — pending; trigger: ADR-15
 
 [Plan 01.08–01.09](../../plan/01-research-and-proofs-of-concept.md#substages);
 [implementation 05.19](../../plan/05-application-runtime-and-lifecycle.md#substages)
@@ -113,11 +114,9 @@ Capture both streams and the exit code for these cases before choosing a policy.
 
 **Result normalization and stderr framing.**
 
-**Status:** evidence collected (experiment 01-09, consolidated in 01.16);
-no framing or new error fields are approved. Decision pending in
-Stage 06 (06.12–06.17) and the ADR-15/ADR-17 follow-ups: strict machine
-stderr mode versus framed diagnostics protocol, decided from captured
-real writer/streaming cases.
+**Status:** evidence collected (experiment 01-09, consolidated in 01.16; no framing or new error fields are approved).
+
+- stderr framing (strict machine mode vs framed diagnostics protocol) — pending; trigger: ADR-15
 
 [Plan 01.09 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages);
 [implementation 06.12–06.17](../../plan/06-console-results-and-errors.md#substages).
@@ -138,10 +137,11 @@ stderr document is approved.
 
 **Metadata representation and parity.**
 
-**Status:** evidence collected (experiment 01-10, consolidated in 01.16);
-decision recorded for the tested representation in SPEC-21. Decision
-pending: nested metadata parity needs further evidence, and exact
-reserved names are proposed only after collision tests.
+**Status:** evidence collected (experiment 01-10, consolidated in 01.16).
+
+- metadata representation (tested) — recorded (SPEC-21)
+- nested metadata parity — pending; trigger: SPEC-21 amendment
+- reserved names — pending; trigger: SPEC-21 amendment (only after collision tests)
 
 [Plan 01.10](../../plan/01-research-and-proofs-of-concept.md#substages).
 Compare consumed parser input, help, completion and introspection for groups,
@@ -155,10 +155,10 @@ reserved names only after collision tests.
 
 **Configuration engine and dotenv precedence.**
 
-**Status:** evidence collected (experiment 01-11, consolidated in 01.16);
-neither engine nor dotenv precedence is selected. Decision pending in
-Stage 07 with the ADR-18/ADR-20 follow-up evidence (larger comparable
-inputs, dotenv precedence, maintenance burden).
+**Status:** evidence collected (experiment 01-11, consolidated in 01.16; neither engine nor dotenv precedence is selected).
+
+- configuration engine selection — pending; trigger: ADR-18
+- dotenv precedence — pending; trigger: ADR-18
 
 [Plan 01.11](../../plan/01-research-and-proofs-of-concept.md#substages).
 Compare Figment and a lightweight loader on identical typed merge inputs and
@@ -171,10 +171,10 @@ precedence solely from ergonomics.
 
 **Platform persistence.**
 
-**Status:** evidence collected on Linux (experiments 01-12 and 01-15,
-consolidated in 01.16). Decision pending: physical durability,
-unsupported filesystems and non-Linux persistence remain unverified;
-Stage 07 owns the choice with ADR-18/ADR-20 follow-up evidence.
+**Status:** evidence collected on Linux (experiments 01-12 and 01-15, consolidated in 01.16).
+
+- persistence semantics on Linux (locking, fault handling, document preservation) — recorded (SPEC-20)
+- physical durability / unsupported filesystems / non-Linux persistence — pending; trigger: ADR-20
 
 [Plan 01.12 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages).
 Exercise concurrent writers and injected failures, verifying locking over the
@@ -188,11 +188,10 @@ assume atomic rename is portable in all situations.
 
 **Test harness isolation.**
 
-**Status:** evidence collected (experiment 01-13, consolidated in 01.16);
-no exported fixture API is selected. Decision recorded in part: the
-[test standardization design](../../docs/designs/standardizing-tests-and-stage-08-testing-tools.md)
-(approved with #267) specifies the shared test layout and checker;
-implementing that checker and any fixture API remains Stage 08 work.
+**Status:** evidence collected (experiment 01-13, consolidated in 01.16; no exported fixture API is selected).
+
+- test isolation behavior (concurrent instances, no cross-test leakage) — evidence collected
+- exported fixture API + checker implementation — pending; trigger: stage:08 (normative SPEC/ADR to be created in Stage 08; the [test standardization design](../../docs/designs/standardizing-tests-and-stage-08-testing-tools.md), approved with #267, is non-normative input specifying the shared test layout and checker)
 
 [Plan 01.13](../../plan/01-research-and-proofs-of-concept.md#substages).
 Run separate application instances concurrently with different singleton
@@ -204,11 +203,10 @@ independent sync and async paths.
 
 **Benchmarks and budgets.**
 
-**Status:** evidence collected (experiment 01-14, consolidated in 01.16),
-with reproducible local baselines under SPEC-25. Decision pending: no
-numeric budgets, portable speed claims or static generated-size
-projections are approved; ADR-22/ADR-25 require repeated
-benchmark/toolchain runs first.
+**Status:** evidence collected (experiment 01-14, consolidated in 01.16).
+
+- reproducible local baselines — recorded (SPEC-25)
+- numeric budgets / portable speed claims / generated-size projections — pending; trigger: ADR-25 (requires repeated benchmark/toolchain runs first)
 
 [Plan 01.14](../../plan/01-research-and-proofs-of-concept.md#substages).
 Compare equivalent Rust std, Clap, Clap with manual DI, Clap with Serde/TOML
@@ -222,12 +220,10 @@ numbers.
 
 **Feature graph, MSRV and platform matrix.**
 
-**Status:** evidence collected (experiment 01-15, consolidated in 01.16,
-including the hosted eight-configuration portability matrix). Decision
-pending: the matrix does not settle exact MSRV, Windows console
-interrupt delivery, network filesystems or the production feature
-catalog; Stage 11 (11.01–11.03, 11.13–11.14) owns the remaining evidence,
-with ADR-22, ADR-25 and ADR-26 follow-ups recorded in 01.16.
+**Status:** evidence collected (experiment 01-15, consolidated in 01.16, including the hosted eight-configuration portability matrix; the matrix settles none of the clauses below).
+
+- exact MSRV + production feature catalog — pending; trigger: ADR-26 (Stage 11 substages 11.01–11.03, 11.13–11.14 own the remaining evidence)
+- Windows console interrupt delivery + network filesystems — pending; trigger: ADR-22
 
 [Plan 01.15–01.16](../../plan/01-research-and-proofs-of-concept.md#substages)
 and [11.01–11.03, 11.13–11.14](../../plan/11-quality-dogfooding-and-public-release.md#substages).
@@ -242,24 +238,24 @@ and features before declaring an exact MSRV.
 
 **Cross-crate composition and grafting.**
 
-**Status:** evidence collected ([experiment
-01-17](../../experiments/01-17-cross-crate-coco-composition/README.md),
-issue #170): a base crate's commands, group and service export and
-compose in downstream crates and a host, collisions are rejected, and
-standalone root reuse works. Decision pending for the areas that slice
-left out of scope: DI shared-service diamond, hooks, configuration and
-packaging metrics. The related Stage 05.01 root composition (#217) does
-not cover the diamond case.
+**Status:** evidence collected ([experiment 01-17](../../experiments/01-17-cross-crate-coco-composition/README.md), issue #170).
+
+- cross-crate composition/grafting observed (base exports compose downstream and in a host, collisions rejected, standalone root reuse works) — experiment conclusion only (non-normative; no ADR/SPEC originates a decision)
+- DI shared-service diamond, hooks, configuration, packaging metrics — unevidenced (out of slice; related Stage 05.01 root composition #217 does not cover the diamond case); trigger: not yet scoped (no substage owns them yet)
 
 ### POC-13
 
 **Macro compilation cost at scale.**
 
-**Status:** evidence collected ([experiment
-03-18](../../experiments/03-18-macro-build-cost/README.md), raw results
-in `evidence-linux.json`, Rust 1.100.1 on Linux x86_64); decision
-recorded in the experiment: do not land the quote-without-reparse
-candidate from that run, and do not add a wall-clock CI budget from a
-single shared runner. Compile times, runtime and byte counts stay
-evidence for repeatable paired comparisons, not portable thresholds;
-a future paired study owns any reduction decision.
+**Status:** evidence collected ([experiment 03-18](../../experiments/03-18-macro-build-cost/README.md), raw results in `evidence-linux.json`, Rust 1.100.1 on Linux x86_64).
+
+- quote-without-reparse candidate — experiment conclusion (non-normative): do not land from this run; no ADR/SPEC originates a decision and no production change is proposed
+- wall-clock CI budget — experiment conclusion (non-normative): do not add from a single shared runner; compile times, runtime, and byte counts stay evidence for repeatable paired comparisons, and a future paired study owns any reduction decision
+
+## Audit risks (retired validation reference)
+
+Scope creep; ownership and DI deadlocks; procedural macro complexity; hidden runtimes; lazy initialization not equivalent to small binaries; feature unification; config read/write conflation; metadata/parser divergence; Clap constraints; public API maintenance; portability. Other blind spots: shell completions, non-UTF8 paths, broken pipes, secrets in shell history, permissions, cancellation, localization, scaffold overwrite safety, child-process signal/exit propagation, dependency security, distribution and update policy. Prioritize real use cases over speculative abstractions.
+
+## Prompt provider evidence (post-MVP)
+
+Validate root-only registration, duplicate rejection, immutable provider identity, standalone root composition, custom provider without Inquire, no Clap dependency in the provider contract, cancellation, terminal restoration, secret handling, noninteractive and JSON stream safety. Use a test provider and shared conformance tests. Advanced prompt implementation remains deferred.

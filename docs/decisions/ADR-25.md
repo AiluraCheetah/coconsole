@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Do not announce numeric limits or CI thresholds until measurements and variabili
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#agents-packaging-and-quality).
 - Implementation evidence: pending; see [POC-10: benchmarks](../specifications/open-evidence.md#poc-10); [POC-11: features and portability](../specifications/open-evidence.md#poc-11).

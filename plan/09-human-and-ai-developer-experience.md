@@ -33,6 +33,29 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 09.15 | Developer guides | Progressive guides |
 | 09.16 | Agent compatibility validation | Discovery and automated execution tests |
 
+## Traceability
+
+09.09 is implemented (#253/#257); every other substage is pending until its issue lands.
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 09.01 | — | pending | Per-argument help text is 09.09, not extraction |
+| 09.02 | — | pending | — |
+| 09.03 | — | pending | — |
+| 09.04 | — | pending | — |
+| 09.05 | — | pending | — |
+| 09.06 | — | pending | — |
+| 09.07 | — | pending | — |
+| 09.08 | — | pending | — |
+| 09.09 | [#253](https://github.com/ailuracollective/coconsole/issues/253) | implemented | Per-argument help text implemented in [#257](https://github.com/ailuracollective/coconsole/pull/257) |
+| 09.10 | — | pending | — |
+| 09.11 | — | pending | — |
+| 09.12 | — | pending | — |
+| 09.13 | — | pending | — |
+| 09.14 | — | pending | — |
+| 09.15 | — | pending | — |
+| 09.16 | — | pending | — |
+
 ## Completion gate
 
 Agents can discover commands, understand inputs and invoke them without ambiguous textual inference.

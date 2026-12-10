@@ -58,5 +58,7 @@ Do not rewrite or delete the superseded decision, its rationale, alternatives
 or evidence. Retain its path and ID. A replacement is a new record, not a
 silent edit to an old Decision section. Keep the original references available
 as historical evidence and distinguish them from current implementation
-requirements. Do not apply a new contract before the approved specification
-records it.
+requirements. Do not apply a new contract from an Accepted ADR before the
+normative specification records it. Proposed, Rejected, and Superseded ADRs
+govern nothing; see
+[Precedence](../specifications/README.md#precedence).

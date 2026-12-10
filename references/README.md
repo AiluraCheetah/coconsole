@@ -7,10 +7,7 @@ Status: pre-implementation, approved direction as of 2026-12-06. This directory 
 - [Architecture and declarative API](architecture.md)
 - [Illustrative API examples](api-examples.md)
 - [Implementation research notes](implementation-notes.md)
-- [Execution and dependency injection](execution.md)
-- [Configuration and terminal contracts](configuration-and-io.md)
 - [Human and agent experience](agent-experience.md)
-- [Validation, risks and roadmap](validation.md)
 - [Research and alternatives](research.md)
 - [Prior art, frameworks and forum references](prior-art.md)
 

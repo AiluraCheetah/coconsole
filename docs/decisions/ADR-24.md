@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Verify isolation, especially when async tests or singleton consumers run concurr
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#agents-packaging-and-quality).
 - Implementation evidence: pending; see [POC-09: test isolation](../specifications/open-evidence.md#poc-09).

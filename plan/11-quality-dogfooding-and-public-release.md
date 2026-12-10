@@ -37,6 +37,33 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 11.19 | Crate packaging | Publishable packages and dependencies |
 | 11.20 | Alpha release | Initial crates.io publication |
 
+## Traceability
+
+Release-stage work is future gating; every substage is pending until Stage 11 opens. Baseline measurements tracked under POC-10/POC-11 do not by themselves implement any substage below.
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 11.01 | — | pending | POC-11 matrix evidence; catalog undecided (ADR-26) |
+| 11.02 | — | pending | — |
+| 11.03 | — | pending | — |
+| 11.04 | — | pending | — |
+| 11.05 | — | pending | POC-10 baselines only |
+| 11.06 | — | pending | POC-10 baselines only |
+| 11.07 | — | pending | POC-10 baselines only |
+| 11.08 | — | pending | POC-10 baselines only |
+| 11.09 | — | pending | POC-13 macro-cost evidence only |
+| 11.10 | — | pending | POC-10 baselines only |
+| 11.11 | — | pending | Budgets undecided (ADR-25) |
+| 11.12 | — | pending | — |
+| 11.13 | — | pending | POC-11 matrix evidence |
+| 11.14 | — | pending | MSRV undecided (ADR-26) |
+| 11.15 | — | pending | — |
+| 11.16 | — | pending | — |
+| 11.17 | — | pending | — |
+| 11.18 | — | pending | — |
+| 11.19 | — | pending | — |
+| 11.20 | — | pending | — |
+
 ## Completion gate
 
 Documented, reproducible public alpha validated in real applications.

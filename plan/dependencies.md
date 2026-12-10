@@ -36,7 +36,7 @@ graph TD
 
 ## Mandatory stage consolidation
 
-Each implementation stage ends with a dedicated consolidation issue. It verifies every preceding issue against the integrated code and evidence; audits dead code, repetition, unnecessary abstractions, incomplete/incorrect behavior, errors, over-engineering, tests, documentation and architectural compliance; and creates one specific follow-up issue per independently actionable finding. Findings must not remain only in an audit report. The stage plan must link the audit issue and every remediation issue. See [Stage 05.20 / #195](05-application-runtime-and-lifecycle.md#required-issue-references) as the explicit Stage 05 contract.
+Each implementation stage ends with a consolidation issue per the [Planning rules](README.md#planning-rules) in the master plan; see [Stage 05.20 / #195](05-application-runtime-and-lifecycle.md#required-issue-references) as the explicit Stage 05 contract.
 
 ## Issue dependencies
 

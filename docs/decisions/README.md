@@ -2,9 +2,10 @@
 
 These records preserve the approved design and the history of alternatives.
 The original [decision register](../../references/decisions.md) is the source
-for the initial import; the [normative specification](../specifications/README.md)
-defines what implementation must satisfy. An ADR explains why a decision exists.
-It is not a prototype report.
+for the initial import. This register records decisions; precedence rules
+live in the [normative specification's Precedence
+subsection](../specifications/README.md#precedence). An ADR explains why a
+decision exists. It is not a prototype report.
 
 - [Change and supersession process](change-process.md)
 - [ADR template](template.md)

@@ -222,6 +222,31 @@ persistence (Stage 07); test infrastructure (Stage 08); documentation/DX
 writes that bypass framework output APIs; deciding POC-04/POC-05 questions
 by fiat in this plan.
 
+## Traceability
+
+States reflect the Current state inventory above: implemented slices are noted per row; everything else is pending until its substage lands. No parallel output API is tracked here.
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 06.01 | — | pending | — |
+| 06.02 | — | pending | `text_output.rs` rendering exists; no Console pipeline yet |
+| 06.03 | — | pending | — |
+| 06.04 | — | pending | `#[console]` name collision to resolve first (see Naming constraint) |
+| 06.05 | — | pending | Text rendering exists; newline policy is this substage's decision |
+| 06.06 | — | pending | — |
+| 06.07 | — | pending | — |
+| 06.08 | — | pending | Defect open: typed value erased before rendering (see Current state) |
+| 06.09 | — | pending | — |
+| 06.10 | — | pending | — |
+| 06.11 | — | pending | — |
+| 06.12 | — | pending | POC-05-gated |
+| 06.13 | — | pending | POC-05-gated; framing not approved yet |
+| 06.14 | — | pending | Defect open: custom-code range validation conflated (see Current state) |
+| 06.15 | — | pending | — |
+| 06.16 | — | pending | Shared with 07.21 |
+| 06.17 | — | pending | — |
+| 06.18 | — | pending | Coordination slice with 05.19; POC-04-gated commit order |
+
 ## Completion gate
 
 Stage 06 is complete only when all slice gates pass: pipeline-safe output

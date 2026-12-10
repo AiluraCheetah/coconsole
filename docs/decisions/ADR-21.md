@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Expose CLI input rather than service or secret data; evidence must demonstrate p
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#agents-packaging-and-quality).
 - Implementation evidence: pending; see [POC-06: metadata parity](../specifications/open-evidence.md#poc-06); [POC-11: features and portability](../specifications/open-evidence.md#poc-11).

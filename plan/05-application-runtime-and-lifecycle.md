@@ -21,7 +21,7 @@ This stage integrates capabilities; it does not replace approved architecture or
 - Coordinate final output/finalization semantics with Stage 06, especially 06.18. Do not promise successful output before the agreed finalization boundary.
 - The existing source files listed below are part of the scope even though some were created before Stage 05 was first specified. Their presence is not evidence that the corresponding Stage 05 behavior is complete.
 
-See [approved decisions](../references/decisions.md), [execution architecture](../references/execution.md), [runtime specification](../docs/specifications/runtime-and-io.md), [crate boundaries](../docs/architecture/crate-boundaries.md), [master plan](README.md), and [dependency strategy](dependencies.md).
+See [approved decisions](../references/decisions.md), [runtime specification](../docs/specifications/runtime-and-io.md), [crate boundaries](../docs/architecture/crate-boundaries.md), [master plan](README.md), and [dependency strategy](dependencies.md).
 
 ## Substages
 
@@ -57,8 +57,8 @@ the stage still requires the 05.20 consolidation/audit gate.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
-| 05.01 | — | implemented | Root composition validation merged in [#217](https://github.com/ailuracollective/coconsole/pull/217) |
-| 05.02 | — | pending verification | Synchronous execution predates Stage 05 tracking (scope defined in #197); explicit verification linkage is outstanding |
+| 05.01 | [#198](https://github.com/ailuracollective/coconsole/issues/198) | implemented | Root composition validation merged in [#217](https://github.com/ailuracollective/coconsole/pull/217) |
+| 05.02 | [#111](https://github.com/ailuracollective/coconsole/issues/111) | pending verification | Synchronous execution predates Stage 05 tracking (scope defined in #197); explicit verification linkage is outstanding |
 | 05.03 | #199 | implemented | Caller-polled async executor; [odd task](../odd/tasks/async-execution.md) |
 | 05.04 | #200 | implemented | [#249](https://github.com/ailuracollective/coconsole/pull/249); [odd task](../odd/tasks/tokio-runtime-integration.md) |
 | 05.05 | #201 | implemented | [#255](https://github.com/ailuracollective/coconsole/pull/255); [odd task](../odd/tasks/tokio-multithread-optin.md) |
@@ -70,7 +70,14 @@ the stage still requires the 05.20 consolidation/audit gate.
 | 05.11 | #207 | implemented | [#265](https://github.com/ailuracollective/coconsole/pull/265); [odd task](../odd/tasks/after-hook-dispatch.md) |
 | 05.12 | #208 | implemented | [#266](https://github.com/ailuracollective/coconsole/pull/266); [odd task](../odd/tasks/finally-hook-dispatch.md) |
 | 05.13 | #209 | implemented | [#268](https://github.com/ailuracollective/coconsole/pull/268); [odd task](../odd/tasks/preserve-primary-failures.md) |
-| 05.14–05.21 | — | pending | Fast paths, cancellation, signals, shutdown, persistent applications, lifecycle integration, the 05.20 consolidation gate (#195) and planned execution (#224) |
+| 05.14 | [#210](https://github.com/ailuracollective/coconsole/issues/210) | pending | Fast paths |
+| 05.15 | [#211](https://github.com/ailuracollective/coconsole/issues/211) | pending | Cancellation primitives |
+| 05.16 | [#212](https://github.com/ailuracollective/coconsole/issues/212) | pending | Signal handling |
+| 05.17 | [#213](https://github.com/ailuracollective/coconsole/issues/213) | pending | Graceful shutdown |
+| 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | pending | Persistent applications |
+| 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | pending | Lifecycle integration |
+| 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | pending | Stage consolidation and audit gate |
+| 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | pending | Planned execution |
 
 ## Existing implementation files in scope
 

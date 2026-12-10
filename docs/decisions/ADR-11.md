@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Applications and tests must finish composition before executing; test overrides 
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#dependency-injection).
 - Implementation evidence: pending; see [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02); [POC-09: test isolation](../specifications/open-evidence.md#poc-09).

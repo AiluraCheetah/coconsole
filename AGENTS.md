@@ -45,6 +45,10 @@ requirements, the [ADRs](docs/decisions/README.md) for decisions and review
 history, and the [stage plan](plan/README.md) for delivery order. For the
 current task, check the linked GitHub issue, its blockers and acceptance
 criteria before editing. Follow deeper instructions if a subdirectory adds them.
+Normative specifications and ADRs bear requirements authority (Accepted ADRs
+as recorded in the specification); the plan and linked issues track workflow
+and delivery and do not override them — see
+[Precedence](docs/specifications/README.md#precedence).
 
 `crates/` contains seven Rust 2024 workspace packages plus
 `coconsole-internal-tools`, a tooling crate excluded from the workspace. Use the

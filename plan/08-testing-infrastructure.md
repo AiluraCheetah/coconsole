@@ -33,6 +33,29 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 08.15 | Integration test utilities | Reusable utilities |
 | 08.16 | Testing documentation | Guides and examples |
 
+## Traceability
+
+Testing infrastructure beyond today's ad-hoc suites has not landed; every substage is pending until its issue lands. The approved standardization design (#267) is noted where it applies and does not by itself implement any substage.
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 08.01 | — | pending | — |
+| 08.02 | — | pending | — |
+| 08.03 | — | pending | — |
+| 08.04 | — | pending | POC-09 isolation evidence; fixture API not selected |
+| 08.05 | — | pending | POC-09 isolation evidence |
+| 08.06 | — | pending | — |
+| 08.07 | — | pending | — |
+| 08.08 | — | pending | — |
+| 08.09 | — | pending | — |
+| 08.10 | — | pending | POC-09 isolation evidence |
+| 08.11 | — | pending | — |
+| 08.12 | — | pending | POC-09 isolation evidence |
+| 08.13 | — | pending | — |
+| 08.14 | — | pending | Hooks/cancellation landed in Stage 05; test utilities pending |
+| 08.15 | — | pending | Standardization design approved (#267); checker not implemented |
+| 08.16 | — | pending | — |
+
 ## Completion gate
 
 Commands, services, configuration and output can be tested with isolated application resources.

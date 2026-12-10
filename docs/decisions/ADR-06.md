@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Expansion must diagnose unsupported signatures. Storage/bounds and descriptor re
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#api-and-composition).
 - Implementation evidence: pending; see [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01); [POC-02: DI and concurrency](../specifications/open-evidence.md#poc-02).

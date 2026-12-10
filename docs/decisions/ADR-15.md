@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Test ordering, before failure and error priority. Exact pairing, failure without
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#execution-and-io).
 - Implementation evidence: pending; see [POC-04: hooks and finalization](../specifications/open-evidence.md#poc-04).

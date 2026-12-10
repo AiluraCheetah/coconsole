@@ -40,8 +40,9 @@ precede the workspace work in 00.04.
   when a slice has its own verifiable result, review boundary or true
   prerequisite. Keep the parent acceptance contract and distinguish
   coordination from actual blockers.
-- Start the next milestone with the [Stage 01 spike briefs](stage-01-spikes.md).
-  Scope spikes to reproducible experiments with a question and deliverable.
+- Start the next milestone with reproducible spikes: one experiment per
+  question, with a deliverable recorded in `experiments/` (see
+  [`experiments/README.md`](../../experiments/README.md) for the closure format).
   Their code does not enter production by default; changes to contracts require
   the [ADR process](../decisions/change-process.md).
 - Use the [organization issue guide](../../.ailura/standards/guides/issues.md).

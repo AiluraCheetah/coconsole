@@ -3,8 +3,9 @@
 Status: implementation target, not a released API or a claim that a prototype
 has passed. This specification expresses the approved decisions at
 [Stage 00.02](../../plan/00-project-foundation.md#substages); it does not approve
-new ADRs. The latest approved [decision register](../../references/decisions.md)
-takes precedence if older reference prose or examples disagree. Use the
+new ADRs, and this README approves nothing itself. See
+[Precedence](#precedence) below for how Accepted ADRs, this specification,
+`references/`, the plan, and GitHub issues relate. Use the
 [open evidence register](open-evidence.md) for unresolved conflicts and
 candidate choices. Do not implement an unresolved detail as though it were
 approved.
@@ -15,6 +16,21 @@ evidence; MAY denotes permission, not promised functionality. Keep stable
 here are **illustrative and uncompiled** until validated, and do not define
 signatures beyond what a requirement explicitly guarantees. No production code
 or dependency selection is introduced by these documents.
+
+## Precedence
+
+This README approves nothing itself. It is the place where the accepted
+decisions below are recorded as normative requirements.
+
+- Only Accepted ADRs govern, and only as recorded in the normative SPEC.
+- Proposed, Rejected, and Superseded ADRs govern nothing.
+- If an ADR and the SPEC diverge, the SPEC governs until the SPEC is amended
+  through the [ADR change process](../decisions/change-process.md).
+- `references/` is design input, subordinate to Accepted ADRs and normative
+  SPECs.
+- The plan and GitHub issues track delivery and workflow; they do not override
+  SPEC or ADR requirements. Issues record workflow and lifecycle; SPECs and
+  ADRs bear the requirements content.
 
 ## ADR coverage
 

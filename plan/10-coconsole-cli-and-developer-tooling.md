@@ -34,6 +34,30 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 10.16 | Filesystem safety | Prevent accidental overwrites |
 | 10.17 | Generated project validation | Compile and test generated apps |
 
+## Traceability
+
+`coconsole-cli` is still a stub that prints a not-implemented message; every substage is pending until its issue lands.
+
+| Substage | Issue | State | Evidence |
+| --- | --- | --- | --- |
+| 10.01 | — | pending | CLI binary exists as scaffold stub only |
+| 10.02 | — | pending | — |
+| 10.03 | — | pending | — |
+| 10.04 | — | pending | — |
+| 10.05 | — | pending | — |
+| 10.06 | — | pending | — |
+| 10.07 | — | pending | — |
+| 10.08 | — | pending | — |
+| 10.09 | — | pending | — |
+| 10.10 | — | pending | — |
+| 10.11 | — | pending | — |
+| 10.12 | — | pending | — |
+| 10.13 | — | pending | — |
+| 10.14 | — | pending | — |
+| 10.15 | — | pending | — |
+| 10.16 | — | pending | — |
+| 10.17 | — | pending | — |
+
 ## Completion gate
 
 Generate a new app and its components, then compile it without unnecessary manual configuration.

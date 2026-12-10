@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Detect collisions before command execution; optional flags beyond the agreed bui
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#api-and-composition).
 - Implementation evidence: pending; see [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01); [POC-06: metadata parity](../specifications/open-evidence.md#poc-06).

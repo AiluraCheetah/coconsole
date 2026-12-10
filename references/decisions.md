@@ -1,6 +1,6 @@
 # Architecture decision register
 
-Status: approved design contracts unless marked pending. These grouped records consolidate the original 20 choices, 12 additional contracts, and final technical selections; the latest user decisions prevail. See the other reference documents for rationale and implementation constraints.
+Status: design-input summaries, subordinate to Accepted ADRs and the normative specifications unless marked pending. These grouped records consolidate the original 20 choices, 12 additional contracts, and final technical selections; see the [Precedence](../docs/specifications/README.md#precedence) rules in the normative specification — a user decision becomes binding only when recorded as an Accepted ADR and reflected in the specification. See the other reference documents for rationale and implementation constraints.
 
 ## API and composition
 
@@ -57,6 +57,6 @@ Status: approved design contracts unless marked pending. These grouped records c
 
 ## Pending evidence
 
-Descriptor representation; trait binding syntax; heterogeneous storage and Send/Sync/'static boundaries; concurrent cycle/cancellation algorithm; hook adapter inputs, pairing and edge cases; CommandOutput contract; machine stderr framing; Figment vs own loader; file locks and atomic-replace portability; metadata representation; MSRV; benchmark budgets; exact features/dependency graph. See [validation](validation.md). Do not reopen approved behavior without concrete evidence.
+Descriptor representation; trait binding syntax; heterogeneous storage and Send/Sync/'static boundaries; concurrent cycle/cancellation algorithm; hook adapter inputs, pairing and edge cases; CommandOutput contract; machine stderr framing; Figment vs own loader; file locks and atomic-replace portability; metadata representation; MSRV; benchmark budgets; exact features/dependency graph. Do not reopen approved behavior without concrete evidence.
 
 At the time of this design record, the repository had only an MIT license. The design record did not change the licensing; see the [repository license statement](../README.md#license) for the applied terms.

@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Consumer stream bypasses are outside framework guarantees; mixed stderr framing 
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#execution-and-io).
 - Implementation evidence: pending; see [POC-05: outputs and framing](../specifications/open-evidence.md#poc-05).

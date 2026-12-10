@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted design baseline. This record imports an existing decision; it does not
-claim the implementation or its POCs have passed.
+Accepted. See [Accepted baseline](README.md#accepted-baseline).
 
 ## Context
 
@@ -32,5 +31,4 @@ Unannotated parameters are injection requests, not implicit CLI arguments. Exact
 
 ## Evidence
 
-- Approval provenance: the existing [design record](../../references/decisions.md#api-and-composition).
 - Implementation evidence: pending; see [POC-01: descriptors and parser](../specifications/open-evidence.md#poc-01).
