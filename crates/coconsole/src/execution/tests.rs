@@ -12,6 +12,7 @@ fn ok_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
+    _cancellation: CancellationToken,
 ) -> Result<Box<dyn Any>, CommandError> {
     Ok(Box::new("ok"))
 }
@@ -20,6 +21,7 @@ fn failing_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
+    _cancellation: CancellationToken,
 ) -> Result<Box<dyn Any>, CommandError> {
     Err(CommandError::general("handler failed"))
 }
@@ -34,6 +36,7 @@ fn ok_async<'a>(
     _input: &'a Invocation,
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
+    _cancellation: CancellationToken,
 ) -> OkFuture<'a> {
     Box::pin(async { Ok::<Box<dyn Any>, CommandError>(Box::new("ok")) })
 }

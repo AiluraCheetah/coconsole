@@ -19,17 +19,20 @@ use std::pin::Pin;
 use coconsole_container::FrozenServices;
 use coconsole_core::command::ExecutionMode;
 use coconsole_core::error::CommandError;
-use coconsole_core::lifecycle::{HookKind, HookMetadata};
+use coconsole_core::lifecycle::{CancellationToken, HookKind, HookMetadata};
 
 /// Generated callback for a synchronous lifecycle hook.
 ///
-/// The argument is the application's frozen registry, present only when the
-/// application supplied one; generated adapters resolve injected parameters
-/// from it before the hook runs. An execution context is deliberately not
-/// passed: it stays dispatcher-owned (dispatch advances its phase around
-/// the hooks) and hooks receive the frozen registry only.
+/// The first argument is the application's frozen registry, present only when
+/// the application supplied one; generated adapters resolve injected
+/// parameters from it before the hook runs. An execution context is
+/// deliberately not passed: it stays dispatcher-owned (dispatch advances its
+/// phase around the hooks). The second argument is the invocation's
+/// cooperative cancellation token, handed to hooks that declare
+/// `#[cancellation]`.
 #[doc(hidden)]
-pub type SyncHookAdapter = fn(Option<&FrozenServices>) -> Result<(), CommandError>;
+pub type SyncHookAdapter =
+    fn(Option<&FrozenServices>, CancellationToken) -> Result<(), CommandError>;
 
 /// Generated callback for an asynchronous lifecycle hook.
 ///
@@ -40,6 +43,7 @@ pub type SyncHookAdapter = fn(Option<&FrozenServices>) -> Result<(), CommandErro
 pub type AsyncHookAdapter =
     for<'a> fn(
         Option<&'a FrozenServices>,
+        CancellationToken,
     ) -> Pin<Box<dyn Future<Output = Result<(), CommandError>> + Send + 'a>>;
 
 /// Opaque companion emitted by a lifecycle hook attribute.

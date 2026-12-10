@@ -91,7 +91,9 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                 }
                 (declared.to_owned(), Kind::Group, None, "")
             }
-            signature::Source::Injected | signature::Source::Globals => continue,
+            signature::Source::Injected
+            | signature::Source::Globals
+            | signature::Source::Cancellation => continue,
         };
         if !matches!(kind, Kind::Group) && !names.insert(spelling.clone()) {
             return Err(support::unsupported(parameter.name, duplicate));

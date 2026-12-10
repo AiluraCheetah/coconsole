@@ -11,7 +11,7 @@ use coconsole_core::{
     capability::{Capability, CapabilityBoundary},
     command::ExecutionMode,
     error::CommandError,
-    lifecycle::{ExecutionContext, LifecyclePhase, SecondaryFailure},
+    lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase, SecondaryFailure},
     metadata::PublicInput,
 };
 
@@ -45,12 +45,15 @@ pub enum TokioFlavor {
 ///
 /// The third argument is the application's frozen registry, present only when
 /// the application supplied one; generated adapters resolve injected
-/// parameters from it after CLI binding and before the handler runs.
+/// parameters from it after CLI binding and before the handler runs. The
+/// fourth argument is the invocation's cooperative cancellation token;
+/// generated adapters hand it to handlers that declare `#[cancellation]`.
 #[doc(hidden)]
 pub type SyncAdapter = fn(
     &Invocation,
     Option<Box<dyn Any>>,
     Option<&FrozenServices>,
+    CancellationToken,
 ) -> Result<Box<dyn Any>, CommandError>;
 
 /// Generated callback for an asynchronous command.
@@ -65,6 +68,7 @@ pub type AsyncAdapter = for<'a> fn(
     &'a Invocation,
     Option<Box<dyn Any>>,
     Option<&'a FrozenServices>,
+    CancellationToken,
 ) -> Pin<
     Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,
 >;

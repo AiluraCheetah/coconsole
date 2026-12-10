@@ -1,4 +1,4 @@
-use renamed_facade::{HookKind, Hooks, Services};
+use renamed_facade::{CancellationToken, HookKind, Hooks, Services};
 
 mod local {
     use std::sync::Mutex;
@@ -67,12 +67,16 @@ fn main() {
     let finally = set.for_kind(HookKind::Finally).next().unwrap();
     assert!(finally.sync_adapter().is_some());
 
-    let missing = before.sync_adapter().unwrap()(None).unwrap_err();
+    let missing = before.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap_err();
     assert!(missing.to_string().contains("no frozen service registry"));
 
-    before.sync_adapter().unwrap()(Some(&registry)).unwrap();
-    complete(after.async_adapter().unwrap()(Some(&registry))).unwrap();
-    finally.sync_adapter().unwrap()(None).unwrap();
+    before.sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
+    complete(after.async_adapter().unwrap()(
+        Some(&registry),
+        CancellationToken::new(),
+    ))
+    .unwrap();
+    finally.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
 
     let calls = local::CALLS.lock().unwrap().clone();
     assert_eq!(calls, ["pub:ready", "crate:ready", "plain"]);

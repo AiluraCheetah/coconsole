@@ -2,10 +2,13 @@
 //!
 //! The supported signature is deliberately the evidenced subset shared with
 //! commands and services: a sync or async function taking no parameters, or
-//! owned dependency parameters only (no CLI markers, no borrowed parameters),
-//! returning `Result<(), CommandError>`. The generated erased adapter
-//! resolves those parameters from the frozen service registry only; the
-//! execution context stays dispatcher-owned and is never passed to hooks.
+//! owned dependency parameters only (no CLI markers, no borrowed parameters)
+//! plus at most one `#[cancellation]` token parameter, returning
+//! `Result<(), CommandError>`. The generated erased adapter resolves
+//! dependency parameters from the frozen service registry and hands the
+//! invocation's cancellation token to a `#[cancellation]` parameter; the
+//! execution context itself stays dispatcher-owned and is never passed to
+//! hooks.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
@@ -31,7 +34,7 @@ pub(crate) fn expand_item(
     }
 }
 
-fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<TokenStream> {
+fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Result<TokenStream> {
     if let Some(token) = args.into_iter().next() {
         return Err(syn::Error::new(
             token.span(),
@@ -53,7 +56,17 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
     let name = sig.ident.clone();
     let vis = function.vis.clone();
     let (params, output) = analyze(sig)?;
-    let param_types: Vec<&Type> = params.iter().map(|(_, ty)| ty).collect();
+    let asynchronous = sig.asyncness.is_some();
+    // The preserved function must not carry the marker into Rust: like
+    // command input markers, `#[cancellation]` is consumed by expansion.
+    for argument in &mut function.sig.inputs {
+        if let FnArg::Typed(argument) = argument {
+            argument
+                .attrs
+                .retain(|attr| !attr.path().is_ident("cancellation"));
+        }
+    }
+    let param_types: Vec<&Type> = params.iter().map(|parameter| &parameter.ty).collect();
     let facade = support::facade_path(name.span())?;
 
     let raw = name.to_string();
@@ -68,7 +81,7 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
         }
     );
     let kind: syn::Path = syn::parse_quote!(#facade::__internal::HookKind::#variant);
-    let (hook, invoker, callable, mode) = if sig.asyncness.is_some() {
+    let (hook, invoker, callable, mode) = if asynchronous {
         (
             quote!(AsyncHook),
             quote!(AsyncInvoker),
@@ -99,8 +112,8 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
         }
     };
     let gates = support::conditional_attrs(&function.attrs)?;
-    let adapter = adapter(&params, &facade, &name, &declared, sig.asyncness.is_some())?;
-    let (sync_slot, async_slot) = if sig.asyncness.is_some() {
+    let adapter = adapter(&params, &facade, &name, &declared, asynchronous)?;
+    let (sync_slot, async_slot) = if asynchronous {
         (quote!(None), quote!(Some(Declaration::__invoke_async)))
     } else {
         (quote!(Some(Declaration::__invoke_sync)), quote!(None))
@@ -138,28 +151,43 @@ fn expand(args: TokenStream, function: ItemFn, attribute: &str) -> syn::Result<T
 }
 
 /// Generate the erased adapter for one hook. Resolution mirrors the command
-/// injection paths (`inputs::adapter_impl`): each parameter is classified by
-/// `service::dependency_kind`, resolved from the frozen registry by
-/// parameter-name identity, and a sync hook additionally runs the same
-/// sync-handler precheck commands run before any service is constructed.
-/// Only the registry reaches the hook: no invocation or context is passed
+/// injection paths (`inputs::adapter_impl`): each dependency parameter is
+/// classified by `service::dependency_kind`, resolved from the frozen
+/// registry by parameter-name identity, and a sync hook additionally runs
+/// the same sync-handler precheck commands run before any service is
+/// constructed. A `#[cancellation]` parameter instead receives a clone of
+/// the adapter's token argument and never enters registry resolution or
+/// the sync precheck. No invocation or context is passed
 /// (see S7 in `odd/tasks/generated-lifecycle-hook-adapters.md`).
 fn adapter(
-    params: &[(Ident, Type)],
+    params: &[HookParameter],
     facade: &Path,
     handler: &Ident,
     handler_name: &LitStr,
     asynchronous: bool,
 ) -> syn::Result<TokenStream> {
     let services = inputs::fresh_local("services");
+    let cancellation = inputs::fresh_local("cancellation");
     let found = inputs::fresh_local("services_found");
     let mut assertions = Vec::new();
     let mut resolutions = Vec::new();
-    let mut locals = Vec::new();
+    let mut locals: Vec<TokenStream> = Vec::new();
     let mut roots = Vec::new();
-    for (index, (param_name, full_ty)) in params.iter().enumerate() {
+    for (
+        index,
+        HookParameter {
+            name: param_name,
+            ty: full_ty,
+            cancellation: is_cancellation,
+        },
+    ) in params.iter().enumerate()
+    {
+        if *is_cancellation {
+            locals.push(quote!(#cancellation.clone()));
+            continue;
+        }
         let local = inputs::fresh_local(&format!("injected_{index}"));
-        locals.push(local.clone());
+        locals.push(quote!(#local));
         let (kind, service_ty, ownership) = dependency_kind(full_ty)?;
         let raw = param_name.to_string();
         let declared = raw.strip_prefix("r#").unwrap_or(&raw);
@@ -227,6 +255,7 @@ fn adapter(
             #[doc(hidden)]
             pub fn __invoke_async<'a>(
                 #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
+                #cancellation: #facade::__internal::CancellationToken,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<
                 Output = #result,
             > + ::core::marker::Send + 'a>> {
@@ -254,6 +283,7 @@ fn adapter(
         #[doc(hidden)]
         pub fn __invoke_sync(
             #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
+            #cancellation: #facade::__internal::CancellationToken,
         ) -> #result {
             #(#assertions)*
             #sync_precheck
@@ -272,7 +302,15 @@ fn activates_hook(path: &Path) -> bool {
     })
 }
 
-fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<(Ident, Type)>, Type)> {
+/// One analyzed hook parameter: an owned dependency parameter, or the
+/// single `#[cancellation]` token parameter.
+struct HookParameter {
+    name: Ident,
+    ty: Type,
+    cancellation: bool,
+}
+
+fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<HookParameter>, Type)> {
     // Variadic is checked first: a C-variadic hook must also be unsafe and
     // extern "C", so the safety/ABI diagnostics would otherwise shadow it.
     if let Some(variadic) = &sig.variadic {
@@ -312,6 +350,7 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<(Ident, Type)>, Type)> {
         ));
     }
     let mut params = Vec::new();
+    let mut cancellation_seen = false;
     for input in &sig.inputs {
         let FnArg::Typed(input) = input else {
             return Err(support::unsupported(
@@ -330,6 +369,33 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<(Ident, Type)>, Type)> {
                 &input.pat,
                 "use a plain or mutable hook parameter name",
             ));
+        }
+        let mut is_cancellation = false;
+        if let Some(marker) = input
+            .attrs
+            .iter()
+            .find(|attr| attr.path().is_ident("cancellation"))
+        {
+            if !matches!(marker.meta, syn::Meta::Path(_)) {
+                return Err(support::unsupported(
+                    marker,
+                    "use bare #[cancellation] for the invocation cancellation token",
+                ));
+            }
+            if cancellation_seen {
+                return Err(support::unsupported(
+                    marker,
+                    "declare only one #[cancellation] parameter",
+                ));
+            }
+            if !crate::signature::is_cancellation_token_type(&input.ty) {
+                return Err(support::unsupported(
+                    &input.ty,
+                    "the #[cancellation] hook parameter must be a CancellationToken",
+                ));
+            }
+            cancellation_seen = true;
+            is_cancellation = true;
         }
         if let Some(marker) = input.attrs.iter().find(|attr| is_input_marker(attr.path())) {
             return Err(support::unsupported(
@@ -354,7 +420,11 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<(Ident, Type)>, Type)> {
                 "borrowed hook parameters are unsupported; use an owned parameter type",
             ));
         }
-        params.push((binding.ident.clone(), (*input.ty).clone()));
+        params.push(HookParameter {
+            name: binding.ident.clone(),
+            ty: (*input.ty).clone(),
+            cancellation: is_cancellation,
+        });
     }
 
     let output = match &sig.output {

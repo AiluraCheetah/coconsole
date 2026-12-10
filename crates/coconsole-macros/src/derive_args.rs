@@ -47,7 +47,9 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
             }
             if matches!(
                 source,
-                signature::Source::Injected | signature::Source::Globals
+                signature::Source::Injected
+                    | signature::Source::Globals
+                    | signature::Source::Cancellation
             ) {
                 return Err(support::unsupported(
                     field_name,

@@ -526,7 +526,8 @@ pub(crate) fn strip_markers(function: &mut ItemFn) {
                 !(attr.path().is_ident("arg")
                     || attr.path().is_ident("flag")
                     || attr.path().is_ident("args")
-                    || attr.path().is_ident("globals"))
+                    || attr.path().is_ident("globals")
+                    || attr.path().is_ident("cancellation"))
             });
         }
     }
@@ -588,6 +589,7 @@ fn adapter_impl(
     asynchronous: bool,
 ) -> Result<TokenStream> {
     let services = fresh_local("services");
+    let cancellation = fresh_local("cancellation");
     let found = fresh_local("services_found");
     let mut assertions = Vec::new();
     let mut resolutions = Vec::new();
@@ -735,6 +737,7 @@ fn adapter_impl(
         .enumerate()
         .map(|(index, parameter)| match parameter.source {
             signature::Source::Globals => quote!(#globals_value),
+            signature::Source::Cancellation => quote!(#cancellation.clone()),
             signature::Source::Injected => {
                 let local = injected_locals[index]
                     .as_ref()
@@ -793,6 +796,7 @@ fn adapter_impl(
                 #input: &'a #facade::__internal::Invocation,
                 #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
                 #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
+                #cancellation: #facade::__internal::CancellationToken,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<::std::boxed::Box<dyn ::core::any::Any>, #facade::__internal::CommandError>> + ::core::marker::Send + 'a>> {
                 let mut #globals_opt = #globals;
                 #globals_prebound
@@ -815,6 +819,7 @@ fn adapter_impl(
             #input: &#facade::__internal::Invocation,
             #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
             #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
+            #cancellation: #facade::__internal::CancellationToken,
         ) -> ::core::result::Result<
             ::std::boxed::Box<dyn ::std::any::Any>,
             #facade::__internal::CommandError,

@@ -16,6 +16,7 @@ pub(crate) enum Source {
     Flag,
     Grouped,
     Globals,
+    Cancellation,
     Injected,
 }
 
@@ -75,6 +76,16 @@ pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
             "declare only one #[globals] parameter",
         ));
     }
+    if let Some(repeated) = parameters
+        .iter()
+        .filter(|parameter| parameter.source == Source::Cancellation)
+        .nth(1)
+    {
+        return Err(unsupported(
+            repeated.marker.expect("cancellation marker"),
+            "declare only one #[cancellation] parameter",
+        ));
+    }
     let output = match &signature.output {
         ReturnType::Default => Return::ImplicitUnit,
         ReturnType::Type(_, ty) => {
@@ -125,6 +136,20 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
             "use bare #[globals] for the application flag group",
         ));
     }
+    if let (Source::Cancellation, Some(marker)) = (&source, marker)
+        && !matches!(marker.meta, syn::Meta::Path(_))
+    {
+        return Err(unsupported(
+            marker,
+            "use bare #[cancellation] for the invocation cancellation token",
+        ));
+    }
+    if source == Source::Cancellation && !is_cancellation_token_type(&input.ty) {
+        return Err(unsupported(
+            &input.ty,
+            "the #[cancellation] parameter must be a CancellationToken",
+        ));
+    }
     if source == Source::Injected && matches!(ungroup(&input.ty), Type::Reference(_)) {
         return Err(unsupported(
             &input.ty,
@@ -156,6 +181,8 @@ pub(crate) fn input_marker<'a>(
             Source::Grouped
         } else if path.is_ident("globals") {
             Source::Globals
+        } else if path.is_ident("cancellation") {
+            Source::Cancellation
         } else {
             continue;
         };
@@ -170,6 +197,23 @@ pub(crate) fn input_marker<'a>(
     }
 
     Ok((source, marker))
+}
+
+/// Whether the declared type names `CancellationToken` as its final path
+/// segment. Aliases are deliberately not resolved: the marker contract is
+/// that the parameter is written with the token type itself (in any
+/// qualified spelling), so a same-named user service cannot be mistaken
+/// for the invocation token.
+pub(crate) fn is_cancellation_token_type(ty: &Type) -> bool {
+    let Type::Path(type_path) = ungroup(ty) else {
+        return false;
+    };
+    type_path.qself.is_none()
+        && type_path
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "CancellationToken")
 }
 
 pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {

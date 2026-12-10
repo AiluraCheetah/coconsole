@@ -1,7 +1,7 @@
 //! Generated lifecycle hook descriptors consumed through the declarative registry.
 
 use coconsole::__internal::ExecutionMode;
-use coconsole::{HookKind, HookRegistrationError, Hooks, Services};
+use coconsole::{CancellationToken, HookKind, HookRegistrationError, Hooks, Services};
 
 mod hooks {
     use coconsole::{CommandError, after, before, finally};
@@ -219,15 +219,19 @@ fn generated_adapters_are_stored_and_invoke_with_frozen_services() {
     assert!(finally.async_adapter().is_none());
 
     // A required dependency without a registry reports the missing registry.
-    let missing = before.sync_adapter().unwrap()(None).unwrap_err();
+    let missing = before.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap_err();
     assert!(
         missing.to_string().contains("no frozen service registry"),
         "unexpected error: {missing}"
     );
 
-    before.sync_adapter().unwrap()(Some(&registry)).unwrap();
-    complete(after.async_adapter().unwrap()(Some(&registry))).unwrap();
-    finally.sync_adapter().unwrap()(None).unwrap();
+    before.sync_adapter().unwrap()(Some(&registry), CancellationToken::new()).unwrap();
+    complete(after.async_adapter().unwrap()(
+        Some(&registry),
+        CancellationToken::new(),
+    ))
+    .unwrap();
+    finally.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
 
     let calls = records::CALLS.lock().unwrap().clone();
     assert_eq!(calls, ["before:ready", "after:ready", "finally"]);
