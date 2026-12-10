@@ -269,6 +269,56 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
 }
 
 #[test]
+fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
+    // Async counterpart of the synchronous pin above (#312):
+    // `invoke_async` binds globals before resolving or running the
+    // handler, so the binding failure is primary, no before or
+    // after hook and no handler runs, yet dispatch still advances
+    // to `Finally` and runs the finally hooks.
+    let input = Invocation::default();
+    let flags = generated_globals(&[], bind_fails);
+    let hooks = Hooks::compose(|hooks| {
+        hooks.register(generated_hook(
+            (),
+            read_sync_before,
+            Some(record_sync_before as SyncHookAdapter),
+            None,
+            ExecutionMode::Sync,
+        ));
+        hooks.register(generated_hook(
+            (),
+            read_async_after,
+            None,
+            Some(record_async_after),
+            ExecutionMode::Async,
+        ));
+        hooks.register(generated_hook(
+            (),
+            read_sync_finally,
+            Some(record_sync_finally as SyncHookAdapter),
+            None,
+            ExecutionMode::Sync,
+        ));
+    })
+    .unwrap();
+    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
+    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
+        context: &mut context,
+        input: &input,
+        globals: Some(&flags),
+        services: None,
+        hooks: Some(&hooks),
+        sync_adapter: None,
+        async_adapter: Some(record_async_handler),
+    }));
+    let error = primary.unwrap_err();
+    assert_eq!(error.message(), "bind failed");
+    assert!(secondary.is_empty());
+    assert_eq!(context.phase(), LifecyclePhase::Finally);
+    assert_eq!(take_calls(), ["sync_finally"]);
+}
+
+#[test]
 fn globals_binding_failure_precedes_missing_sync_adapter() {
     // Synchronous dispatch binds globals before the mode check,
     // exactly like the asynchronous path (#215): the binding
