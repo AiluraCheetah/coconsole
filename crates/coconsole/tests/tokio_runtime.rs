@@ -1,4 +1,4 @@
-//! Optional Tokio integration (#200): the framework-owned entry creates a
+//! Optional Tokio integration: the framework-owned entry creates a
 //! `current_thread` runtime outside any existing runtime, refuses nested
 //! use instead of silently creating a second runtime, and leaves help and
 //! the synchronous contract runtime-free. Reuse of a caller-owned runtime

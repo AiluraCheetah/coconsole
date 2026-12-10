@@ -1,4 +1,4 @@
-//! After-hook dispatch on the framework-owned Tokio path (#207): after
+//! After-hook dispatch on the framework-owned Tokio path: after
 //! hooks run in reverse registration order after the handler, exactly like
 //! the caller-polled async path, and a failing after hook does not replace
 //! the primary result.

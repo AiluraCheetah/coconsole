@@ -1,4 +1,4 @@
-//! Regression probes for async cancellation and sync-path rejection.
+//! Async cancellation and sync-path rejection.
 use coconsole::{
     __internal::{SyncOutcome, execute_nested, execute_nested_async},
     Commands, Services, command,
@@ -621,9 +621,8 @@ fn async_handler_valid_transitive_graph_accepted() {
     assert_eq!(*v.downcast::<String>().unwrap(), "13");
 }
 
-// Independent-verifier probes adopted as regressions for handler-rooted
-// validation: optional shapes, no registry, shared/trait bindings, and
-// deterministic diamond attribution.
+// Handler-rooted validation: optional shapes, no registry,
+// shared/trait bindings, and deterministic diamond attribution.
 
 #[test]
 fn optional_present_async_rejected_before_construction() {

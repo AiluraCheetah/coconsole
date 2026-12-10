@@ -10,8 +10,8 @@
 //! order at the `Finally` boundary on success and on every failure path.
 //! A failed phase advance before the handler runs is the primary
 //! failure; a failed advance once the handler outcome exists is a
-//! secondary failure in execution order and never replaces that outcome
-//! (#305, #209). Finally hooks still run on both paths.
+//! secondary failure in execution order and never replaces that outcome.
+//! Finally hooks still run on both paths.
 //! Hook adapters receive the frozen service registry and a clone of the
 //! invocation's cancellation token; the context itself is never passed to
 //! them. Dispatch observes cancellation cooperatively at entry and again
@@ -34,7 +34,7 @@ use crate::{
 
 /// Inputs for invoking the selected leaf on the synchronous path.
 ///
-/// Each execution path receives only the inputs it uses (#306): the sync
+/// Each execution path receives only the inputs it uses: the sync
 /// inputs carry no async adapter, so supplying one to this path is
 /// impossible by construction instead of being silently dropped. Grouping
 /// the context, invocation, bound-input source, frozen registry, validated
@@ -60,7 +60,7 @@ pub(crate) struct SyncDispatch<'a> {
 /// through the caller's executor and a sync-only leaf runs inline — so both
 /// adapters belong here. It carries no `mode_rejection`: that named sync
 /// rejection is never consulted on this path, so it cannot be supplied —
-/// and silently dropped — here (#306).
+/// and silently dropped — here.
 pub(crate) struct AsyncDispatch<'a> {
     pub(crate) context: &'a mut ExecutionContext,
     pub(crate) input: &'a Invocation,
@@ -71,18 +71,19 @@ pub(crate) struct AsyncDispatch<'a> {
     pub(crate) async_adapter: Option<AsyncAdapter>,
 }
 
-/// Advance the invocation context to `target`, as a typed failure.
+/// Advances the invocation context to `target`, as a typed failure.
 ///
 /// `set_phase` returns `false` and leaves the phase unchanged when the
 /// advance would move backwards, so reading the phase after a failure
 /// still names the phase dispatch was stuck at. Callers decide the
 /// failure's precedence by where the advance sits: before the handler
 /// outcome exists it is primary, and once that outcome exists it is
-/// secondary and never replaces it (#305, #209).
+/// secondary and never replaces it.
 fn advance_phase(
     context: &mut ExecutionContext,
     target: LifecyclePhase,
 ) -> Result<(), CommandError> {
+    // Secondary-failure precedence (#305, #209).
     if context.set_phase(target) {
         Ok(())
     } else {
@@ -93,7 +94,7 @@ fn advance_phase(
     }
 }
 
-/// Run registered before hooks in registration order on the synchronous
+/// Runs registered before hooks in registration order on the synchronous
 /// path, resolving their parameters from the frozen registry.
 ///
 /// The first failure stops dispatch: later hooks never run and the caller
@@ -128,7 +129,7 @@ fn run_before_hooks_sync(
     Ok(())
 }
 
-/// Run registered before hooks in registration order on the asynchronous
+/// Runs registered before hooks in registration order on the asynchronous
 /// path: synchronous hooks run inline on the polling thread, asynchronous
 /// hooks are awaited through the caller's executor. The first failure stops
 /// dispatch exactly as on the synchronous path.
@@ -155,13 +156,13 @@ async fn run_before_hooks_async(
     Ok(())
 }
 
-/// Run registered after hooks in reverse registration order on the
+/// Runs registered after hooks in reverse registration order on the
 /// synchronous path, resolving their parameters from the frozen registry.
 ///
 /// After hooks observe the handler outcome; they never replace it. A
 /// failing after hook therefore neither changes the primary outcome nor
 /// skips the remaining after hooks: its failure is collected and returned
-/// as a secondary failure (#209), in execution order. An asynchronous
+/// as a secondary failure, in execution order. An asynchronous
 /// after hook cannot run here — the synchronous path owns no executor and
 /// polling it would silently switch modes, while rejecting it would
 /// replace the primary outcome — so it is skipped without being polled
@@ -172,6 +173,7 @@ fn run_after_hooks_sync(
     services: Option<&FrozenServices>,
     cancellation: &CancellationToken,
 ) -> Vec<SecondaryFailure> {
+    // Secondary failures (#209).
     let mut failures = Vec::new();
     let Some(hooks) = hooks else {
         return failures;
@@ -191,18 +193,19 @@ fn run_after_hooks_sync(
     failures
 }
 
-/// Run registered after hooks in reverse registration order on the
+/// Runs registered after hooks in reverse registration order on the
 /// asynchronous path: synchronous hooks run inline on the polling thread,
 /// asynchronous hooks are awaited through the caller's executor. The
 /// observation contract matches the synchronous path exactly — every
 /// after hook runs, and no after-hook failure replaces the primary
 /// outcome: failures are collected in execution order as secondary
-/// failures (#209).
+/// failures.
 async fn run_after_hooks_async(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
     cancellation: &CancellationToken,
 ) -> Vec<SecondaryFailure> {
+    // Secondary failures (#209).
     let mut failures = Vec::new();
     let Some(hooks) = hooks else {
         return failures;
@@ -227,7 +230,7 @@ async fn run_after_hooks_async(
     failures
 }
 
-/// Run registered finally hooks in reverse registration order on the
+/// Runs registered finally hooks in reverse registration order on the
 /// synchronous path, resolving their parameters from the frozen registry.
 ///
 /// Finally hooks close every initiated invocation, so this runner is the
@@ -235,7 +238,7 @@ async fn run_after_hooks_async(
 /// outcome is known, on success and on every failure path alike. A failing finalizer
 /// never replaces the primary outcome and never skips the remaining
 /// finalizers; its failure is collected and returned so the caller can
-/// surface it as a secondary failure (#209).
+/// surface it as a secondary failure.
 /// An asynchronous finally hook cannot run here — the synchronous path
 /// owns no executor and polling it would silently switch modes — so it is
 /// skipped without being polled and the remaining synchronous finalizers
@@ -245,6 +248,7 @@ fn run_finally_hooks_sync(
     services: Option<&FrozenServices>,
     cancellation: &CancellationToken,
 ) -> Vec<SecondaryFailure> {
+    // Secondary failures (#209).
     let mut failures = Vec::new();
     let Some(hooks) = hooks else {
         return failures;
@@ -264,18 +268,19 @@ fn run_finally_hooks_sync(
     failures
 }
 
-/// Run registered finally hooks in reverse registration order on the
+/// Runs registered finally hooks in reverse registration order on the
 /// asynchronous path: synchronous hooks run inline on the polling thread,
 /// asynchronous hooks are awaited through the caller's executor. The
 /// finalization contract matches the synchronous path exactly — every
 /// finally hook runs on every initiated path, failures are collected in
-/// execution order for #209, and no finalizer failure replaces the
-/// primary outcome.
+/// execution order as secondary failures, and no finalizer failure replaces
+/// the primary outcome.
 async fn run_finally_hooks_async(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
     cancellation: &CancellationToken,
 ) -> Vec<SecondaryFailure> {
+    // Secondary failures (#209).
     let mut failures = Vec::new();
     let Some(hooks) = hooks else {
         return failures;
@@ -300,7 +305,7 @@ async fn run_finally_hooks_async(
     failures
 }
 
-/// Invoke the selected leaf on the synchronous path.
+/// Invokes the selected leaf on the synchronous path.
 ///
 /// Returns the primary outcome — handler success, a boxed handler
 /// failure, or the first failure that stopped dispatch (binding, before
@@ -308,10 +313,11 @@ async fn run_finally_hooks_async(
 /// alongside every secondary failure in
 /// deterministic execution order: after-hook failures first (reverse
 /// registration order), then finally-hook failures (reverse registration
-/// order). Secondaries never replace the primary outcome (#209).
+/// order). Secondaries never replace the primary outcome.
 pub(crate) fn invoke(
     dispatch: SyncDispatch<'_>,
 ) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
+    // Secondary failures (#209).
     let SyncDispatch {
         context,
         input,
@@ -396,7 +402,7 @@ pub(crate) fn invoke(
     (primary, secondary)
 }
 
-/// Invoke the selected leaf on the asynchronous path.
+/// Invokes the selected leaf on the asynchronous path.
 ///
 /// An async adapter is polled (through the caller's executor, never here);
 /// a sync-only leaf runs inline. A leaf with neither adapter is rejected

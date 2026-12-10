@@ -1,4 +1,4 @@
-//! Finally-hook dispatch on the framework-owned Tokio path (#208):
+//! Finally-hook dispatch on the framework-owned Tokio path:
 //! finally hooks run in reverse registration order after the handler,
 //! exactly like the caller-polled async path; a failing finalizer does
 //! not replace the primary result, and a before-hook failure still

@@ -1,5 +1,4 @@
 //! `#[flag(conflicts/requires)]` projects `FlagRules` through the macro surface.
-//! Reproduce with `cargo test -p coconsole --test flag_rule_attributes --locked`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

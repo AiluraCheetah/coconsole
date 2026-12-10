@@ -2,7 +2,7 @@
 //! the `CommandApplication` executors dispatch after hooks exactly
 //! like the root/nested executors, and a globals-binding failure
 //! produces no handler outcome, so no after hooks run there — but the
-//! initiated lifecycle still finalizes (#208). The finally runners
+//! initiated lifecycle still finalizes. The finally runners
 //! also collect every finalizer failure for the reporting contract.
 
 use std::any::Any;

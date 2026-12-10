@@ -1,5 +1,4 @@
 //! Isolated metadata consumer; no annotation syntax or registry is introduced.
-//! Reproduce with `cargo test -p coconsole --test command_names --locked`.
 
 use coconsole::{
     __internal::{CommandMetadata, CommandName, validate_command_spellings},

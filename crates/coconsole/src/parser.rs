@@ -1,4 +1,4 @@
-//! Translate validated declarations into Clap and normalize invocation input.
+//! Translates validated declarations into Clap and normalizes invocation input.
 
 use std::{collections::BTreeMap, ffi::OsString};
 
@@ -32,13 +32,13 @@ struct Scope {
 }
 
 impl Parser {
-    /// Build a standalone root parser, without adding a subcommand prefix.
+    /// Builds a standalone root parser, without adding a subcommand prefix.
     pub fn root<D>(app: &RootApplication<D>) -> Result<Self, CommandError> {
         let inputs = root_descriptor(app).metadata().inputs();
         Self::build(Scope::new(app.name(), &[], &[], inputs, None)?)
     }
 
-    /// Build a nested parser from descriptors and declared global metadata.
+    /// Builds a nested parser from descriptors and declared global metadata.
     pub fn nested(
         name: &str,
         commands: &CommandSet,
@@ -55,7 +55,7 @@ impl Parser {
         Ok(Self { scope, command })
     }
 
-    /// Supply application version metadata and enable the root version flag.
+    /// Supplies application version metadata and enables the root version flag.
     pub fn with_version(mut self, version: impl Into<String>) -> Self {
         if self.command.get_version().is_none() {
             self.command = self.command.arg(
@@ -70,7 +70,7 @@ impl Parser {
         self
     }
 
-    /// Render the canonical scope's help without parsing or running a handler.
+    /// Renders the canonical scope's help without parsing or running a handler.
     pub fn help(&self, path: &[&str]) -> Option<String> {
         let mut command = self.command.clone();
         command.build();
@@ -81,7 +81,7 @@ impl Parser {
         Some(current.render_long_help().to_string())
     }
 
-    /// Parse argv including argv[0]; display requests return before binding.
+    /// Parses argv including argv[0]; display requests return before binding.
     pub fn parse<I, T>(&self, args: I) -> Result<ParseOutcome, CommandError>
     where
         I: IntoIterator<Item = T>,
@@ -108,9 +108,9 @@ impl Parser {
 #[doc(hidden)]
 #[derive(Debug)]
 pub enum ParseOutcome {
-    /// Rendered help. Do not execute the command.
+    /// Rendered help; the command does not execute.
     Help(String),
-    /// The application version. Do not execute the command.
+    /// The application version; the command does not execute.
     Version(String),
     /// Explicit CLI input ready for binding.
     Invoke(Invocation),

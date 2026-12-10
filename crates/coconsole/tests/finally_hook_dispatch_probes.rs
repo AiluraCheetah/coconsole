@@ -1,13 +1,10 @@
-//! Durable verifier regression probes for #208 (finally-hook dispatch).
-//!
-//! Derived from S1-S7 of `odd/tasks/finally-hook-dispatch.md`, beyond the
-//! writer's tests: interleaved hook kinds with a failing finalizer in the
-//! middle (S2, S4), before-hook failures with an unpolled async finalizer
-//! (S3, S7), display and parse paths running no hooks (S7), missing-adapter
-//! rejection of a real asynchronous command through the sync executor
-//! (S1, S7), a handler failure preserved across multiple finalizer
-//! failures (S4), service resolution failure inside a finalizer (S6, S7),
-//! and synchronous fallback in the nested async executor (S1).
+//! Finally-hook dispatch coverage: interleaved hook kinds with a failing
+//! finalizer in the middle, before-hook failures with an unpolled async
+//! finalizer, display and parse paths running no hooks, missing-adapter
+//! rejection of a real asynchronous command through the sync executor, a
+//! handler failure preserved across multiple finalizer failures, service
+//! resolution failure inside a finalizer, and synchronous fallback in the
+//! nested async executor.
 
 use std::cell::RefCell;
 

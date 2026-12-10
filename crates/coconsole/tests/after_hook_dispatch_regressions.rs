@@ -1,5 +1,4 @@
-//! Regression probes for #207 after-hook dispatch covering the positions the
-//! main integration test does not: an async after-hook failure at the first
+//! After-hook dispatch coverage: an async after-hook failure at the first
 //! and last positions in reverse execution order, dependency injection into
 //! an awaited async after hook, and help on the asynchronous path.
 

@@ -1,4 +1,4 @@
-//! Verifier regression probes for Stage 03.20 (repeatable value flags).
+//! Regression coverage for repeatable value flags.
 
 use coconsole::{
     __internal::{

@@ -1,5 +1,4 @@
-//! Independent verifier probes for #207 after-hook dispatch, covering paths
-//! the feature's own tests leave open: empty and finally-only hook sets, a
+//! After-hook dispatch coverage: empty and finally-only hook sets, a
 //! single after hook, interleaved hook kinds, an async before failure, a
 //! parser error (no handler outcome), an async after hook on the sync path,
 //! a synchronous leaf on the async path, and the nested Tokio executor.

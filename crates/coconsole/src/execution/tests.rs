@@ -3,7 +3,7 @@
 //! `Before -> Handler`, reaching an adapter then advances
 //! `Handler -> After` for success and handler failure alike, and
 //! every initiated path — no adapter, a failed global binding, or a
-//! failed before hook included — ends at `Finally` (#208).
+//! failed before hook included — ends at `Finally`.
 
 use super::*;
 

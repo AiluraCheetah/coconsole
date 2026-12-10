@@ -1,4 +1,4 @@
-//! Finally-hook dispatch for #208: registered `#[finally]` hooks run in
+//! Finally-hook dispatch: registered `#[finally]` hooks run in
 //! reverse registration order on every initiated lifecycle path — success,
 //! handler failure, before-hook failure, and adapter failure — on the sync
 //! and async paths, without replacing the primary outcome. Exercised

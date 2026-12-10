@@ -1,5 +1,4 @@
 //! Isolated normalized parser fixture; no production argument syntax is implied.
-//! Reproduce with `cargo test -p coconsole --test flag_rules --locked`.
 
 use std::{cell::Cell, collections::BTreeMap};
 

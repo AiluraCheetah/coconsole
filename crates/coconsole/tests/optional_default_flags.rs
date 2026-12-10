@@ -1,5 +1,4 @@
 //! Optional and defaulted value flags bind through `#[flag]`.
-//! Reproduce with `cargo test -p coconsole --test optional_default_flags --locked`.
 
 use coconsole::{
     __internal::{SyncOutcome, execute_root},

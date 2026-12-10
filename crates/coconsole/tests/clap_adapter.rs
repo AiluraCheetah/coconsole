@@ -216,7 +216,7 @@ fn global_placement_and_aliases_preserve_exactly_one_explicit_occurrence() {
 
 #[test]
 fn rejects_global_repetition_across_levels_and_at_the_same_level() {
-    // Don't let Clap propagate away the earlier occurrence across subcommands.
+    // Clap propagation across subcommands does not discard the earlier occurrence.
     let parser = Parser::nested("app", &tree(), GLOBALS).unwrap();
     for args in [
         &[

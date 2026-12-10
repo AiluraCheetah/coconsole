@@ -54,7 +54,7 @@ pub(crate) fn validate_inputs(
     Ok(())
 }
 
-/// Validate one declaration's spellings and inputs, without scope context.
+/// Validates one declaration's spellings and inputs, without scope context.
 ///
 /// This is the per-command part of [`CommandSet::validate`], shared with the
 /// standalone root path so a generated declaration is held to the same rules
@@ -76,7 +76,7 @@ pub(crate) fn validate_command(
     validate_inputs(metadata)
 }
 
-/// Validate a single declaration selected as the standalone root.
+/// Validates a single declaration selected as the standalone root.
 ///
 /// Mirrors the scope checks of [`CommandSet::validate`] for a one-command
 /// scope: spellings within the declaration must not collide, every spelling
@@ -119,7 +119,7 @@ pub const fn generated_command<D>(
     }
 }
 
-/// Apply a naming declaration emitted for composition, not a manual API.
+/// Applies a naming declaration emitted for composition, not a manual API.
 #[doc(hidden)]
 pub const fn generated_registration<D>(
     mut descriptor: CommandDescriptor<D>,
@@ -163,7 +163,7 @@ enum DeclaredGlobals {
     Duplicate,
 }
 
-/// Install the global group emitted by the root console annotation.
+/// Installs the global group emitted by the root console annotation.
 #[doc(hidden)]
 pub fn declare_console_globals(commands: &mut Commands, flags: GlobalFlags) {
     commands.scope.globals = match commands.scope.globals {
@@ -182,13 +182,13 @@ impl Commands {
         }
     }
 
-    /// Run an explicit registration function and publish only a valid tree.
+    /// Runs an explicit registration function and publishes only a valid tree.
     #[doc(hidden)]
     pub fn compose(register: impl FnOnce(&mut Self)) -> Result<CommandSet, RegistrationError> {
         crate::compose::compose_registry(register)
     }
 
-    /// Compose a named group using an ordinary registration function.
+    /// Composes a named group using an ordinary registration function.
     ///
     /// The name is one CLI token, not an option or a path. The group's children
     /// share a scope distinct from their parent's scope.
@@ -196,7 +196,7 @@ impl Commands {
         self.group_with_aliases(name, &[], register);
     }
 
-    /// Compose a named group that also answers to explicit aliases.
+    /// Composes a named group that also answers to explicit aliases.
     ///
     /// Aliases are single CLI tokens in the parent scope, validated against
     /// every sibling spelling at composition. Registration is process-lifetime
@@ -227,7 +227,7 @@ impl Commands {
         });
     }
 
-    /// Include the companion declaration emitted by `#[command]`.
+    /// Includes the companion declaration emitted by `#[command]`.
     ///
     /// An ordinary function is not a registration descriptor:
     ///
@@ -307,13 +307,13 @@ impl CommandSet {
             .map(|entry| entry.identity().effective_name().as_str())
     }
 
-    /// Match an immediate command or group and return its canonical name.
+    /// Matches an immediate command or group and returns its canonical name.
     pub fn resolve(&self, spelling: &str) -> Option<&str> {
         self.find(spelling)
             .map(|entry| entry.identity().effective_name().as_str())
     }
 
-    /// Find the validated child scope of an immediate group.
+    /// Finds the validated child scope of an immediate group.
     pub fn subcommands(&self, spelling: &str) -> Option<&Self> {
         match self.find(spelling)? {
             Entry::Group { children, .. } => Some(children),
@@ -321,7 +321,7 @@ impl CommandSet {
         }
     }
 
-    /// Resolve a complete route to a command and return its canonical segments.
+    /// Resolves a complete route to a command and returns its canonical segments.
     ///
     /// The input contains command/group spellings only, not arguments or flags.
     /// Missing segments, group-only paths, and extra segments after a command
@@ -446,7 +446,7 @@ impl<'a> ProjectedOptions<'a> {
     }
 }
 
-/// Validate a parser-side projection of already-declared named options.
+/// Validates a parser-side projection of already-declared named options.
 /// Does not register options or choose a public declaration syntax.
 #[doc(hidden)]
 pub fn project_global_options<'a>(

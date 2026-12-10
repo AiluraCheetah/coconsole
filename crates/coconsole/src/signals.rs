@@ -1,4 +1,4 @@
-//! Signal-to-cancellation bridge (#212, SPEC-14).
+//! Signal-to-cancellation bridge.
 //!
 //! Translates supported process signals into a cancellation request on
 //! the active invocation's [`CancellationToken`](crate::CancellationToken):
@@ -11,7 +11,7 @@
 //! The bridge is installed by the process entry points when an
 //! application opts in with `Application::signals()` and the `signals`
 //! feature is enabled. Installation happens once per process (the
-//! handler reads the currently registered token, so per-invocation
+//! handler reads the token registered at that point, so per-invocation
 //! registration needs no reinstall). A signal that arrives after
 //! installation but before the invocation context registers its token
 //! is remembered and cancels that token on registration, so no signal
@@ -32,7 +32,7 @@ use crate::CancellationToken;
 /// stale pending flag after the next invocation reset it, and the
 /// fresh token would be cancelled by a request that predates it.
 struct BridgeState {
-    /// Token of the invocation currently dispatching, when one
+    /// Token of the invocation in dispatch, when one
     /// registered.
     active: Option<CancellationToken>,
     /// A supported signal arrived while no token was registered.
@@ -59,7 +59,7 @@ fn lock_state() -> MutexGuard<'static, BridgeState> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Install the process signal handler once, resetting any remembered
+/// Installs the process signal handler once, resetting any remembered
 /// signal from a previous invocation in this process.
 ///
 /// Fails when a handler is already installed outside this bridge (for
@@ -79,7 +79,7 @@ pub(crate) fn install() -> Result<(), String> {
     }
 }
 
-/// Forget any signal remembered before this invocation starts, so a
+/// Forgets any signal remembered before this invocation starts, so a
 /// signal meant for a previous invocation cannot pre-cancel this one.
 pub(crate) fn begin() {
     lock_state().pending = false;
@@ -105,13 +105,13 @@ pub(crate) fn request_cancellation() {
     }
 }
 
-/// Record whether the invocation entering a process entry point
+/// Records whether the invocation entering a process entry point
 /// opted in. Registration only happens for opted-in invocations.
 pub(crate) fn set_enabled(enabled: bool) {
     ENABLED.store(enabled, Ordering::SeqCst);
 }
 
-/// Register the token of the invocation entering dispatch, cancelling
+/// Registers the token of the invocation entering dispatch, cancelling
 /// it immediately when a signal already arrived since installation.
 /// A no-op while the bridge is not installed or the invocation did not
 /// opt in, so contexts created without the opt-in never touch the slot.
@@ -129,7 +129,7 @@ pub(crate) fn register(token: &CancellationToken) {
     }
 }
 
-/// Detach the finished invocation's token, forget any signal that
+/// Detaches the finished invocation's token, forgets any signal that
 /// arrived after dispatch completed, and close the opt-in gate.
 pub(crate) fn clear() {
     {

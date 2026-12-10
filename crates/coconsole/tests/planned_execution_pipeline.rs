@@ -1,4 +1,4 @@
-//! Direct planned-pipeline pins (#224, Stage 05.21): the interactive
+//! Direct planned-pipeline coverage: the interactive
 //! confirmer paths and failure short-circuits of `run_planned`,
 //! exercised without a composed application. The composed-application
 //! cases live in `planned_execution.rs`; together both suites pin the

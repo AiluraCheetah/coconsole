@@ -11,7 +11,7 @@ use coconsole::{
 };
 use std::error::Error;
 
-/// Find `T` anywhere in an error's source chain.
+/// Finds `T` anywhere in an error's source chain.
 fn find_in_chain<'a, T: Error + 'static>(error: &'a (dyn Error + 'static)) -> Option<&'a T> {
     let mut current: Option<&(dyn Error + 'static)> = Some(error);
     while let Some(cause) = current {

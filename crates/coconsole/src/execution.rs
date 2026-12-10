@@ -78,7 +78,7 @@ pub type AsyncAdapter = for<'a> fn(
     Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,
 >;
 
-/// Build the invocation-scoped context for one selected leaf.
+/// Builds the invocation-scoped context for one selected leaf.
 ///
 /// Dispatch calls this once per invocation, after parsing has selected a
 /// leaf and before any adapter runs, so help/version display requests
@@ -118,25 +118,25 @@ pub fn generated_invocation_context(
 /// plan, returns whether application may proceed.
 pub type Confirmer<'a, P> = dyn FnMut(&P) -> CommandResult<bool> + 'a;
 
-/// Run one planned command through the runtime-owned pipeline (#224):
-/// prepare an immutable plan, authorize it, then simulate or apply.
+/// Runs one planned command through the runtime-owned pipeline:
+/// prepares an immutable plan, authorizes it, then simulates or applies.
 ///
 /// The pipeline owns the order and the policy; the closures own only
 /// the domain work:
-/// 1. `prepare` runs first and must not mutate domain state — its
-///    failure is the outcome, and nothing else runs.
-/// 2. The core gate ([`planned_decision`]) decides from
-///    `authorization`. A dry run returns `Simulated(simulate(&plan))`
-///    without evaluating protection or confirmation and without
-///    applying — simulation has no domain side effects because apply
-///    never runs. A protection error rejects the plan next; force
-///    never bypasses it.
-/// 3. A plan that requires confirmation without it asks `confirm`
-///    when interaction is available: no confirmer, a confirmer
-///    failure, or a declined prompt fails closed — nothing applies.
-/// 4. Otherwise `apply` consumes the plan by value and receives the
-///    `authorization`, so force and confirmed reach the domain's own
-///    conflict policy as inputs, never as handler-decided gates.
+/// - `prepare` runs first and must not mutate domain state — its
+///   failure is the outcome, and nothing else runs.
+/// - The core gate ([`planned_decision`]) decides from
+///   `authorization`. A dry run returns `Simulated(simulate(&plan))`
+///   without evaluating protection or confirmation and without
+///   applying — simulation has no domain side effects because apply
+///   never runs. A protection error rejects the plan next; force
+///   never bypasses it.
+/// - A plan that requires confirmation without it asks `confirm`
+///   when interaction is available: no confirmer, a confirmer
+///   failure, or a declined prompt fails closed — nothing applies.
+/// - Otherwise `apply` consumes the plan by value and receives the
+///   `authorization`, so force and confirmed reach the domain's own
+///   conflict policy as inputs, never as handler-decided gates.
 ///
 /// A handler declares `--dry-run`, `--yes`, and `--force` as ordinary
 /// flags, builds the [`Authorization`] from them, and passes its
@@ -155,6 +155,7 @@ pub fn run_planned<P, S, T>(
 where
     P: Plan,
 {
+    // Runtime-owned planned pipeline (#224).
     let plan = prepare()?;
     match planned_decision(&plan, authorization)? {
         PlannedDecision::Simulate => Ok(PlannedOutcome::Simulated(simulate(&plan)?)),
@@ -181,7 +182,7 @@ pub fn missing_service_registry(service: &'static str) -> CommandError {
     ))
 }
 
-/// Reject a synchronous handler whose injected dependencies reach an
+/// Rejects a synchronous handler whose injected dependencies reach an
 /// async-only service, before any service in the invocation is constructed.
 ///
 /// Without a frozen registry there is nothing to validate; the generated
@@ -203,7 +204,7 @@ pub fn validate_sync_handler(
         })
 }
 
-/// Map a service resolution failure to a general command failure.
+/// Maps a service resolution failure to a general command failure.
 ///
 /// The rendered message is unchanged, and the resolution failure itself
 /// becomes the command error's source, so a constructor failure (and its
@@ -224,7 +225,7 @@ pub struct GlobalFlags {
     pub(crate) bind: fn(&Invocation) -> Result<Box<dyn Any>, CommandError>,
 }
 
-/// Pair the generated flag metadata and its typed binder.
+/// Pairs the generated flag metadata and its typed binder.
 #[doc(hidden)]
 pub const fn generated_globals(
     inputs: &'static [PublicInput<'static>],
@@ -233,7 +234,7 @@ pub const fn generated_globals(
     GlobalFlags { inputs, bind }
 }
 
-/// Move the opted-in global group into the selected handler.
+/// Moves the opted-in global group into the selected handler.
 #[doc(hidden)]
 pub fn take_globals<T: 'static>(value: Option<Box<dyn Any>>) -> Result<T, CommandError> {
     let value = value.ok_or_else(|| {
@@ -254,9 +255,9 @@ pub enum SyncOutcome {
     Returned(Box<dyn Any>),
 }
 
-/// Parse and execute a declaratively composed root without an async runtime.
+/// Parses and executes a declaratively composed root without an async runtime.
 ///
-/// The plain executor discards secondary after/finally failures (#209);
+/// The plain executor discards secondary after/finally failures;
 /// the crate-internal `execute_root_full` retains them. The application
 /// process paths use the `_full` form.
 #[doc(hidden)]
@@ -269,13 +270,14 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Secondary after/finally failures (#209).
     execute_root_full(root, version, args).0
 }
 
 /// Like [`execute_root`], but also retains secondary after/finally
 /// failures in deterministic execution order (after failures in reverse
 /// registration order, then finally failures in reverse registration
-/// order) alongside the preserved primary outcome (#209).
+/// order) alongside the preserved primary outcome.
 pub(crate) fn execute_root_full<D, I, T>(
     root: &RootApplication<D>,
     version: Option<&str>,
@@ -285,6 +287,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Secondary after/finally failures (#209).
     execute_full(
         Parser::root(root).and_then(|parser| parse(parser, version, args)),
         |input| {
@@ -302,7 +305,7 @@ where
     )
 }
 
-/// Parse and asynchronously execute a declaratively composed root.
+/// Parses and asynchronously executes a declaratively composed root.
 ///
 /// Help and version stay display-only: no handler is polled and no service
 /// is constructed for them. An asynchronous leaf runs through its generated
@@ -324,7 +327,7 @@ where
 
 /// Like [`execute_root_async`], but also retains secondary after/finally
 /// failures in deterministic execution order alongside the preserved
-/// primary outcome (#209). The plain executor above discards them.
+/// primary outcome. The plain executor above discards them.
 pub(crate) async fn execute_root_async_full<D, I, T>(
     root: &RootApplication<D>,
     version: Option<&str>,
@@ -334,6 +337,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Secondary after/finally failures (#209).
     match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
         Err(error) => (Err(error), Vec::new()),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
@@ -356,7 +360,7 @@ where
     }
 }
 
-/// Parse and run a root on a framework-owned Tokio runtime.
+/// Parses and runs a root on a framework-owned Tokio runtime.
 ///
 /// The flavor is the one declared before running (see
 /// [`TokioFlavor`]); parsing runs first, so help and version return display
@@ -379,7 +383,7 @@ where
 
 /// Like [`execute_root_tokio`], but also retains secondary after/finally
 /// failures in deterministic execution order alongside the preserved
-/// primary outcome (#209). The plain executor above discards them.
+/// primary outcome. The plain executor above discards them.
 #[cfg(feature = "tokio")]
 pub(crate) fn execute_root_tokio_full<D, I, T>(
     root: &RootApplication<D>,
@@ -390,6 +394,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Secondary after/finally failures (#209).
     match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
         Err(error) => (Err(error), Vec::new()),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
@@ -416,7 +421,7 @@ where
     }
 }
 
-/// Run `future` on a Tokio runtime of the declared flavor, owned by this call.
+/// Runs `future` on a Tokio runtime of the declared flavor, owned by this call.
 ///
 /// The runtime is built here, drives the future to completion, and is
 /// dropped before returning; no runtime leaks into the caller. When a Tokio
@@ -471,7 +476,7 @@ where
     Ok(runtime.block_on(future()))
 }
 
-/// Parse and execute a leaf in the explicitly registered command hierarchy.
+/// Parses and executes a leaf in the explicitly registered command hierarchy.
 #[doc(hidden)]
 pub fn execute_nested<I, T>(
     name: &str,
@@ -491,7 +496,7 @@ where
 
 /// Like [`execute_nested`], but also retains secondary after/finally
 /// failures in deterministic execution order alongside the preserved
-/// primary outcome (#209). The plain executor above discards them.
+/// primary outcome. The plain executor above discards them.
 pub(crate) fn execute_nested_full<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -505,12 +510,13 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Secondary after/finally failures (#209).
     execute_command_tree_full(
         name, commands, globals, None, services, hooks, version, args,
     )
 }
 
-/// Parse and asynchronously execute a leaf in the registered command
+/// Parses and asynchronously executes a leaf in the registered command
 /// hierarchy under the caller's executor; see [`execute_root_async`].
 #[doc(hidden)]
 pub async fn execute_nested_async<I, T>(
@@ -533,7 +539,7 @@ where
 
 /// Like [`execute_nested_async`], but also retains secondary
 /// after/finally failures in deterministic execution order alongside the
-/// preserved primary outcome (#209). The plain executor above discards
+/// preserved primary outcome. The plain executor above discards
 /// them.
 pub(crate) async fn execute_nested_async_full<I, T>(
     name: &str,
@@ -548,17 +554,17 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Secondary after/finally failures (#209).
     execute_command_tree_async_full(
         name, commands, globals, None, services, hooks, version, args,
     )
     .await
 }
 
-/// Parse and run a leaf of the registered hierarchy on a framework-owned
+/// Parses and runs a leaf of the registered hierarchy on a framework-owned
 /// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
 #[cfg(feature = "tokio")]
 #[doc(hidden)]
-// Mirrors `execute_nested` plus the flavor; the hidden ABI stays (#310).
 #[allow(clippy::too_many_arguments)]
 pub fn execute_nested_tokio<I, T>(
     name: &str,
@@ -574,6 +580,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Mirrors `execute_nested` plus the flavor; the hidden ABI stays (#310).
     execute_nested_tokio_full(
         name, commands, globals, services, hooks, version, flavor, args,
     )
@@ -582,7 +589,7 @@ where
 
 /// Like [`execute_nested_tokio`], but also retains secondary
 /// after/finally failures in deterministic execution order alongside the
-/// preserved primary outcome (#209). The plain executor above discards
+/// preserved primary outcome. The plain executor above discards
 /// them.
 #[cfg(feature = "tokio")]
 #[allow(clippy::too_many_arguments)]
@@ -600,6 +607,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    // Secondary after/finally failures (#209).
     execute_command_tree_tokio_full(
         name, commands, globals, None, services, hooks, version, flavor, args,
     )
@@ -784,14 +792,15 @@ fn missing_descriptor() -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFail
     )
 }
 
-/// Fold a parse result into the `(primary, secondary)` pair every
+/// Folds a parse result into the `(primary, secondary)` pair every
 /// `_full` executor returns: parse failures and help/version carry no
 /// secondary failures; only dispatch into a selected leaf can produce
-/// them (#209).
+/// them.
 fn execute_full(
     result: Result<ParseOutcome, CommandError>,
     selected: impl FnOnce(&Invocation) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>),
 ) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
+    // Secondary failures (#209).
     match result {
         Err(error) => (Err(error), Vec::new()),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {

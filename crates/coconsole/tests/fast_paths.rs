@@ -1,10 +1,9 @@
-//! Help, version and supported introspection are fast paths (#210, SPEC-13):
+//! Help, version and supported introspection are fast paths:
 //! every executor parses first and returns display text before selecting a
 //! handler, resolving a service, or starting a runtime. Each test pins the
 //! zero construction counters after display requests, then proves the
 //! counters are wired with a positive control: one ordinary invocation
 //! constructs the service exactly once and runs the handler once. The
-//! synchronous-root case is already pinned in `handler_injection.rs`. The
 //! Tokio executors add a nested-runtime proof: display text is returned from
 //! inside a caller-owned runtime, where an invocation would instead be
 //! refused before creating a second runtime.

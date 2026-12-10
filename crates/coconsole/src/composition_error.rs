@@ -1,9 +1,8 @@
 //! Unified composition error.
 //!
-//! Composition steps currently return three disjoint error types while
-//! the terminal `run*` entry points return only `ExitCode`, forcing
-//! consumers to `.expect()` every composition step. This type gives
-//! composition one funnel: convert with `?`, then `render_and_exit()`.
+//! Composition steps return three disjoint error types, and the
+//! terminal `run*` entry points return only `ExitCode`. This type gives
+//! composition one funnel through `?` conversion and `render_and_exit()`.
 
 use std::error::Error;
 use std::fmt;
@@ -73,7 +72,7 @@ impl CompositionError {
         ExitCode::FAILURE
     }
 
-    /// Report this failure on stderr and return its exit code, so a
+    /// Reports this failure on stderr and returns its exit code, so a
     /// `main` can funnel every composition step through `?` and finish
     /// with `Err(err) => err.render_and_exit()` instead of panicking.
     pub fn render_and_exit(&self) -> ExitCode {

@@ -1,7 +1,6 @@
 //! Application composition at the explicit root entrypoint: generated
 //! command and service declarations are validated before execution, and
 //! zero, one, and multiple commands have defined behavior.
-//! Reproduce with `cargo test -p coconsole --test application_composition --locked`.
 
 use coconsole::{
     __internal::{CommandResult, SyncOutcome, execute_nested, execute_root},

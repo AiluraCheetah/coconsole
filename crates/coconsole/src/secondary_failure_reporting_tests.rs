@@ -1,10 +1,10 @@
-//! Secondary-failure reporting for #209: after/finally hook failures are
+//! Secondary-failure reporting: after/finally hook failures are
 //! retained verbatim (phase + error) in deterministic execution order —
 //! after failures first (reverse registration order), then finally
 //! failures (reverse registration order) — without ever replacing the
 //! primary outcome. The crate-internal `*_full` executors retain them
 //! for the application paths; the plain `execute_*` entry points keep
-//! their pre-#209 signatures.
+//! their existing signatures.
 //!
 //! One sequential test owns the recording static so scenarios cannot race.
 
