@@ -65,19 +65,19 @@ binary installed with `cargo install rumdl`):
 ```sh
 make check-md
 make fmt-md
-make markdown-check
+make check-md-full
 ```
 
 The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
 `.ailura/`, and the vendored `.agents/skills/` tree. Like
-`code-analysis`, the full-report `markdown-check` stays out of
+`code-analysis`, the full-report `check-md-full` stays out of
 `make verify` for now: the default MD013 line-length rule (80
 columns) flags many existing long prose lines, so it needs a
 calibrated baseline before it can gate locally. The gated
 `lint-md`/`check-md` targets and Markdown CI
 ([`markdown-ci.yml`](../.github/workflows/markdown-ci.yml)) run the
 same check with MD013 disabled until that calibration lands;
-`markdown-check` above is the full local report.
+`check-md-full` above is the full local report.
 
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are

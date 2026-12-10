@@ -14,26 +14,24 @@
 # override when needed, e.g. `make verify PYTHON=python`.
 PYTHON ?= python3
 
-# rumdl runs via uvx by default; override with a native install when
-# available, e.g. `make markdown-check RUMDL=rumdl` after `cargo install rumdl`.
+# rumdl runner: native binary when installed (`cargo install rumdl`),
+# uvx otherwise. Override explicitly, e.g. `make check-md RUMDL=rumdl`.
+ifeq ($(shell command -v rumdl),)
 RUMDL ?= uvx rumdl
+else
+RUMDL ?= rumdl
+endif
 
 help:
 	@echo "Coconsole — available targets:"
 	@echo "  make verify              Full gate: check + tests + fixtures"
 	@echo "  make check               Global checks (format, lint, cargo)"
-	@echo "  make check-md            Markdown checks (format + gated lint)"
+	@echo "  make check-md            Markdown checks (gated rumdl)"
 	@echo "  make check-rs            Rust checks (default + minimal cargo)"
 	@echo "  make fmt                 Format Rust and Markdown (apply)"
-	@echo "  make fmt-rs              Format Rust only (apply)"
-	@echo "  make fmt-md              Format Markdown only (apply)"
 	@echo "  make fmt-check           Check Rust and Markdown formatting"
-	@echo "  make fmt-check-rs        Check Rust formatting"
-	@echo "  make fmt-check-md        Check Markdown formatting"
 	@echo "  make lint                Lint Rust and Markdown"
-	@echo "  make lint-rs             Clippy and architecture guard"
-	@echo "  make lint-md             rumdl check (gated, MD013 off)"
-	@echo "  make markdown-check      Full rumdl report (incl. MD013 baseline)"
+	@echo "  (suffixes: -md Markdown-only, -rs Rust-only)"
 	@echo "  make test                Test the workspace (default features)"
 	@echo "  make test-minimal        Test the minimal facade (--no-default-features)"
 	@echo "  make test-scripts        Run the Python script tests"
@@ -45,12 +43,12 @@ help:
 	@echo ""
 	@echo "Override the Python executable with PYTHON=..., e.g. make verify PYTHON=python"
 
-.PHONY: help verify check check-md check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools code-analysis markdown-check diff-check clean
+.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools code-analysis diff-check clean
 
 # Full local quality gate: the global `check` group plus both test
 # feature sets, script tests, macro fixtures, and the diff whitespace
 # check. `code-analysis` stays out: it needs the optional
-# rust-code-analysis-cli binary. The full-report `markdown-check`
+# rust-code-analysis-cli binary. The full-report `check-md-full`
 # also stays out: MD013 needs a calibrated baseline first (the gated
 # lint-md/check-md and Markdown CI disable MD013 until then).
 verify: check test test-minimal test-scripts fixtures test-tools diff-check
@@ -92,7 +90,7 @@ test-tools:
 code-analysis:
 	$(PYTHON) scripts/run_code_analysis.py
 
-markdown-check:
+check-md-full:
 	$(RUMDL) check .
 
 fmt-md:
@@ -103,8 +101,10 @@ fmt-check-md:
 
 # Gated Markdown lint used by `lint`/`check-md` and mirrored by
 # Markdown CI: MD013 (line length) disabled until its baseline is
-# calibrated in .rumdl.toml. `markdown-check` above remains the
-# full local report.
+# calibrated in .rumdl.toml. `check-md-full` above remains the
+# full local report. Aggregates run rumdl once: the gated check
+# already reports fixable formatting violations, so they do not
+# also run `rumdl fmt --check`.
 lint-md:
 	$(RUMDL) check --disable MD013 .
 
@@ -122,9 +122,9 @@ lint: lint-rs lint-md
 
 check-rs: check-rs-default check-rs-minimal
 
-check-md: fmt-check-md lint-md
+check-md: lint-md
 
-check: fmt-check lint check-rs
+check: fmt-check-rs lint check-rs
 
 diff-check:
 	git diff --check
