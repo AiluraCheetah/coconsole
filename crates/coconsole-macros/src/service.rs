@@ -774,6 +774,7 @@ fn is_input_marker(path: &syn::Path) -> bool {
         || path.is_ident("flag")
         || path.is_ident("args")
         || path.is_ident("globals")
+        || path.is_ident("cancellation")
 }
 
 fn strip_markers(function: &mut ItemFn) {

@@ -624,3 +624,39 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
     assert_eq!(take_calls(), ["guard_dropped", "sync_finally"]);
     assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
+
+fn record_async_handler<'a>(
+    _input: &'a Invocation,
+    _bound: Option<Box<dyn Any>>,
+    _services: Option<&'a FrozenServices>,
+    _token: CancellationToken,
+) -> HandlerFuture<'a> {
+    Box::pin(async move {
+        record_call("handler");
+        Ok::<Box<dyn Any>, CommandError>(Box::new("ok"))
+    })
+}
+
+#[test]
+fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes() {
+    let input = Invocation::default();
+    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
+    context.cancellation_token().cancel();
+    let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
+
+    let (primary, secondary) = complete(invoke_async(Dispatch {
+        context: &mut context,
+        input: &input,
+        globals: None,
+        services: None,
+        hooks: Some(&hooks),
+        sync_adapter: None,
+        async_adapter: Some(record_async_handler),
+    }));
+
+    let error = primary.unwrap_err();
+    assert_eq!(error.message(), "invocation cancelled");
+    assert!(secondary.is_empty());
+    assert_eq!(take_calls(), ["sync_finally"]);
+    assert_eq!(context.phase(), LifecyclePhase::Finally);
+}

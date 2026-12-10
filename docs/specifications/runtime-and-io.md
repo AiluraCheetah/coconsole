@@ -84,12 +84,14 @@ asynchronous invoke functions, and only the dispatcher advances its
 phase, forward only: it starts at `Before`, advances to `Handler` once
 every before hook has succeeded (#206), to `After` once the handler
 outcome exists (#207), and to `Finally` at the end of every initiated
-invocation (#208); cancellation will consume this same context rather
-than adding a parallel one. The context is an owned value with no global or thread-local
+invocation (#208). Cancellation consumes this same context rather
+than adding a parallel one (#211): the context owns the invocation's
+`CancellationToken`, and clones of one context share that token while
+keeping independent metadata and phase. The context is an owned value with no global or thread-local
 state, no registry, and no lookup by type or name, so it is not a
 service locator: injected services keep resolving through the frozen
 registry adapters already receive, and concurrent invocations cannot
-observe or mutate each other's context.
+observe or mutate each other's context state.
 Verify with `cargo test -p coconsole-core --locked lifecycle` and
 `cargo test -p coconsole --test execution_context --locked`.
 
@@ -99,6 +101,28 @@ Verify with `cargo test -p coconsole-core --locked lifecycle` and
 that blocking code can be interrupted. Resource release follows Rust's RAII.
 Panics retain natural Rust behavior and MUST NOT be converted into ordinary
 business errors. Do not promise hook execution after abrupt termination.
+
+**Cancellation primitives (implemented, #211).** `CancellationToken`
+(`coconsole-core::lifecycle`, re-exported by the facade) is a cloneable,
+std-only handle whose clones share one state: `cancel()` requests
+cancellation idempotently, `is_cancelled()` observes it synchronously, and
+`cancelled().await` resolves once any clone has requested it. Each
+`ExecutionContext` owns one token; generated adapters receive a clone of
+it, never the context. Handlers and hooks opt in with a single
+`#[cancellation] token: CancellationToken` parameter (bare marker, at most
+one, the token type named in the signature); expansion consumes the marker
+and never resolves it from the frozen registry. Dispatch observes
+cancellation at entry (after parsing and global binding) and again before
+the handler once before hooks have succeeded: an already-cancelled
+invocation runs no before hooks or handler on the entry path, skips the
+handler on the pre-handler path, still runs finally hooks (#208), and
+fails primarily with `CommandError::general("invocation cancelled")`
+(exit 1; this slice adds no distinct error kind). Work that observes
+cancellation while running returns its own error, and resources it holds
+release through the normal return/drop path. Dropping the execution
+future mid-work still runs only RAII cleanup, never finally hooks.
+Verify with `cargo test -p coconsole-core --locked lifecycle` and
+`cargo test -p coconsole --test cooperative_cancellation --locked`.
 
 ### SPEC-15
 
@@ -110,15 +134,18 @@ primary error and report secondary finalization errors without replacing it.
 When no primary failure exists, the first secondary failure in deterministic
 order fixes the process exit status and every secondary failure is reported
 (decided in #209; see the precedence paragraph below). Exact hook
-pairing/eligibility, adapter inputs, and cancellation points need evidence.
+pairing/eligibility and adapter inputs beyond the frozen registry and the
+cancellation token still need evidence; cancellation points are decided
+in #211 (see SPEC-14).
 Output timing relative to finalization is not decided.
 
 **Hook descriptors and adapters (implemented).** `#[before]`, `#[after]`, and
 `#[finally]` on a sync or async function preserve the function and emit a typed
 `HookDescriptor` companion (`<name>::HOOK`) carrying `HookMetadata` (declared
-name, kind) and the execution mode. Supported parameters are none or owned
+name, kind) and the execution mode. Supported parameters are none, owned
 dependency parameters (the command injection classification, without CLI
-markers or borrowed parameters); the return must be
+markers or borrowed parameters), and at most one `#[cancellation]`
+`CancellationToken` parameter (#211); the return must be
 `Result<(), CommandError>`, and unsupported shapes are rejected by the macro
 with spanned diagnostics. Register companions through
 `Hooks::register`/`Hooks::compose` to obtain an ordered `HookSet`;
@@ -126,8 +153,11 @@ registering the same (kind, name) twice is rejected at compose.
 
 Each companion also carries a generated erased adapter (`SyncHookAdapter` or
 `AsyncHookAdapter`, exactly one per the declared mode) that the registry
-stores on the hook's `HookEntry`. Decided in #205: adapter inputs are the
-frozen service registry only (`Option<&FrozenServices>`). Owned parameters
+stores on the hook's `HookEntry`. Decided in #205 and extended in #211:
+adapter inputs are the frozen service registry (`Option<&FrozenServices>`)
+plus the invocation's cancellation token (`CancellationToken`), which
+generated adapters hand to `#[cancellation]` parameters and never resolve
+from the registry. Owned parameters
 are resolved from it by parameter-name identity, exactly like command
 injection: a missing registry for a required parameter is a typed
 `CommandError`, optional parameters resolve to `None`, and a sync hook whose
