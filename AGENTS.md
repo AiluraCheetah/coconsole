@@ -100,8 +100,9 @@ git diff --check
 ```
 
 Markdown prose is linted with [rumdl](https://rumdl.dev) as part of
-`make lint` (and thus `make verify`); `make markdown-check` gives the
-full local report including the MD013 line-length baseline. Config
+`make lint`/`make check`; `make check-md` and `make check-rs` split
+the Markdown and Rust halves, and `make markdown-check` gives the
+full report including the MD013 baseline. Config
 [.rumdl.toml](.rumdl.toml) excludes `.github/`, `.ailura/`, and the
 vendored `.agents/skills/`; see [docs/quality.md](docs/quality.md)
 and [docs/ci.md](docs/ci.md).

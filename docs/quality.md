@@ -20,10 +20,12 @@ The root [`Makefile`](../Makefile) mirrors these commands for Unix-like
 shells (including Git Bash on Windows). `make help` lists the targets;
 `make verify` runs the full local gate: both feature sets, the script
 tests, the architecture guard, the macro diagnostic fixtures, the
-internal-tools tests, and `git diff --check`. `make fmt-check-all`,
-`make lint`, and `make check-all` run the same components grouped by
-kind (formatting, linting, cargo checks); `make fmt-all` applies both
-formatters. CI does not use the
+internal-tools tests, and `git diff --check`. Target names are
+differentiated by scope: bare names are global (`make check` runs
+every static check, `make fmt` applies both formatters), `-md` is
+Markdown-only (`make check-md`), and `-rs` is Rust-only
+(`make check-rs`). `make verify` is `make check` plus tests and
+fixtures. CI does not use the
 `Makefile`; it runs the same commands directly. This page and `AGENTS.md`
 remain the source of truth — update the `Makefile` in the same change when
 a documented command changes. If the Python executable has another name,
@@ -61,8 +63,9 @@ Optional Markdown lint and format (requires `uvx`, or a native `rumdl`
 binary installed with `cargo install rumdl`):
 
 ```sh
+make check-md
+make fmt-md
 make markdown-check
-make markdown-fmt
 ```
 
 The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
@@ -71,9 +74,10 @@ The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
 `make verify` for now: the default MD013 line-length rule (80
 columns) flags many existing long prose lines, so it needs a
 calibrated baseline before it can gate locally. The gated
-`make lint` group and Markdown CI
+`lint-md`/`check-md` targets and Markdown CI
 ([`markdown-ci.yml`](../.github/workflows/markdown-ci.yml)) run the
-same check with MD013 disabled until that calibration lands.
+same check with MD013 disabled until that calibration lands;
+`markdown-check` above is the full local report.
 
 To reproduce the downstream macro diagnostic step, first fetch the pinned
 workspace dependencies and then run the harness. The fixture builds are

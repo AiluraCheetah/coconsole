@@ -22,8 +22,9 @@ feature, optional Tokio integration) and the dependency graph; the parser,
 DI, macro diagnostics, and async execution paths are exercised by the
 workspace test suite and by the exact-diagnostic fixtures in the quality job. Use the documented
 [local quality commands](quality.md) to reproduce failures. A Markdown
-failure is reproduced with `make markdown-check`, which still reports
-the MD013 baseline that Markdown CI temporarily disables.
+failure is reproduced with `make check-md`, the same gated command
+CI runs; `make markdown-check` additionally reports the MD013
+baseline locally.
 
 The PR workflow runs with read-only contents access, no secrets for PR code,
 and checkout credentials disabled. It has no publish/deploy jobs, uses no
