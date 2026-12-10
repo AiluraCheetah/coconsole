@@ -24,8 +24,11 @@ declarations with injected parameters resolve from the application's frozen
 registry after input binding and before the handler runs (see handler
 injection in the dependency specification); asynchronous handlers and
 asynchronous services are rejected by this slice without being polled or
-blocking. Native rendering, process status, and the executable facade are
-separate integration work.
+blocking. Native rendering and process status are integrated with the
+executable facade: rendering/status precedence was decided in #209 and
+integrated in #215, where rendering commits only after dispatch
+completes — finally hooks included (see the SPEC-15 precedence and
+integrated-lifecycle paragraphs below, and SPEC-17).
 Verify with `cargo test -p coconsole --test sync_execution --locked`.
 
 The asynchronous path is caller-polled: `run_async` on either application
@@ -198,10 +201,15 @@ After hooks observe, not replace or mutate, the handler result. Preserve the
 primary error and report secondary finalization errors without replacing it.
 When no primary failure exists, the first secondary failure in deterministic
 order fixes the process exit status and every secondary failure is reported
-(decided in #209; see the precedence paragraph below). Exact hook
-pairing/eligibility and adapter inputs beyond the frozen registry and the
-cancellation token still need evidence; cancellation points are decided
-in #211 (see SPEC-14).
+(decided in #209; see the precedence paragraph below). Hook
+pairing/eligibility and adapter inputs are decided (#206–#208,
+#205/#211; see the dispatch paragraphs below): after hooks run only once
+a handler outcome exists, finally hooks close every initiated
+invocation, and hook descriptors carry no pairing metadata, so no
+pairing eligibility is invented; adapter inputs are exactly the frozen
+registry plus the invocation's cancellation token, which generated
+adapters hand to `#[cancellation]` parameters and never resolve from
+the registry. Cancellation points are decided in #211 (see SPEC-14).
 Output timing relative to finalization is not decided.
 
 **Hook descriptors and adapters (implemented).** `#[before]`, `#[after]`, and
