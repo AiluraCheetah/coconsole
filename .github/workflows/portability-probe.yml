@@ -1,5 +1,5 @@
 ---
-name: Stage 01 portability experiment
+name: Portability probe (01-15, manual)
 
 "on":
   workflow_dispatch:
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: portability-poc-${{ github.ref }}
+  group: portability-probe-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
