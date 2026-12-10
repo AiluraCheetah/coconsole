@@ -1,0 +1,19 @@
+# Local defaults for the rust-code-analysis quality gate.
+#
+# `rust-code-analysis-cli` does not read this file (it only accepts CLI
+# flags); `scripts/run_code_analysis.py` translates it into those flags
+# and enforces the thresholds locally. The values below deliberately
+# duplicate the inputs of `.github/workflows/ci.yml`.
+
+[analysis]
+paths = ["crates"]
+excludes = ["**/target/**", "**/tests/**", "**/tests.rs", "**/tests/fixtures/**"]
+output-dir = "target/rust-code-analysis"
+format = "json"
+pretty = true
+
+[thresholds]
+cognitive = 140
+cyclomatic = 180
+sloc = 850
+maintainability = -35

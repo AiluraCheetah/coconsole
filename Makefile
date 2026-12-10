@@ -79,11 +79,9 @@ fixtures:
 test-tools:
 	cargo test --locked --manifest-path crates/coconsole-internal-tools/Cargo.toml
 
-# Flags mirror the CI analysis job in ci.yml.
+# Flags and thresholds come from rust-code-analysis.toml.
 code-analysis:
-	rm -rf target/rust-code-analysis
-	mkdir -p target/rust-code-analysis
-	rust-code-analysis-cli -m -O json --pr -p crates -X '**/target/**' -X '**/tests/**' -X '**/tests.rs' -X '**/tests/fixtures/**' -o target/rust-code-analysis
+	$(PYTHON) scripts/run_code_analysis.py
 
 check-md-full:
 	$(RUMDL) check .

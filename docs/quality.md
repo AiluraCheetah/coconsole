@@ -39,9 +39,12 @@ pinned by `crates/coconsole-internal-tools`; install it with
 make code-analysis
 ```
 
-The target runs the CLI with the same flags as the CI job in
-[`ci.yml`](../.github/workflows/ci.yml) for local inspection only;
-thresholds enforce only in CI (`ci.yml` job inputs).
+The target runs `scripts/run_code_analysis.py`, which loads
+paths, excludes, and thresholds from
+[`rust-code-analysis.toml`](../rust-code-analysis.toml), translates
+them into CLI flags, and enforces the thresholds locally. The CI
+job inputs in [`ci.yml`](../.github/workflows/ci.yml) mirror those
+values — keep them in sync when calibrating.
 
 The CI analysis job enforces these metrics as a quality gate
 with per-file thresholds calibrated from the measured distribution;
