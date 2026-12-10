@@ -465,7 +465,11 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
                     match input.flag_rules().and_then(|rules| rules.default_value()) {
                         Some(default) => arg.default_value(default),
                         None if global => {
-                            arg.help("Required when invoking a command; may appear at any level")
+                            arg.help(if repeatable {
+                                "Required when invoking a command; may appear at any level and may be repeated"
+                            } else {
+                                "Required when invoking a command; may appear at any level"
+                            })
                         }
                         None if required => arg.required(true),
                         None => arg,
