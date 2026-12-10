@@ -1,7 +1,7 @@
 //! Execution through generated command descriptors: the synchronous path,
 //! the caller-polled asynchronous path, and — behind the `tokio` feature —
 //! the framework-owned runtime entry (`current_thread` by default,
-//! `multi_thread` only through the declarative draft opt-in).
+//! `multi_thread` only through the declarative opt-in before running).
 
 use std::{any::Any, ffi::OsString, future::Future, pin::Pin};
 
@@ -26,11 +26,12 @@ use crate::{
     parser::{Invocation, ParseOutcome, Parser},
 };
 
-/// Tokio runtime flavor selected declaratively on the application draft.
+/// Tokio runtime flavor selected declaratively before running.
 ///
 /// `CurrentThread` is the default flavor `run_tokio` builds;
-/// `MultiThread` is the explicit opt-in selected before composition
-/// completes. The tag is a plain value with no Tokio dependency of its
+/// `MultiThread` is the explicit opt-in selected on the application
+/// draft or through a composed setter before execution begins. The tag
+/// is a plain value with no Tokio dependency of its
 /// own; the draft field holding it exists only with the `tokio` feature,
 /// so a synchronous build resolves no Tokio dependency because this
 /// option exists.
@@ -357,7 +358,7 @@ where
 
 /// Parse and run a root on a framework-owned Tokio runtime.
 ///
-/// The flavor is the one declared on the application draft (see
+/// The flavor is the one declared before running (see
 /// [`TokioFlavor`]); parsing runs first, so help and version return display
 /// text without starting a runtime or polling a handler. An invocation is
 /// driven with `block_on` on a runtime built for this call and dropped when

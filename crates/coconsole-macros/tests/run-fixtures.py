@@ -13,10 +13,11 @@ ROOT = TESTS.parents[2]
 CARGO = os.environ.get("CARGO", "cargo")
 
 
-def run_case(directory, target, alias, source, *, errors=None):
+def run_case(directory, target, alias, source, *, errors=None, features=None):
     directory.mkdir()
     shutil.copyfile(ROOT / "Cargo.lock", directory / "Cargo.lock")
     (directory / "main.rs").write_bytes((TESTS / "fixtures" / source).read_bytes())
+    features_dep = f", features = {json.dumps(features)}" if features else ""
     core_dep = ""
     if source.startswith("descriptor"):
         core = json.dumps((ROOT / "crates/coconsole-core").as_posix())
@@ -32,7 +33,7 @@ name = "macro-fixture"
 path = "main.rs"
 
 [dependencies]
-{alias} = {{ package = "coconsole", path = {json.dumps((ROOT / "crates/coconsole").as_posix())}, default-features = false }}
+{alias} = {{ package = "coconsole", path = {json.dumps((ROOT / "crates/coconsole").as_posix())}, default-features = false{features_dep} }}
 coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posix())} }}
 {core_dep}
 """,
@@ -262,6 +263,25 @@ def main():
         run_case(
             work / "legacy-group-trait", work / "target", "renamed_facade", "legacy-group-trait.rs",
             errors={("unresolved import `renamed_facade::__internal::DerivedArgs`", 1, b"DerivedArgs")},
+        )
+        # #308: symmetric composed tokio_multithread setters — immutable
+        # bindings cannot call them (E0596), and without the feature the
+        # methods do not exist on either composed type (E0599).
+        run_case(
+            work / "tokio-multithread-setter", work / "target", "renamed_facade",
+            "tokio-multithread-setter.rs", features=["tokio-multithread"],
+            errors={
+                ("cannot borrow `root` as mutable, as it is not declared as mutable", 10, b"root"),
+                ("cannot borrow `app` as mutable, as it is not declared as mutable", 16, b"app"),
+            },
+        )
+        run_case(
+            work / "tokio-setter-absent", work / "target", "renamed_facade",
+            "tokio-setter-absent.rs",
+            errors={
+                ("no method named `tokio_multithread` found for struct `RootApplication<D>` in the current scope", 10, b"tokio_multithread"),
+                ("no method named `tokio_multithread` found for struct `CommandApplication` in the current scope", 16, b"tokio_multithread"),
+            },
         )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")
 

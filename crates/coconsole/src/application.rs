@@ -181,25 +181,19 @@ impl Application {
     /// Opt in to a Tokio `multi_thread` runtime for [`run_tokio`](RootApplication::run_tokio).
     ///
     /// Available only with the `tokio-multithread` feature (which implies
-    /// `tokio`). The choice is declarative and fixed at composition time:
-    /// it is made here, on the draft, before [`root`](Self::root) or
-    /// [`commands`](Self::commands) publishes the application, and neither
-    /// composed application type exposes a way to change it afterwards, so
-    /// the flavor cannot change once execution has begun. Applications
-    /// that never call this keep the `current_thread` default;
+    /// `tokio`). The choice is declarative and is made before running:
+    /// here, on the draft, before [`root`](Self::root) or
+    /// [`commands`](Self::commands) publishes the application, or afterwards
+    /// through the `tokio_multithread` setter both composed application
+    /// types expose (`RootApplication::tokio_multithread` and
+    /// `CommandApplication::tokio_multithread`, #308). A composed setter
+    /// needs `&mut` access, while the entry points consume the application
+    /// or borrow it for an in-flight invocation, so the flavor cannot
+    /// change while an invocation is running. Applications that never opt
+    /// in keep the `current_thread` default;
     /// [`run`](RootApplication::run) and [`run_async`](RootApplication::run_async)
     /// are unaffected, and a synchronous build without the `tokio`
     /// features resolves no Tokio dependency because this option exists.
-    ///
-    /// ```compile_fail,E0599
-    /// use coconsole::{Application, command};
-    ///
-    /// #[command]
-    /// fn greet() {}
-    ///
-    /// let root = Application::new("greet").root(greet::COMMAND).unwrap();
-    /// let _ = root.tokio_multithread();
-    /// ```
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(mut self) -> Self {
         self.tokio_flavor = TokioFlavor::MultiThread;
@@ -209,8 +203,7 @@ impl Application {
     /// Opt in to bridging process signals to cooperative cancellation (#212).
     ///
     /// Available only with the `signals` feature. The choice is declarative
-    /// and fixed at composition time, like
-    /// [`tokio_multithread`](Self::tokio_multithread): made here on the
+    /// and fixed at composition time: made here on the
     /// draft, before [`root`](Self::root) or [`commands`](Self::commands)
     /// publishes the application, with no way to change it afterwards.
     ///
@@ -390,10 +383,12 @@ impl<D> RootApplication<D> {
     /// creates the runtime, drives [`run_async`](Self::run_async) on it to
     /// completion, and drops it before returning — the application owns no
     /// executor setup and no runtime leaks into the caller. The flavor is
-    /// `current_thread` unless the draft opted in with
-    /// `.tokio_multithread()` under the `tokio-multithread` feature, which
-    /// selects `multi_thread` instead; the choice is fixed at composition
-    /// time and never becomes a runtime-time mutation. The synchronous
+    /// `current_thread` unless the application opted in before running —
+    /// on the draft with `.tokio_multithread()`, or with this type's
+    /// composed setter — under the `tokio-multithread` feature, which
+    /// selects `multi_thread` instead; the choice cannot change while an
+    /// invocation is in flight and never becomes a runtime-time mutation.
+    /// The synchronous
     /// contract is unchanged: [`run`](Self::run) still needs no runtime
     /// (and no Tokio dependency when the feature is off), and the
     /// asynchronous path keeps its caller-polled semantics.
@@ -418,6 +413,25 @@ impl<D> RootApplication<D> {
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
+    }
+
+    /// Opt into the multithread Tokio flavor on an already-composed
+    /// application, before running it.
+    ///
+    /// Mirrors [`CommandApplication::tokio_multithread`] (#308): the flavor
+    /// may be declared on the draft with
+    /// [`Application::tokio_multithread`] before composition, or set here
+    /// after composition and before execution instead — after the terminal
+    /// selection the draft setter itself is gone, so this composed setter
+    /// is the way to opt in on either composed type. This needs `&mut`
+    /// access, so it cannot run while an invocation is in flight (the
+    /// entry points consume the application or borrow it); between
+    /// repeated in-process invocations the holder of `&mut` may still
+    /// change the flavor for later calls. Available only with the
+    /// `tokio-multithread` feature.
+    #[cfg(feature = "tokio-multithread")]
+    pub fn tokio_multithread(&mut self) {
+        self.application.tokio_flavor = TokioFlavor::MultiThread;
     }
 
     /// Execute one command in-process with explicit arguments and
@@ -568,8 +582,9 @@ impl CommandApplication {
     /// The `tokio`-feature counterpart of [`run_async`](Self::run_async):
     /// this entry owns runtime creation, `block_on` driving, and runtime
     /// drop for the duration of the call. The flavor is `current_thread`
-    /// unless the draft opted in with `.tokio_multithread()` under the
-    /// `tokio-multithread` feature. From a thread already inside a Tokio
+    /// unless the application opted in before running — on the draft with
+    /// `.tokio_multithread()`, or with this type's composed setter — under
+    /// the `tokio-multithread` feature. From a thread already inside a Tokio
     /// runtime it creates no nested runtime and polls nothing, returning a
     /// general failure; poll [`run_async`](Self::run_async) on your own
     /// runtime there instead. Help and version need no runtime, and
@@ -595,10 +610,20 @@ impl CommandApplication {
         write_process_result_full(result, &secondary)
     }
 
-    /// Opt into the multithread Tokio flavor on
-    /// an already-composed application, before running it. Removes the
-    /// draft-only ordering trap (calling the draft setter after the
-    /// terminal selection used to be a bare E0599).
+    /// Opt into the multithread Tokio flavor on an already-composed
+    /// application, before running it.
+    ///
+    /// Mirrors [`RootApplication::tokio_multithread`] (#308): the flavor
+    /// may be declared on the draft with
+    /// [`Application::tokio_multithread`] before composition, or set here
+    /// after composition and before execution instead — after the terminal
+    /// selection the draft setter itself is gone, so this composed setter
+    /// is the way to opt in on either composed type. This needs `&mut`
+    /// access, so it cannot run while an invocation is in flight (the
+    /// entry points consume the application or borrow it); between
+    /// repeated in-process invocations the holder of `&mut` may still
+    /// change the flavor for later calls. Available only with the
+    /// `tokio-multithread` feature.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(&mut self) {
         self.application.tokio_flavor = TokioFlavor::MultiThread;

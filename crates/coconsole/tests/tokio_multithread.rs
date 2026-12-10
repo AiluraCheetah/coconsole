@@ -5,7 +5,10 @@
 
 #![cfg(feature = "tokio-multithread")]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    process::ExitCode,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 use coconsole::{
     __internal::{SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio},
@@ -191,5 +194,80 @@ fn owned_multi_thread_runtime_drives_timers() {
     assert_eq!(
         *value.downcast::<String>().unwrap(),
         "slept on multi_thread"
+    );
+}
+
+#[test]
+fn root_composed_setter_creates_a_multi_thread_runtime() {
+    #[command]
+    async fn show() -> String {
+        flavor().to_owned()
+    }
+
+    let mut app = Application::new("tool").root(show::COMMAND).unwrap();
+    app.tokio_multithread();
+
+    let outcome = app.try_run_with_args(["tool"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "multi_thread\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[test]
+fn command_composed_setter_creates_a_multi_thread_runtime() {
+    #[command]
+    async fn show() -> String {
+        flavor().to_owned()
+    }
+
+    let commands = Commands::compose(|commands| {
+        commands.register(show::COMMAND);
+    })
+    .unwrap();
+    let mut app = Application::new("tool").commands(commands).unwrap();
+    app.tokio_multithread();
+
+    let outcome = app.try_run_with_args(["tool", "show"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "multi_thread\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[test]
+fn setter_between_invocations_changes_later_calls_only() {
+    #[command]
+    async fn show() -> String {
+        flavor().to_owned()
+    }
+
+    let mut app = Application::new("tool").root(show::COMMAND).unwrap();
+    let SyncOutcome::Returned(value) = execute_root_tokio(&app, None, ["tool"]).unwrap() else {
+        panic!("expected native handler result")
+    };
+    assert_eq!(*value.downcast::<String>().unwrap(), "current_thread");
+
+    app.tokio_multithread();
+    assert_eq!(app.try_run_with_args(["tool"]).stdout, "multi_thread\n");
+    assert_eq!(app.try_run_with_args(["tool"]).stdout, "multi_thread\n");
+}
+
+#[test]
+fn draft_setter_before_commands_composition_still_selects_multi_thread() {
+    #[command]
+    async fn show() -> String {
+        flavor().to_owned()
+    }
+
+    let commands = Commands::compose(|commands| {
+        commands.register(show::COMMAND);
+    })
+    .unwrap();
+    let app = Application::new("tool")
+        .tokio_multithread()
+        .commands(commands)
+        .unwrap();
+    assert_eq!(
+        app.try_run_with_args(["tool", "show"]).stdout,
+        "multi_thread\n"
     );
 }

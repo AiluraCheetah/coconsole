@@ -15,10 +15,11 @@ json = []
 # adds `run_tokio` without changing the synchronous contract; builds without
 # it resolve no Tokio dependency.
 tokio = ["dep:tokio"]
-# Declarative multithread opt-in (#201): implies `tokio` and enables Tokio's
-# `rt-multi-thread` so `Application::tokio_multithread` can build a
-# `multi_thread` runtime. Off by default; multithread runtimes are never
-# built unless an application opts in before composition completes.
+# Declarative multithread opt-in (#201, #308): implies `tokio` and enables
+# Tokio's `rt-multi-thread` so the draft and composed
+# `tokio_multithread` setters can build a `multi_thread` runtime. Off by
+# default; multithread runtimes are never built unless an application
+# opts in before execution begins.
 tokio-multithread = ["tokio", "tokio/rt-multi-thread"]
 # Optional signal-to-cancellation bridge (#212): enabling it adds the
 # `Application::signals()` opt-in, which translates supported process

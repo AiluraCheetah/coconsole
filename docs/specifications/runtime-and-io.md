@@ -55,16 +55,22 @@ facade; it depends on Tokio only when enabled, so a synchronous build
 resolves no Tokio dependency and the synchronous `run` contract is
 unchanged. With the feature, `run_tokio` on either application type owns a
 runtime for the call: it parses first (help and version return display text
-without starting a runtime), builds the runtime of the flavor declared on
-the application draft — `current_thread` by default, or `multi_thread`
-when the draft opted in with `.tokio_multithread()` under the
+without starting a runtime), builds the runtime of the flavor declared
+before running — `current_thread` by default, or `multi_thread` when the
+application opted in with `.tokio_multithread()` under the
 `tokio-multithread` feature (`tokio` plus Tokio's `rt-multi-thread`; the
 declared choice fails rather than silently downgrading when that feature
 is off) — drives the asynchronous path with `block_on`, and drops the
-runtime before returning its status. The flavor is fixed at composition
-time: neither composed application type exposes a setter, so it cannot
-change once execution has begun, and multithread is never the default
-flavor. Runtime creation is therefore framework-owned exactly for that
+runtime before returning its status. The opt-in may be declared on the
+application draft before composition, or set afterwards through the
+`tokio_multithread(&mut self)` setter both composed application types
+expose symmetrically (#308: symmetrize the setters and amend this
+sentence, over removing the post-composition setter and keeping the
+draft-only shape). A composed setter needs `&mut` access while the entry
+points consume the application or borrow it for an in-flight invocation,
+so the flavor cannot change while an invocation is running; between
+repeated in-process invocations the holder of `&mut` may change it for
+later calls. Multithread is never the default flavor. Runtime creation is therefore framework-owned exactly for that
 call. Calling `run_tokio` from a thread with a Tokio runtime already
 current fails as a general failure without creating a nested runtime and
 without polling the handler: Coconsole never silently creates nested

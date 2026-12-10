@@ -60,9 +60,11 @@ generated-code ABI, not a supported extension API.
   Tokio, and the architecture guard asserts that minimal/default facade trees
   resolve no Tokio while the `tokio`-feature tree does.
 - The facade's `tokio-multithread` feature (#201) implies `tokio` and
-  enables Tokio's `rt-multi-thread`, adding the draft-stage
-  `Application::tokio_multithread()` opt-in: applications that declare it
-  run on a `multi_thread` runtime, all others keep `current_thread`. It is
+  enables Tokio's `rt-multi-thread`, adding the `tokio_multithread`
+  opt-in — `Application::tokio_multithread()` on the draft and,
+  symmetrically (#308), `tokio_multithread(&mut self)` on both composed
+  types: applications that declare it run on a `multi_thread` runtime,
+  all others keep `current_thread`. It is
   not a default feature, and the architecture guard asserts its declaration
   and resolved Tokio path the same way as the `tokio` feature.
 - The facade's `signals` feature (#212) is the optional
