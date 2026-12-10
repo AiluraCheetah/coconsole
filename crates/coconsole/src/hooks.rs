@@ -228,6 +228,22 @@ impl HookSet {
     pub fn for_kind(&self, kind: HookKind) -> impl Iterator<Item = &HookEntry> + '_ {
         self.entries.iter().filter(move |entry| entry.kind == kind)
     }
+
+    /// Derive the synchronous subset of this set
+    /// by dropping every async-mode entry, so one registration can feed
+    /// both the synchronous and asynchronous entry points. Asynchronous
+    /// after/finally hooks would never run on the sync path anyway;
+    /// asynchronous before hooks are dropped here instead of rejected
+    /// at dispatch — decide that semantic in the DX4 issue.
+    pub fn sync_only(self) -> Self {
+        HookSet {
+            entries: self
+                .entries
+                .into_iter()
+                .filter(|entry| entry.mode() == ExecutionMode::Sync)
+                .collect(),
+        }
+    }
 }
 
 /// Invalid hook registrations prevented the hook set from being published.

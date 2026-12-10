@@ -231,6 +231,25 @@ pub(crate) fn write_process_result_full(
     }
 }
 
+/// `write_process_result_full` against captured
+/// buffers instead of process streams, for in-process execution.
+pub(crate) fn render_captured(
+    result: Result<SyncOutcome, CommandError>,
+    secondary: &[SecondaryFailure],
+    stdout: &mut Vec<u8>,
+    stderr: &mut Vec<u8>,
+) -> ExitCode {
+    let outcome = match result {
+        Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
+        Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
+        Err(error) => CommandOutcome::Failure(error),
+    };
+    match render_text_with_secondary(outcome, secondary, stdout, stderr) {
+        Ok(code) => code,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

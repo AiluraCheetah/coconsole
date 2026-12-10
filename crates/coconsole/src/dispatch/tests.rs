@@ -272,6 +272,7 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: Some(ok_sync),
         async_adapter: None,
+        mode_rejection: None,
     })
     .0
     .unwrap_err();
@@ -293,6 +294,7 @@ fn missing_sync_adapter_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: None,
+        mode_rejection: None,
     })
     .0
     .unwrap_err();
@@ -557,6 +559,7 @@ fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: Some(record_sync_handler),
         async_adapter: None,
+        mode_rejection: None,
     });
 
     let error = primary.unwrap_err();
@@ -580,6 +583,7 @@ fn before_hook_cancellation_skips_handler_but_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: Some(record_sync_handler),
         async_adapter: None,
+        mode_rejection: None,
     });
 
     let error = primary.unwrap_err();
@@ -602,6 +606,7 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(cancelling_async_handler),
+        mode_rejection: None,
     }));
 
     let mut waker_context = Context::from_waker(Waker::noop());
@@ -652,6 +657,7 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(record_async_handler),
+        mode_rejection: None,
     }));
 
     let error = primary.unwrap_err();

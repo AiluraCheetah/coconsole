@@ -143,6 +143,18 @@ impl Services {
         }
     }
 
+    /// Run an explicit registration function and
+    /// freeze only a valid registry, mirroring `Commands::compose` and
+    /// `Hooks::compose`. Registration errors propagate instead of
+    /// forcing consumers into per-service `.expect()` calls.
+    pub fn compose(
+        register: impl FnOnce(&mut Self) -> Result<(), ServiceRegistrationError>,
+    ) -> Result<FrozenServices, ServiceRegistrationError> {
+        let mut services = Self::new();
+        register(&mut services)?;
+        Ok(services.freeze())
+    }
+
     /// Append one concrete declaration and its generated binding entries.
     fn push_registered<T: ?Sized + 'static, I: 'static + Send + Sync>(
         &mut self,

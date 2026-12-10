@@ -227,6 +227,7 @@ where
                 hooks: root.hooks(),
                 sync_adapter: root_descriptor(root).sync_adapter(),
                 async_adapter: None,
+                mode_rejection: None,
             })
         },
     )
@@ -280,6 +281,7 @@ where
                 hooks: root.hooks(),
                 sync_adapter: root_descriptor(root).sync_adapter(),
                 async_adapter: root_descriptor(root).async_adapter(),
+                mode_rejection: None,
             })
             .await
         }
@@ -337,6 +339,7 @@ where
                     hooks: root.hooks(),
                     sync_adapter: root_descriptor(root).sync_adapter(),
                     async_adapter: root_descriptor(root).async_adapter(),
+                    mode_rejection: None,
                 })
             }) {
                 Ok(pair) => pair,
@@ -575,6 +578,7 @@ where
                     hooks,
                     sync_adapter: command.adapter,
                     async_adapter: command.async_adapter,
+                    mode_rejection: None,
                 })
                 .await
             }) {
@@ -673,6 +677,26 @@ where
                 );
             };
             let mut context = generated_invocation_context(name, input, ExecutionMode::Sync);
+            // Name the leaf (and async handler)
+            // in the sync rejection instead of the generic message.
+            // Async-dependency naming needs dep metadata handlers do
+            // not carry yet; sync handlers with async deps already get
+            // the named precheck error inside their generated adapter.
+            let mode_rejection = if command.adapter.is_none() {
+                let identity = command.metadata.identity();
+                let leaf_name = identity.effective_name();
+                let leaf = leaf_name.as_ref();
+                let handler_part = if command.async_adapter.is_some() {
+                    " (async handler)"
+                } else {
+                    ""
+                };
+                Some(format!(
+                    "command `{leaf}`{handler_part} requires an async execution path beyond the minimal sync executor"
+                ))
+            } else {
+                None
+            };
             invoke(Dispatch {
                 context: &mut context,
                 input,
@@ -681,6 +705,7 @@ where
                 hooks,
                 sync_adapter: command.adapter,
                 async_adapter: None,
+                mode_rejection,
             })
         },
     )
@@ -752,6 +777,7 @@ where
                 hooks,
                 sync_adapter: command.adapter,
                 async_adapter: command.async_adapter,
+                mode_rejection: None,
             })
             .await
         }

@@ -325,6 +325,21 @@ pub struct CommandApplication {
     commands: CommandSet,
 }
 
+/// Captured result of one in-process execution.
+///
+/// Produced by [`CommandApplication::try_run_with_args`]: the framework's
+/// own rendered stdout/stderr (hook `eprintln!` output is process stderr
+/// and is NOT captured) plus the process status the same invocation
+/// would have returned through `run`/`run_tokio`.
+pub struct ProcessOutcome {
+    /// The process status for this invocation.
+    pub exit_code: ExitCode,
+    /// Everything the framework itself wrote to stdout.
+    pub stdout: String,
+    /// Everything the framework itself wrote to stderr.
+    pub stderr: String,
+}
+
 impl CommandApplication {
     /// Select and run one synchronous leaf from process arguments.
     ///
@@ -393,6 +408,70 @@ impl CommandApplication {
             std::env::args_os(),
         );
         write_process_result_full(result, &secondary)
+    }
+
+    /// Opt into the multithread Tokio flavor on
+    /// an already-composed application, before running it. Removes the
+    /// draft-only ordering trap (calling the draft setter after the
+    /// terminal selection used to be a bare E0599).
+    #[cfg(feature = "tokio-multithread")]
+    pub fn tokio_multithread(&mut self) {
+        self.application.tokio_flavor = TokioFlavor::MultiThread;
+    }
+
+    /// Execute one leaf in-process with explicit
+    /// arguments and captured framework output — the consumer-facing
+    /// counterpart of the internal `execute_*` test drivers, so tests
+    /// need no subprocess harness. Runs the synchronous path unless
+    /// the multithread flavor was opted into, in which case it runs
+    /// the Tokio path; hook `eprintln!` output is not captured.
+    pub fn try_run_with_args<I, T>(self, args: I) -> ProcessOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        #[cfg(feature = "tokio")]
+        let use_tokio = matches!(self.application.tokio_flavor, TokioFlavor::MultiThread);
+        #[cfg(not(feature = "tokio"))]
+        let use_tokio = false;
+        let exit_code = if use_tokio {
+            #[cfg(feature = "tokio")]
+            {
+                let (result, secondary) = execute_application_tokio_full(
+                    self.application.identity.name(),
+                    &self.commands,
+                    self.commands.global_flags(),
+                    self.application.services.as_ref(),
+                    self.application.hooks.as_ref(),
+                    self.application.version.as_deref(),
+                    self.application.tokio_flavor,
+                    args,
+                );
+                crate::text_output::render_captured(result, &secondary, &mut stdout, &mut stderr)
+            }
+            #[cfg(not(feature = "tokio"))]
+            {
+                unreachable!("multithread flavor requires the tokio feature")
+            }
+        } else {
+            let (result, secondary) = execute_application_full(
+                self.application.identity.name(),
+                &self.commands,
+                self.commands.global_flags(),
+                self.application.services.as_ref(),
+                self.application.hooks.as_ref(),
+                self.application.version.as_deref(),
+                args,
+            );
+            crate::text_output::render_captured(result, &secondary, &mut stdout, &mut stderr)
+        };
+        ProcessOutcome {
+            exit_code,
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        }
     }
 }
 

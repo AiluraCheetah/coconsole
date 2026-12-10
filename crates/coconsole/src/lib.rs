@@ -36,15 +36,17 @@ pub use coconsole_core::lifecycle::{
     SecondaryFailure,
 };
 
-pub use application::{Application, CommandApplication, RootApplication};
+pub use application::{Application, CommandApplication, ProcessOutcome, RootApplication};
 pub use coconsole_container::{
     ConstructorFailure, FrozenServices, ResolveError, ServiceRegistrationError, Services,
     SyncTransientConstructor, TraitResolveError, TypedInvokeError,
 };
 pub use coconsole_macros::console;
+pub use composition_error::CompositionError;
 
 mod application;
 mod commands;
+mod composition_error;
 mod dispatch;
 mod execution;
 mod flag_rules;

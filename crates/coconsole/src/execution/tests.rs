@@ -68,6 +68,7 @@ fn dispatch<'a>(
         hooks: None,
         sync_adapter,
         async_adapter,
+        mode_rejection: None,
     }
 }
 
@@ -105,7 +106,7 @@ fn sync_missing_adapter_or_failed_binding_finalizes() {
         .unwrap_err();
     assert_eq!(
         error.message(),
-        "command requires an execution path beyond the minimal sync executor"
+        "command `tool` requires an async execution path beyond the minimal sync executor"
     );
     assert_eq!(context.phase(), LifecyclePhase::Finally);
 

@@ -42,6 +42,10 @@ pub(crate) struct Dispatch<'a> {
     pub(crate) hooks: Option<&'a HookSet>,
     pub(crate) sync_adapter: Option<SyncAdapter>,
     pub(crate) async_adapter: Option<AsyncAdapter>,
+    /// Precomputed named rejection used when the
+    /// sync path has no adapter for the selected leaf (application tree
+    /// path only; `None` keeps the generic dispatch message).
+    pub(crate) mode_rejection: Option<String>,
 }
 
 /// Run registered before hooks in registration order on the synchronous
@@ -269,6 +273,7 @@ pub(crate) fn invoke(
         services,
         hooks,
         sync_adapter,
+        mode_rejection,
         ..
     } = dispatch;
     // The primary outcome covers every exit from dispatch entry, including
@@ -280,9 +285,18 @@ pub(crate) fn invoke(
     let mut after_failures = Vec::new();
     let primary = (|| {
         let adapter = sync_adapter.ok_or_else(|| {
-            CommandError::general(
-                "command requires an execution path beyond the minimal sync executor",
-            )
+            CommandError::general(mode_rejection.unwrap_or_else(|| {
+                // One named diagnostic everywhere; the
+                // precomputed tree-path message adds "(async handler)".
+                let leaf = context
+                    .command_path()
+                    .last()
+                    .map(String::as_str)
+                    .unwrap_or_else(|| context.identity().name());
+                format!(
+                    "command `{leaf}` requires an async execution path beyond the minimal sync executor"
+                )
+            }))
         })?;
         let bound = globals.map(|group| (group.bind)(input)).transpose()?;
         // Cooperative cancellation is observed before any participating
@@ -344,6 +358,7 @@ pub(crate) async fn invoke_async(
         hooks,
         sync_adapter,
         async_adapter,
+        mode_rejection: _,
     } = dispatch;
     let cancellation = context.cancellation_token();
     // Same structure as the synchronous path: the primary outcome covers
