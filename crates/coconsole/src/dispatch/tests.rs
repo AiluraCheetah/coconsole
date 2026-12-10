@@ -685,3 +685,90 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
     assert_eq!(take_calls(), ["sync_finally"]);
     assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
+
+fn before_after_finally_set() -> HookSet {
+    Hooks::compose(|hooks| {
+        hooks.register(generated_hook(
+            (),
+            read_sync_before,
+            Some(record_sync_before as SyncHookAdapter),
+            None,
+            ExecutionMode::Sync,
+        ));
+        hooks.register(generated_hook(
+            (),
+            read_sync_after,
+            Some(record_sync_after as SyncHookAdapter),
+            None,
+            ExecutionMode::Sync,
+        ));
+        hooks.register(generated_hook(
+            (),
+            read_sync_finally,
+            Some(record_sync_finally as SyncHookAdapter),
+            None,
+            ExecutionMode::Sync,
+        ));
+    })
+    .unwrap()
+}
+
+#[test]
+fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
+    // A pre-advanced context makes the Before -> Handler advance fail:
+    // dispatch must return the typed failure as the primary outcome
+    // instead of panicking, skip the handler and the after hooks (no
+    // handler outcome exists), still run the finally hooks, and report
+    // the Finally phase (#305).
+    let input = Invocation::default();
+    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
+    assert!(context.set_phase(LifecyclePhase::After));
+    let hooks = before_after_finally_set();
+
+    let (primary, secondary) = invoke(SyncDispatch {
+        context: &mut context,
+        input: &input,
+        globals: None,
+        services: None,
+        hooks: Some(&hooks),
+        sync_adapter: Some(record_sync_handler),
+        mode_rejection: None,
+    });
+
+    let error = primary.unwrap_err();
+    assert_eq!(
+        error.message(),
+        "failed to advance dispatch phase from After to Handler"
+    );
+    assert!(secondary.is_empty());
+    assert_eq!(take_calls(), ["before", "sync_finally"]);
+    assert_eq!(context.phase(), LifecyclePhase::Finally);
+}
+
+#[test]
+fn failed_handler_phase_transition_is_primary_and_still_finalizes_async() {
+    // Same forced transition failure on the asynchronous path (#305).
+    let input = Invocation::default();
+    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
+    assert!(context.set_phase(LifecyclePhase::After));
+    let hooks = before_after_finally_set();
+
+    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
+        context: &mut context,
+        input: &input,
+        globals: None,
+        services: None,
+        hooks: Some(&hooks),
+        sync_adapter: None,
+        async_adapter: Some(record_async_handler),
+    }));
+
+    let error = primary.unwrap_err();
+    assert_eq!(
+        error.message(),
+        "failed to advance dispatch phase from After to Handler"
+    );
+    assert!(secondary.is_empty());
+    assert_eq!(take_calls(), ["before", "sync_finally"]);
+    assert_eq!(context.phase(), LifecyclePhase::Finally);
+}

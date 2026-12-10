@@ -297,9 +297,14 @@ with the Tokio feature, `--test finally_hook_tokio`.
 
 **Secondary-failure precedence and reporting (implemented, #209).** Dispatch
 returns the primary outcome — handler success, a boxed handler failure, or
-the first failure that stopped dispatch (global binding, before hook, or
-adapter) — verbatim, alongside every secondary failure as a
-`SecondaryFailure` (phase plus `CommandError`). Secondary order is
+the first failure that stopped dispatch (global binding, before hook,
+adapter, or a failed advance to the `Handler` phase) — verbatim, alongside
+every secondary failure as a `SecondaryFailure` (phase plus
+`CommandError`). A failed advance to
+`After` or `Finally`, once the primary outcome already exists, is
+secondary at that phase, recorded before that phase's hooks, and never
+replaces the primary outcome (#305); failures in user code itself are
+not converted and keep natural panic behavior (SPEC-14). Secondary order is
 deterministic execution order: after-hook failures first, in reverse
 registration order, then finally-hook failures, in reverse registration
 order. An asynchronous after/finally hook skipped unpolled on the
