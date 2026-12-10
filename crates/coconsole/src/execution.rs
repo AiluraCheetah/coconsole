@@ -118,33 +118,26 @@ pub fn generated_invocation_context(
 /// plan, returns whether application may proceed.
 pub type Confirmer<'a, P> = dyn FnMut(&P) -> CommandResult<bool> + 'a;
 
-/// Runs one planned command through the runtime-owned pipeline:
-/// prepares an immutable plan, authorizes it, then simulates or applies.
+/// Runs one planned command through the runtime-owned pipeline: prepares an immutable plan,
+/// authorizes it, then simulates or applies.
 ///
-/// The pipeline owns the order and the policy; the closures own only
-/// the domain work:
-/// - `prepare` runs first and must not mutate domain state — its
-///   failure is the outcome, and nothing else runs.
-/// - The core gate ([`planned_decision`]) decides from
-///   `authorization`. A dry run returns `Simulated(simulate(&plan))`
-///   without evaluating protection or confirmation and without
-///   applying — simulation has no domain side effects because apply
-///   never runs. A protection error rejects the plan next; force
-///   never bypasses it.
-/// - A plan that requires confirmation without it asks `confirm`
-///   when interaction is available: no confirmer, a confirmer
-///   failure, or a declined prompt fails closed — nothing applies.
-/// - Otherwise `apply` consumes the plan by value and receives the
-///   `authorization`, so force and confirmed reach the domain's own
-///   conflict policy as inputs, never as handler-decided gates.
+/// The pipeline owns the order and the policy; the closures own only the domain work:
+/// - `prepare` runs first and must not mutate domain state — its failure is the outcome,
+///   and nothing else runs.
+/// - The core gate ([`planned_decision`]) decides from `authorization`. A dry run returns
+///   `Simulated(simulate(&plan))` without evaluating protection or confirmation and without
+///   applying — simulation has no domain side effects because apply never runs. A protection
+///   error rejects the plan next; force never bypasses it.
+/// - A plan that requires confirmation without it asks `confirm` when interaction is available:
+///   no confirmer, a confirmer failure, or a declined prompt fails closed — nothing applies.
+/// - Otherwise `apply` consumes the plan by value and receives the `authorization`, so force and
+///   confirmed reach the domain's own conflict policy as inputs, never as handler-decided gates.
 ///
-/// A handler declares `--dry-run`, `--yes`, and `--force` as ordinary
-/// flags, builds the [`Authorization`] from them, and passes its
-/// prepare/simulate/apply steps here; the phase checks happen inside
-/// dispatch exactly as for any handler. This pipeline is synchronous:
-/// an asynchronous planned command composes the same core gate with
-/// its own awaited steps instead of calling this function. Failures
-/// from any closure propagate verbatim as the primary outcome.
+/// A handler declares `--dry-run`, `--yes`, and `--force` as ordinary flags, builds the
+/// [`Authorization`] from them, and passes its prepare/simulate/apply steps here; the phase checks
+/// happen inside dispatch exactly as for any handler. This pipeline is synchronous: an asynchronous
+/// planned command composes the same core gate with its own awaited steps instead of calling this
+/// function. Failures from any closure propagate verbatim as the primary outcome.
 pub fn run_planned<P, S, T>(
     authorization: Authorization,
     prepare: impl FnOnce() -> CommandResult<P>,
