@@ -4,7 +4,7 @@ name: CI
 "on":
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [synchronize, reopened, ready_for_review]
     paths:
       - "**/*.md"
       - "**/*.rs"
@@ -17,20 +17,8 @@ name: CI
       - "scripts/**"
       - ".rumdl.toml"
       - ".github/workflows/**"
-  push:
-    branches: [main]
-    paths:
-      - "**/*.md"
-      - "**/*.rs"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "**/Cargo.toml"
-      - "**/Cargo.lock"
-      - "rust-toolchain.toml"
-      - "scripts/**"
-      - ".rumdl.toml"
-      - ".github/workflows/**"
+  schedule:
+    - cron: "0 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -96,6 +84,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-quality-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-quality-
       - name: Use pinned development toolchain
         run: cargo --version
       - name: Formatting
@@ -112,6 +111,15 @@ jobs:
         run: |
           cargo fetch --locked
           python3 crates/coconsole-macros/tests/run-fixtures.py
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   build:
     name: Rust build and test (${{ matrix.platform }})
@@ -134,6 +142,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-build-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-build-
       - name: Use pinned development toolchain
         run: cargo --version
       - name: Check default workspace
@@ -148,6 +167,15 @@ jobs:
         run: |
           cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
           cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   analysis:
     name: Rust code analysis
@@ -162,11 +190,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install rust-code-analysis-cli
+      - name: Install rust-code-analysis-cli (pinned, checksum-verified)
         run: |
           version=$(cargo tree --locked --quiet --manifest-path crates/coconsole-internal-tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
-          test -n "$version"
-          cargo install --locked rust-code-analysis-cli --version "$version"
+          case "$version" in
+            0.0.25) expected=9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894 ;;
+            *) echo "no pinned sha256 for rust-code-analysis-cli $version; update ci.yml" >&2; exit 1 ;;
+          esac
+          asset="rust-code-analysis-linux-cli-x86_64.tar.gz"
+          curl -fsSL -o "$asset" "https://github.com/mozilla/rust-code-analysis/releases/download/v${version}/${asset}"
+          echo "${expected}  ${asset}" | sha256sum -c -
+          tar -xzf "$asset"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 rust-code-analysis-cli "$RUNNER_TEMP/bin/rust-code-analysis-cli"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/rust-code-analysis-cli" --version
       - name: Run rust-code-analysis
         uses: ailuracollective/actions/rust-code-analysis@cc49c262aa2059fefcf25872eaee1cd7e2c53cce
         with:
@@ -187,7 +225,7 @@ jobs:
         with:
           name: rust-code-analysis-metrics
           path: target/rust-code-analysis
-          retention-days: 14
+          retention-days: 3
 
   markdown:
     name: Markdown (rumdl)

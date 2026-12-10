@@ -1,6 +1,6 @@
 # Continuous integration
 
-[CI](../.github/workflows/ci.yml) runs on pushes to `main` and on pull requests against `main` (`opened`/`synchronize`/`reopened`/`ready_for_review` types; draft PRs run no jobs, and the separate Contribution policy also skips drafts). A `changes` job classifies the diff and runs only the affected lanes: Rust quality/build for `crates/**`, manifests, the toolchain file, or `scripts/**`; code analysis for Rust sources or manifests; Markdown for `**/*.md` or `.rumdl.toml`; any workflow change runs all lanes. It can also be dispatched manually (`workflow_dispatch`), which runs every lane.
+[CI](../.github/workflows/ci.yml) runs on pull requests against `main` (`synchronize`/`reopened`/`ready_for_review` types; draft PRs run no jobs, and the separate Contribution policy also skips drafts), weekly on schedule, and on manual dispatch. Merged commits are not re-run on push, because the PR run already gated the same SHA. A `changes` job classifies the diff and runs only the affected lanes: Rust quality/build for `crates/**`, manifests, the toolchain file, or `scripts/**`; code analysis for Rust sources or manifests; Markdown for `**/*.md` or `.rumdl.toml`; any workflow change runs all lanes. Schedule and dispatch runs exercise every lane. Cargo dependencies and build artifacts are cached (restored on PRs, saved only off-PR so PR caches never seed `main`).
 
 | Check | Coverage |
 | --- | --- |
