@@ -47,13 +47,9 @@ rust-code-analysis-cli -m -O json --pr \
   -o target/rust-code-analysis
 ```
 
-The same gate runs locally through `python3 scripts/run_code_analysis.py`,
-which reads its paths, excludes, and thresholds from
-[`rust-code-analysis.toml`](../rust-code-analysis.toml). The CLI does not
-read that file itself; the runner translates it into CLI flags and
-enforces the thresholds, exiting nonzero on any violation. The TOML
-values deliberately duplicate the workflow inputs, and
-`scripts/test_code_analysis_gate.py` fails if the two sides drift apart.
+Thresholds are enforced only by the CI job in
+[`ci.yml`](../.github/workflows/ci.yml); the local CLI run above is
+for inspection and does not enforce them.
 
 The Rust code analysis workflow enforces these metrics as a quality gate
 with per-file thresholds calibrated from the measured distribution;

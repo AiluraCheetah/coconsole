@@ -34,13 +34,12 @@ help:
 	@echo "  make test-scripts        Run the Python script tests"
 	@echo "  make fixtures            Run the downstream macro diagnostic fixtures"
 	@echo "  make test-tools          Test the internal-tools hooks crate"
-	@echo "  make code-analysis       Optional code-metrics gate (needs rust-code-analysis-cli)"
 	@echo "  make diff-check          Check for whitespace errors in the diff"
 	@echo "  make clean               Remove build artifacts (cargo clean)"
 	@echo ""
 	@echo "Override the Python executable with PYTHON=..., e.g. make verify PYTHON=python"
 
-.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools code-analysis diff-check clean
+.PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools diff-check clean
 
 # Full gate; exclusions explained in docs/quality.md.
 verify: check test test-minimal test-scripts fixtures test-tools diff-check
@@ -78,9 +77,6 @@ fixtures:
 
 test-tools:
 	cargo test --locked --manifest-path crates/coconsole-internal-tools/Cargo.toml
-
-code-analysis:
-	$(PYTHON) scripts/run_code_analysis.py
 
 check-md-full:
 	$(RUMDL) check .
