@@ -85,10 +85,13 @@ pub(crate) fn expand(
         }
 
         let raw = binding.ident.to_string();
-        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
+        // #[inject(key = "…")] overrides the
+        // parameter-name identity, so the Rust name may change freely.
+        let declared = inject_key(&input.attrs)
+            .unwrap_or_else(|| raw.strip_prefix("r#").unwrap_or(&raw).to_string());
         let (kind, service_ty, ownership) = dependency_kind(&input.ty)?;
         deps.push(Dep {
-            name: syn::LitStr::new(declared, binding.ident.span()),
+            name: syn::LitStr::new(&declared, binding.ident.span()),
             service_ty,
             kind,
             ownership,
@@ -780,7 +783,33 @@ fn is_input_marker(path: &syn::Path) -> bool {
 fn strip_markers(function: &mut ItemFn) {
     for argument in &mut function.sig.inputs {
         if let FnArg::Typed(argument) = argument {
-            argument.attrs.retain(|attr| !is_input_marker(attr.path()));
+            argument.attrs.retain(|attr| {
+                !is_input_marker(attr.path())
+                    && !attr
+                        .path()
+                        .segments
+                        .last()
+                        .is_some_and(|segment| segment.ident == "inject")
+            });
         }
     }
+}
+
+/// Extract `key = "…"` from `#[inject(key = "…")]`.
+fn inject_key(attrs: &[syn::Attribute]) -> Option<String> {
+    let attr = attrs.iter().find(|attr| {
+        attr.path()
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "inject")
+    })?;
+    let mut key = None;
+    let _ = attr.parse_nested_meta(|meta| {
+        if meta.path.is_ident("key") {
+            let value: syn::LitStr = meta.value()?.parse()?;
+            key = Some(value.value());
+        }
+        Ok(())
+    });
+    key
 }

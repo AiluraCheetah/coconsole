@@ -5,6 +5,7 @@ use quote::quote;
 use syn::{Item, parse_macro_input};
 
 mod command;
+mod container;
 mod derive_args;
 mod descriptor;
 mod hook;
@@ -126,6 +127,25 @@ pub fn finally(args: TokenStream, item: TokenStream) -> TokenStream {
     hook::expand_item(args.into(), item, "finally")
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
+}
+
+/// Container attribute for service modules.
+/// Generates `register_all(&mut Services)` from the tagged items inside.
+#[proc_macro_attribute]
+pub fn services(args: TokenStream, item: TokenStream) -> TokenStream {
+    container::services(args, item)
+}
+
+/// Container attribute for command modules.
+#[proc_macro_attribute]
+pub fn commands(args: TokenStream, item: TokenStream) -> TokenStream {
+    container::commands(args, item)
+}
+
+/// Container attribute for hook modules.
+#[proc_macro_attribute]
+pub fn hooks(args: TokenStream, item: TokenStream) -> TokenStream {
+    container::hooks(args, item)
 }
 
 mod console;

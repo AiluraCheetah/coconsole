@@ -21,7 +21,7 @@ pub fn marked(#[flag] value: u32) -> Result<(), CommandError> {
 }
 
 #[before]
-pub fn no_return() {}
+pub fn wrong_unit() -> u32 { 0 }
 
 #[before]
 pub fn wrong_return() -> String {

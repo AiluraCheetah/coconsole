@@ -1,6 +1,8 @@
 //! Public declarative facade for Coconsole.
 
-pub use coconsole_macros::{Args, after, before, command, finally, service};
+pub use coconsole_macros::{
+    Args, after, before, command, commands, finally, hooks, service, services,
+};
 
 /// Declare a singleton constructor. Named trait views use
 /// `#[singleton(bind(key = dyn Trait))]`.

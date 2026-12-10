@@ -55,7 +55,8 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
     let sig = &function.sig;
     let name = sig.ident.clone();
     let vis = function.vis.clone();
-    let (params, output) = analyze(sig)?;
+    let facade = support::facade_path(name.span())?;
+    let (params, output, infallible) = analyze(sig, &facade)?;
     let asynchronous = sig.asyncness.is_some();
     // The preserved function must not carry the marker into Rust: like
     // command input markers, `#[cancellation]` is consumed by expansion.
@@ -67,7 +68,6 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
         }
     }
     let param_types: Vec<&Type> = params.iter().map(|parameter| &parameter.ty).collect();
-    let facade = support::facade_path(name.span())?;
 
     let raw = name.to_string();
     let declared = syn::LitStr::new(raw.strip_prefix("r#").unwrap_or(&raw), name.span());
@@ -100,6 +100,25 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
         #facade::__internal::HookMetadata::new(#declared, #kind)
     };
     let method = format_ident!("__typed", span = name.span());
+    // Infallible hooks (no return value) keep the
+    // typed-descriptor contract by wrapping the plain function in a
+    // closure that discards `()` into `Ok(())`.
+    let invoker_arg = if infallible {
+        let names: Vec<&Ident> = params.iter().map(|parameter| &parameter.name).collect();
+        if asynchronous {
+            quote!(async |#(#names),*| {
+                #name(#(#names),*).await;
+                ::core::result::Result::<(), #facade::__internal::CommandError>::Ok(())
+            })
+        } else {
+            quote!(|#(#names),*| {
+                #name(#(#names),*);
+                ::core::result::Result::<(), #facade::__internal::CommandError>::Ok(())
+            })
+        }
+    } else {
+        quote!(#name)
+    };
     let typed = quote_spanned! {name.span()=>
         pub const fn #method(&self) -> #facade::__internal::#hook<
             #facade::__internal::HookMetadata<'static>,
@@ -107,12 +126,12 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
         > {
             #facade::__internal::#hook::new(
                 #facade::__internal::HookDeclaration::new(const { #metadata }),
-                #facade::__internal::#invoker::new(#name),
+                #facade::__internal::#invoker::new(#invoker_arg),
             )
         }
     };
     let gates = support::conditional_attrs(&function.attrs)?;
-    let adapter = adapter(&params, &facade, &name, &declared, asynchronous)?;
+    let adapter = adapter(&params, &facade, &name, &declared, asynchronous, infallible)?;
     let (sync_slot, async_slot) = if asynchronous {
         (quote!(None), quote!(Some(Declaration::__invoke_async)))
     } else {
@@ -165,6 +184,7 @@ fn adapter(
     handler: &Ident,
     handler_name: &LitStr,
     asynchronous: bool,
+    infallible: bool,
 ) -> syn::Result<TokenStream> {
     let services = inputs::fresh_local("services");
     let cancellation = inputs::fresh_local("cancellation");
@@ -247,6 +267,16 @@ fn adapter(
         resolutions.push(resolve);
     }
 
+    // Infallible hooks return `()`; wrap the
+    // call so the adapter still yields `Result<(), CommandError>`.
+    let call = quote!(#handler(#(#locals),*));
+    let ok_unit = quote!(::core::result::Result::<(), #facade::__internal::CommandError>::Ok(()));
+    let tail = match (asynchronous, infallible) {
+        (true, true) => quote!({ #call.await; #ok_unit }),
+        (true, false) => quote!(#call.await),
+        (false, true) => quote!({ #call; #ok_unit }),
+        (false, false) => call,
+    };
     let result = quote! {
         ::core::result::Result<(), #facade::__internal::CommandError>
     };
@@ -262,7 +292,7 @@ fn adapter(
                 ::std::boxed::Box::pin(async move {
                     #(#assertions)*
                     #(#resolutions)*
-                    #handler(#(#locals),*).await
+                    #tail
                 })
             }
         });
@@ -288,7 +318,7 @@ fn adapter(
             #(#assertions)*
             #sync_precheck
             #(#resolutions)*
-            #handler(#(#locals),*)
+            #tail
         }
     })
 }
@@ -310,7 +340,9 @@ struct HookParameter {
     cancellation: bool,
 }
 
-fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<HookParameter>, Type)> {
+type HookAnalysis = (Vec<HookParameter>, Type, bool);
+
+fn analyze(sig: &syn::Signature, facade: &Path) -> syn::Result<HookAnalysis> {
     // Variadic is checked first: a C-variadic hook must also be unsafe and
     // extern "C", so the safety/ABI diagnostics would otherwise shadow it.
     if let Some(variadic) = &sig.variadic {
@@ -427,14 +459,14 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<HookParameter>, Type)> {
         });
     }
 
-    let output = match &sig.output {
-        ReturnType::Default => {
-            return Err(support::unsupported(
-                &sig.ident,
-                "lifecycle hooks must return Result<(), CommandError>",
-            ));
-        }
-        ReturnType::Type(_, ty) if is_hook_result(ty) => (**ty).clone(),
+    // `()`/absent returns are infallible hooks;
+    // the typed descriptor still exposes the Result contract.
+    let synthesized: Type =
+        syn::parse_quote!(::core::result::Result<(), #facade::__internal::CommandError>);
+    let (output, infallible) = match &sig.output {
+        ReturnType::Default => (synthesized, true),
+        ReturnType::Type(_, ty) if is_unit_type(ty) => (synthesized, true),
+        ReturnType::Type(_, ty) if is_hook_result(ty) => ((**ty).clone(), false),
         ReturnType::Type(_, ty) => {
             return Err(support::unsupported(
                 ty.as_ref(),
@@ -442,7 +474,7 @@ fn analyze(sig: &syn::Signature) -> syn::Result<(Vec<HookParameter>, Type)> {
             ));
         }
     };
-    Ok((params, output))
+    Ok((params, output, infallible))
 }
 
 fn is_input_marker(path: &Path) -> bool {
@@ -452,6 +484,10 @@ fn is_input_marker(path: &Path) -> bool {
             || segment.ident == "args"
             || segment.ident == "globals"
     })
+}
+
+fn is_unit_type(ty: &Type) -> bool {
+    matches!(support::ungroup(ty), Type::Tuple(tuple) if tuple.elems.is_empty())
 }
 
 fn is_hook_result(ty: &Type) -> bool {

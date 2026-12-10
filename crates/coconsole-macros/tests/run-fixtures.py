@@ -107,7 +107,7 @@ def main():
                 ("borrowed hook parameters are unsupported; use an owned parameter type", 9, b"&u32"),
                 ("lifecycle hooks cannot be unsafe", 14, b"unsafe"),
                 ("lifecycle hooks do not accept command input markers; declare only owned hook parameters", 19, b"#[flag]"),
-                ("lifecycle hooks must return Result<(), CommandError>", 24, b"no_return"),
+                ("lifecycle hooks must return Result<(), CommandError>", 24, b"u32"),
                 ("lifecycle hooks must return Result<(), CommandError>", 27, b"String"),
                 ("lifecycle hooks cannot declare an explicit ABI", 32, b'extern "C"'),
                 ("#[before] does not accept options", 36, b"extra"),
