@@ -3,7 +3,7 @@
 # Targets mirror the commands documented in AGENTS.md ("Development and
 # verification") and docs/quality.md. Those documents are the source of
 # truth: when a documented command changes, update it here in the same
-# change. CI (.github/workflows/rust-ci.yml) runs the same commands
+# change. CI (.github/workflows/ci.yml) runs the same commands
 # directly and does not use this file.
 #
 # Bare = global, `-md` = Markdown, `-rs` = Rust.

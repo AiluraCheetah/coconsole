@@ -75,7 +75,7 @@ The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
 columns) flags many existing long prose lines, so it needs a
 calibrated baseline before it can gate locally. The gated
 `lint-md`/`check-md` targets and Markdown CI
-([`markdown-ci.yml`](../.github/workflows/markdown-ci.yml)) run the
+([`ci.yml`](../.github/workflows/ci.yml)) run the
 same check with MD013 disabled until that calibration lands;
 `check-md-full` above is the full local report.
 
@@ -88,7 +88,7 @@ cargo fetch --locked
 python3 crates/coconsole-macros/tests/run-fixtures.py
 ```
 
-The Rust CI quality job runs formatting, linting, the architecture checks,
+The CI quality job runs formatting, linting, the architecture checks,
 and the macro fixture harness; build/test jobs run across platforms. See the [CI contract](ci.md) for triggers, expected jobs and required-check behavior.
 
 ## Architecture and exceptions
@@ -116,7 +116,7 @@ record examples and evaluate existing rustfmt, Clippy, Cargo and review
 signals first. Do not introduce numerical limits or external complexity,
 duplication or dependency-pruning tools until representative evidence shows a
 useful threshold or gap. The one exception is the code-metrics gate in
-`.github/workflows/rust-code-analysis.yml`: its per-file thresholds were set
+`.github/workflows/ci.yml`: its per-file thresholds were set
 from the measured distribution of this codebase (2026-12-08) and act as a
 ratchet — tighten them as files shrink, and split a file rather than raise
 a threshold to let it grow.

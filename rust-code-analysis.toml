@@ -3,7 +3,7 @@
 # `rust-code-analysis-cli` does not read this file (it only accepts CLI
 # flags); `scripts/run_code_analysis.py` translates it into those flags
 # and enforces the thresholds locally. The values below deliberately
-# duplicate the inputs of `.github/workflows/rust-code-analysis.yml`;
+# duplicate the inputs of `.github/workflows/ci.yml`;
 # `scripts/test_code_analysis_gate.py` fails if the two sides drift.
 
 [analysis]
