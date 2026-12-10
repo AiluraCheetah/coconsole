@@ -157,12 +157,29 @@ This edits the user source, not the merged effective config. Suggested reusable 
 
 Proposed introspection examples: myapp schema; myapp schema project build. Actual command name reserved and finalized by POC. Metadata must describe public CLI inputs but exclude injected dependencies and secret values. Noninteractive, no-color, quiet, verbose, yes and dry-run are candidate opt-in flags; never advertise unsupported behavior. Dry-run and idempotence require explicit application guarantees, not inference.
 
-## Persistent application (future)
+## Persistent application
+
+A long-lived handler receives the invocation's cooperative cancellation token through `#[cancellation]`; with the `signals` opt-in, a supported signal requests cancellation on that same token while the invocation is in flight:
 
 ~~~rust
 #[command]
-async fn run_worker(worker: Worker, shutdown: Shutdown) -> Result<()> {
+async fn run_worker(
+    worker: Worker,
+    #[cancellation] shutdown: CancellationToken,
+) -> Result<(), CommandError> {
     worker.run(shutdown).await
+}
+~~~
+
+Or the consumer drives repeated invocations itself: a composed application is reusable through the borrowed `try_run_with_args` (on both `RootApplication` and `CommandApplication`), one independent invocation per call, and the consumer's own code decides polling, pacing, restart and when to stop.
+
+~~~rust
+while !shutdown.is_cancelled() {
+    let outcome = app.try_run_with_args(["myapp", "run-worker"]);
+    if outcome.exit_code != std::process::ExitCode::SUCCESS {
+        break;
+    }
+    poll_own_work_source();
 }
 ~~~
 

@@ -25,6 +25,36 @@ fn wait_sync(#[cancellation] token: CancellationToken) -> Result<(), CommandErro
     Err(CommandError::general("probe cancellation observed"))
 }
 
+/// Persistent-loop leaf (#214): fast ticks complete immediately;
+/// the `wait` tick stays in flight until cancellation, so the test
+/// signal provably lands inside a `try_run_with_args` invocation of
+/// the consumer loop in `persistent` mode below.
+#[command]
+fn tick_persistent(
+    #[arg] label: String,
+    #[cancellation] token: CancellationToken,
+) -> Result<(), CommandError> {
+    if label == "wait" {
+        println!("waiting");
+        let _ = std::io::stdout().flush();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !token.is_cancelled() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "waiting tick never observed cancellation"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        println!("cancelled-observed");
+        let _ = std::io::stdout().flush();
+        Err(CommandError::general("probe cancellation observed"))
+    } else {
+        println!("tick-{label}");
+        let _ = std::io::stdout().flush();
+        Ok(())
+    }
+}
+
 #[command]
 async fn wait_async(#[cancellation] token: CancellationToken) -> Result<(), CommandError> {
     ready();
@@ -119,6 +149,31 @@ fn main() -> std::process::ExitCode {
                 .root(wait_sync::COMMAND)
                 .unwrap();
             root.run()
+        }
+        Ok("persistent") => {
+            // Consumer-owned loop (#214): main owns iteration,
+            // pacing and the stop policy; the framework only runs
+            // one invocation per call. The `wait` iteration is in
+            // flight when the test signal arrives.
+            let commands = Commands::compose(|commands| {
+                commands.register(tick_persistent::COMMAND);
+            })
+            .unwrap();
+            let app = Application::new("signal-probe")
+                .signals()
+                .commands(commands)
+                .unwrap();
+            let mut exit = std::process::ExitCode::SUCCESS;
+            for label in ["a", "b", "wait"] {
+                let outcome = app.try_run_with_args(["signal-probe", "tick-persistent", label]);
+                if outcome.exit_code != std::process::ExitCode::SUCCESS {
+                    println!("loop-stopped");
+                    let _ = std::io::stdout().flush();
+                    exit = outcome.exit_code;
+                    break;
+                }
+            }
+            exit
         }
         Ok("sync-nooptin") => {
             let root = Application::new("signal-probe")

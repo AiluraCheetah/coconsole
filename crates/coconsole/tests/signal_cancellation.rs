@@ -262,3 +262,31 @@ fn second_signal_during_finalization_never_forces_exit() {
         "probe error missing from output:\n{output}"
     );
 }
+
+/// Persistent applications (#214): the probe's `main` owns a
+/// consumer loop over repeated `try_run_with_args` invocations of
+/// one `signals()`-opted-in application. Two fast ticks complete on
+/// that same instance; the signal then lands inside the waiting
+/// iteration, cancels it cooperatively, and the consumer loop
+/// stops with the iteration's failure (exit 1) instead of invoking
+/// again.
+#[cfg(unix)]
+#[test]
+fn signal_cancels_the_waiting_iteration_of_a_consumer_loop() {
+    let (mut child, receiver) = spawn_probe("persistent", &[]);
+    await_line(&receiver, "tick-a");
+    await_line(&receiver, "tick-b");
+    await_line(&receiver, "waiting");
+    send_signal(&child, "-INT");
+    let status = await_exit(&mut child);
+    let output = drain(&receiver);
+    assert_eq!(status.code(), Some(1), "probe output:\n{output}");
+    assert!(
+        output.contains("cancelled-observed"),
+        "waiting iteration never observed cancellation:\n{output}"
+    );
+    assert!(
+        output.contains("loop-stopped"),
+        "consumer loop did not stop after the cancelled iteration:\n{output}"
+    );
+}

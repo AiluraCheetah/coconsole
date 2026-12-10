@@ -94,6 +94,24 @@ fn end_signal_bridge(enabled: bool) {
     }
 }
 
+/// Install the bridge for one in-process invocation (#214), rendering
+/// an installation failure as captured process output instead of
+/// writing to the process streams like the `run*` entry points do.
+#[cfg(feature = "signals")]
+fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessOutcome> {
+    begin_signal_bridge(enabled).map_err(|error| {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let exit_code =
+            crate::text_output::render_captured(Err(error), &[], &mut stdout, &mut stderr);
+        ProcessOutcome {
+            exit_code,
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        }
+    })
+}
+
 impl Application {
     /// Set the invocation name used by the standalone application.
     pub fn new(name: impl Into<String>) -> Self {
@@ -401,6 +419,69 @@ impl<D> RootApplication<D> {
         end_signal_bridge(self.application.signals_enabled);
         write_process_result_full(result, &secondary)
     }
+
+    /// Execute one command in-process with explicit arguments and
+    /// captured framework output.
+    ///
+    /// This borrows the application instead of consuming it, so the
+    /// same composed root can be invoked repeatedly — the entry
+    /// point for a consumer-owned persistent loop (#214, SPEC-23):
+    /// the consumer owns polling, scheduling, restart and
+    /// supervision policy and calls this again for the next unit of
+    /// work, while the framework starts no loop, supervisor,
+    /// scheduler or queue of its own. Each call is one independent
+    /// invocation with a fresh
+    /// [`CancellationToken`](crate::CancellationToken), per-call hook
+    /// execution and service resolution, and the shared frozen
+    /// registry; explicit `args` normally start with the invocation
+    /// name, like process arguments. With the `signals` opt-in the
+    /// bridge is installed for the duration of the call, so a
+    /// supported signal cancels the in-flight invocation; between
+    /// calls the consumer's loop condition governs shutdown. Runs
+    /// the synchronous path unless the multithread flavor was opted
+    /// into, in which case it runs the Tokio path; hook `eprintln!`
+    /// output is not captured. The consumer loop this enables is
+    /// exercised end-to-end in the crate's `persistent_application`
+    /// integration suite.
+    pub fn try_run_with_args<I, T>(&self, args: I) -> ProcessOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        #[cfg(feature = "signals")]
+        if let Err(outcome) = begin_captured_signal_bridge(self.application.signals_enabled) {
+            return outcome;
+        }
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        #[cfg(feature = "tokio")]
+        let use_tokio = matches!(self.application.tokio_flavor, TokioFlavor::MultiThread);
+        #[cfg(not(feature = "tokio"))]
+        let use_tokio = false;
+        let exit_code = if use_tokio {
+            #[cfg(feature = "tokio")]
+            {
+                let (result, secondary) =
+                    execute_root_tokio_full(self, self.application.version.as_deref(), args);
+                crate::text_output::render_captured(result, &secondary, &mut stdout, &mut stderr)
+            }
+            #[cfg(not(feature = "tokio"))]
+            {
+                unreachable!("multithread flavor requires the tokio feature")
+            }
+        } else {
+            let (result, secondary) =
+                execute_root_full(self, self.application.version.as_deref(), args);
+            crate::text_output::render_captured(result, &secondary, &mut stdout, &mut stderr)
+        };
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
+        ProcessOutcome {
+            exit_code,
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        }
+    }
 }
 
 /// A validated hierarchical application, without a standalone root command.
@@ -411,8 +492,10 @@ pub struct CommandApplication {
 
 /// Captured result of one in-process execution.
 ///
-/// Produced by [`CommandApplication::try_run_with_args`]: the framework's
-/// own rendered stdout/stderr (hook `eprintln!` output is process stderr
+/// Produced by `try_run_with_args` on either composed application
+/// type ([`RootApplication::try_run_with_args`] or
+/// [`CommandApplication::try_run_with_args`]): the framework's own
+/// rendered stdout/stderr (hook `eprintln!` output is process stderr
 /// and is NOT captured) plus the process status the same invocation
 /// would have returned through `run`/`run_tokio`.
 pub struct ProcessOutcome {
@@ -524,14 +607,35 @@ impl CommandApplication {
     /// Execute one leaf in-process with explicit
     /// arguments and captured framework output — the consumer-facing
     /// counterpart of the internal `execute_*` test drivers, so tests
-    /// need no subprocess harness. Runs the synchronous path unless
-    /// the multithread flavor was opted into, in which case it runs
-    /// the Tokio path; hook `eprintln!` output is not captured.
-    pub fn try_run_with_args<I, T>(self, args: I) -> ProcessOutcome
+    /// need no subprocess harness.
+    ///
+    /// This borrows the application instead of consuming it, so the
+    /// same composed application can be invoked repeatedly — the
+    /// entry point for a consumer-owned persistent loop (#214,
+    /// SPEC-23): the consumer owns polling, scheduling, restart and
+    /// supervision policy and calls this again for the next unit of
+    /// work, while the framework starts no loop, supervisor,
+    /// scheduler or queue of its own. Each call is one independent
+    /// invocation with a fresh
+    /// [`CancellationToken`](crate::CancellationToken), per-call hook
+    /// execution and service resolution, and the shared frozen
+    /// registry; explicit `args` normally start with the invocation
+    /// name, like process arguments. With the `signals` opt-in the
+    /// bridge is installed for the duration of the call, so a
+    /// supported signal cancels the in-flight invocation; between
+    /// calls the consumer's loop condition governs shutdown. Runs
+    /// the synchronous path unless the multithread flavor was opted
+    /// into, in which case it runs the Tokio path; hook `eprintln!`
+    /// output is not captured.
+    pub fn try_run_with_args<I, T>(&self, args: I) -> ProcessOutcome
     where
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
+        #[cfg(feature = "signals")]
+        if let Err(outcome) = begin_captured_signal_bridge(self.application.signals_enabled) {
+            return outcome;
+        }
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         #[cfg(feature = "tokio")]
@@ -569,6 +673,8 @@ impl CommandApplication {
             );
             crate::text_output::render_captured(result, &secondary, &mut stdout, &mut stderr)
         };
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.application.signals_enabled);
         ProcessOutcome {
             exit_code,
             stdout: String::from_utf8_lossy(&stdout).into_owned(),

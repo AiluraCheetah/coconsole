@@ -358,6 +358,23 @@ only supplies signals, cooperative cancellation and lifecycle behavior. It
 does not supervise processes or schedule work. REPL support is deferred
 pending demonstrated demand.
 
+A composed application is reusable across repeated in-process invocations:
+`try_run_with_args` borrows the application on both composed types
+(`RootApplication` and `CommandApplication`) instead of consuming it, so
+consumer code can call it again for the next unit of work while owning
+polling, scheduling, restart and supervision policy itself. Each call is one
+independent invocation — a fresh cancellation token, per-call hooks and
+service resolution — over the shared frozen registry. There is no framework
+loop, supervisor, scheduler, queue engine or daemon manager behind the pair.
+With the `signals` opt-in, the bridge is installed for the duration of each
+in-process call, so a supported signal cancels the in-flight invocation
+exactly as on the process entry points; between calls, shutdown is governed
+by the consumer's own loop condition. The process entry points (`run`,
+`run_async`, `run_tokio`) keep their consuming one-shot shape. Verify with
+`cargo test -p coconsole --test persistent_application --locked` and, with
+the `signals` feature,
+`cargo test -p coconsole --features signals --test signal_cancellation --locked signal_cancels_the_waiting_iteration_of_a_consumer_loop`.
+
 ### SPEC-27
 
 **Optional prompt provider.** Interactive prompting is optional. Inquire is the sole official provider; third parties may implement the public, provider-neutral PromptProvider extension contract without depending on Clap or Inquire. The application composition root is the sole declarative registration point (including standalone root applications). At most one provider is selected and instantiated per application before execution; its identity is immutable for the application's lifetime. No command/group overrides, DI replacements, hooks, flags, environment/config switches, runtime setters or fallback providers. Isolated tests may compose a different application root, never replace a running provider. Contracts must be usable without pulling Inquire into the dependency graph. Validate capabilities before execution and reject duplicate registrations. Exact feature names, signatures and construction mechanics require evidence; no parallel manual registration API.
