@@ -1,0 +1,56 @@
+---
+name: Markdown CI
+
+"on":
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.md"
+      - ".rumdl.toml"
+      - ".github/workflows/markdown-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "**/*.md"
+      - ".rumdl.toml"
+      - ".github/workflows/markdown-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: markdown-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  markdown:
+    name: Markdown (rumdl)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install rumdl (pinned, checksum-verified)
+        run: |
+          version=0.4.1
+          asset="rumdl-v${version}-x86_64-unknown-linux-gnu.tar.gz"
+          base="https://github.com/rvben/rumdl/releases/download/v${version}"
+          curl -fsSL -o "$asset" "$base/$asset"
+          curl -fsSL -o "${asset}.sha256" "$base/${asset}.sha256"
+          sha256sum -c "${asset}.sha256"
+          tar -xzf "$asset"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 rumdl "$RUNNER_TEMP/bin/rumdl"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          rumdl --version
+
+      # MD013 (line length, default 80 columns) is disabled here until
+      # the repository calibrates its baseline in .rumdl.toml; every
+      # other rule gates. Remove --disable MD013 when that lands.
+      - name: Check Markdown
+        run: rumdl check --disable MD013 .
