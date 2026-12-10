@@ -23,7 +23,7 @@ Assumptions (marked): adapter inputs (incl. `ExecutionContext` delivery and gene
 
 ## Log
 
-- L1: "https://github.com/ailuracollective/coconsole/issues/204"
+- L1: "<https://github.com/ailuracollective/coconsole/issues/204>"
 - L2: Issue #204 is `status:ready` (approval label per `.github/workflows/policy.yml`), complexity:medium. Baseline `bb1ab83` on branch `SiddharthaGF/issue-204`; untracked `.atl/` is environment tooling state, excluded.
 - L3: Exploration (gentle-ai-explore): no hook types/macros exist; only `LifecyclePhase`/`ExecutionContext`/`LifecycleOutcome`. Analogue pattern is `#[command]` → `CommandDescriptor` → `Commands::compose` and `#[service]` validator in `service.rs`/`type_check.rs`. SPEC-15 explicitly leaves adapter inputs, pairing, cancellation open.
 - L4: User directed EGM-Lite validation. Goldfish spec review (EGM-Lite 2B, fresh context) returned no LGTM: 5×P1 + 3×P2, all triaged PROPOSE FIX (0 CONTEST), spot-checked against `signature.rs:78-84,128-133,151-157`, `lib.rs:30,75,95`, `run-fixtures.py:21-23`. Key corrections: hook-specific validator (not signature.rs reuse), explicit return validator, drop `&ExecutionContext` param from #204, public registry exports, `#vis`+cfg forwarding, actionable test targets. User answered `exec` to implement the revised checklist (`/tmp/opencode/egm-204/egm_lite_checklist.md`).

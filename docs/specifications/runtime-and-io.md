@@ -5,7 +5,7 @@ and [ADR-23](../../references/decisions.md#agents-packaging-and-quality).
 See the [traceability index](README.md#adr-coverage) and
 [POC-03](open-evidence.md#poc-03) through [POC-05](open-evidence.md#poc-05).
 
-### SPEC-13
+## SPEC-13
 
 **Execution modes.** Preserve separate synchronous and asynchronous execution
 paths. Reject async dependencies of sync handlers, including transitive
@@ -209,7 +209,9 @@ When no primary failure exists, the first secondary failure in deterministic
 order fixes the process exit status and every secondary failure is reported
 (decided in #209; see the precedence paragraph below). Hook
 pairing/eligibility and adapter inputs are decided (#206–#208,
-#205/#211; see the dispatch paragraphs below): after hooks run only once
+
+## 205/#211; see the dispatch paragraphs below): after hooks run only once
+
 a handler outcome exists, finally hooks close every initiated
 invocation, and hook descriptors carry no pairing metadata, so no
 pairing eligibility is invented; adapter inputs are exactly the frozen
@@ -415,7 +417,7 @@ The exact auxiliary-diagnostic policy when structured errors also use stderr
 is open. Do not guarantee machine framing for consumer writes that bypass
 framework output APIs.
 
-### SPEC-17
+#### SPEC-17
 
 **Results and status.** Support native `()`, `String`, `ExitCode`, and
 compatible `Result<T, E>`. Provide custom output via `CommandOutput` and an
@@ -439,7 +441,7 @@ ordinary command results. Custom output and machine framing are separate work.
 Verify with
 `cargo test -p coconsole --test text_output --locked`.
 
-### SPEC-23
+#### SPEC-23
 
 **Persistent consumers.** Workers and daemons own their loops. The framework
 only supplies signals, cooperative cancellation and lifecycle behavior. It
@@ -463,7 +465,7 @@ by the consumer's own loop condition. The process entry points (`run`,
 the `signals` feature,
 `cargo test -p coconsole --features signals --test signal_cancellation --locked signal_cancels_the_waiting_iteration_of_a_consumer_loop`.
 
-### SPEC-27
+#### SPEC-27
 
 **Optional prompt provider.** Interactive prompting is optional. Inquire is the sole official provider; third parties may implement the public, provider-neutral PromptProvider extension contract without depending on Clap or Inquire. The application composition root is the sole declarative registration point (including standalone root applications). At most one provider is selected and instantiated per application before execution; its identity is immutable for the application's lifetime. No command/group overrides, DI replacements, hooks, flags, environment/config switches, runtime setters or fallback providers. Isolated tests may compose a different application root, never replace a running provider. Contracts must be usable without pulling Inquire into the dependency graph. Validate capabilities before execution and reject duplicate registrations. Exact feature names, signatures and construction mechanics require evidence; no parallel manual registration API.
 Implementation of advanced prompting remains post-MVP (Stage 12); Stage 06 preserves the boundary.
