@@ -16,22 +16,22 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 
 | ID | Substage | Deliverable / responsibility |
 | --- | --- | --- |
-| 11.01 | Feature matrix | Supported Cargo feature combinations |
-| 11.02 | Dependency audit | Find unnecessary dependencies |
+| 11.01 | Feature matrix | Supported Cargo feature combinations, including which subsystems (container, hooks, Tokio) are opt-in features so minimal consumers compile and link only what they use |
+| 11.02 | Dependency audit | Find unnecessary dependencies, including duplicated stacks (own parser alongside `clap_builder`; `toml_edit` in proc-macros) |
 | 11.03 | Architecture audit | Responsibilities and coupling |
 | 11.04 | Security audit | Secrets, permissions, resources |
 | 11.05 | Binary size benchmarks | Executable size |
 | 11.06 | Startup benchmarks | Startup latency |
 | 11.07 | Memory benchmarks | RAM and allocations |
 | 11.08 | Execution benchmarks | Runtime performance |
-| 11.09 | Compilation benchmarks | Build time and disk usage |
+| 11.09 | Compilation benchmarks | Build time and disk usage, including incremental rebuild after a one-file change and macro-generated code size per command (extending the 03.18 cold-cost evidence) |
 | 11.10 | Scalability benchmarks | Command/service count growth |
 | 11.11 | Performance budgets | Measured absolute and relative limits |
 | 11.12 | Regression prevention | CI performance thresholds |
 | 11.13 | Platform compatibility | Linux, Windows, macOS |
 | 11.14 | MSRV validation | Determine minimum Rust version |
 | 11.15 | Real-world dogfooding | Build real applications |
-| 11.16 | Public API review | Ergonomics and consistency |
+| 11.16 | Public API review | Ergonomics and consistency, including generated companion paths (`module::handler::COMMAND`) consumers must name |
 | 11.17 | Documentation validation | Verify examples and guides |
 | 11.18 | Release automation | Versioning and publication |
 | 11.19 | Crate packaging | Publishable packages and dependencies |
@@ -43,15 +43,15 @@ Release-stage work is future gating; every substage is pending until Stage 11 op
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
-| 11.01 | — | pending | POC-11 matrix evidence; catalog undecided (ADR-26) |
-| 11.02 | — | pending | — |
+| 11.01 | — | pending | POC-11 matrix evidence; catalog undecided (ADR-26); dogfooding measurements (coconsole-labs, 2026-12-10) show unused subsystems still compiled and linked into minimal binaries |
+| 11.02 | — | pending | Initial dogfooding evidence (coconsole-labs, 2026-12-10): consumer trees carry both clap and framework crates, plus a `toml_edit` stack in proc-macros that measured consumers do not exercise |
 | 11.03 | — | pending | — |
 | 11.04 | — | pending | — |
 | 11.05 | — | pending | POC-10 baselines only |
 | 11.06 | — | pending | POC-10 baselines only |
 | 11.07 | — | pending | POC-10 baselines only |
 | 11.08 | — | pending | POC-10 baselines only |
-| 11.09 | — | pending | POC-13 macro-cost evidence only |
+| 11.09 | — | pending | POC-13 macro-cost evidence only; dogfooding incremental measurements (2026-12-10) show the LTO relink dominates single-file rebuilds in both framework and clap builds |
 | 11.10 | — | pending | POC-10 baselines only |
 | 11.11 | — | pending | Budgets undecided (ADR-25) |
 | 11.12 | — | pending | — |

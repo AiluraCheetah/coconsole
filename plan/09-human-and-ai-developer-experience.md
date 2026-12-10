@@ -23,14 +23,14 @@ See [approved decisions](../references/decisions.md) and [master plan](README.md
 | 09.05 | Schema versioning | Independent schema version |
 | 09.06 | JSON Schema integration | Optional schemas |
 | 09.07 | Custom validation representation | Mark nonrepresentable constraints |
-| 09.08 | Metadata consistency | Clap behavior parity |
+| 09.08 | Metadata consistency | Clap behavior parity, including did-you-mean suggestions for unknown flags/subcommands on every parser path (root and nested) and consistent value-name casing in help/error rendering |
 | 09.09 | Human-readable help | Consistent help, including rendering author-declared per-argument help text from `#[arg(help = "...")]` / `#[flag(help = "...")]` (#253) |
 | 09.10 | Shell completion | Metadata-based completion |
 | 09.11 | Agent execution conventions | Automation contracts |
 | 09.12 | Diagnostic improvements | Actionable diagnostics |
 | 09.13 | Canonical examples | Compiled examples |
 | 09.14 | API documentation | Rustdoc |
-| 09.15 | Developer guides | Progressive guides |
+| 09.15 | Developer guides | Progressive guides, including the recommended consumer release profile (`strip`/`lto`/`codegen-units`) with measured size/build trade-offs |
 | 09.16 | Agent compatibility validation | Discovery and automated execution tests |
 
 ## Traceability
