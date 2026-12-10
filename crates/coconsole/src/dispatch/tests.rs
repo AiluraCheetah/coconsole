@@ -264,14 +264,13 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
     })
     .unwrap();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(Dispatch {
+    let error = invoke(SyncDispatch {
         context: &mut context,
         input: &input,
         globals: Some(&flags),
         services: None,
         hooks: Some(&hooks),
         sync_adapter: Some(ok_sync),
-        async_adapter: None,
         mode_rejection: None,
     })
     .0
@@ -290,14 +289,13 @@ fn globals_binding_failure_precedes_missing_sync_adapter() {
     let flags = generated_globals(&[], bind_fails);
     let hooks = sync_finally_set();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(Dispatch {
+    let error = invoke(SyncDispatch {
         context: &mut context,
         input: &input,
         globals: Some(&flags),
         services: None,
         hooks: Some(&hooks),
         sync_adapter: None,
-        async_adapter: None,
         mode_rejection: None,
     })
     .0
@@ -312,14 +310,13 @@ fn missing_sync_adapter_finalizes() {
     let input = Invocation::default();
     let hooks = sync_finally_set();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(Dispatch {
+    let error = invoke(SyncDispatch {
         context: &mut context,
         input: &input,
         globals: None,
         services: None,
         hooks: Some(&hooks),
         sync_adapter: None,
-        async_adapter: None,
         mode_rejection: None,
     })
     .0
@@ -577,14 +574,13 @@ fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
     context.cancellation_token().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = invoke(Dispatch {
+    let (primary, secondary) = invoke(SyncDispatch {
         context: &mut context,
         input: &input,
         globals: None,
         services: None,
         hooks: Some(&hooks),
         sync_adapter: Some(record_sync_handler),
-        async_adapter: None,
         mode_rejection: None,
     });
 
@@ -601,14 +597,13 @@ fn before_hook_cancellation_skips_handler_but_finalizes() {
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
     let hooks = before_and_finally_set(cancelling_sync_before as SyncHookAdapter);
 
-    let (primary, _secondary) = invoke(Dispatch {
+    let (primary, _secondary) = invoke(SyncDispatch {
         context: &mut context,
         input: &input,
         globals: None,
         services: None,
         hooks: Some(&hooks),
         sync_adapter: Some(record_sync_handler),
-        async_adapter: None,
         mode_rejection: None,
     });
 
@@ -624,7 +619,7 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     let source = context.cancellation_token();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
-    let mut future = Box::pin(invoke_async(Dispatch {
+    let mut future = Box::pin(invoke_async(AsyncDispatch {
         context: &mut context,
         input: &input,
         globals: None,
@@ -632,7 +627,6 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(cancelling_async_handler),
-        mode_rejection: None,
     }));
 
     let mut waker_context = Context::from_waker(Waker::noop());
@@ -675,7 +669,7 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
     context.cancellation_token().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = complete(invoke_async(Dispatch {
+    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
         context: &mut context,
         input: &input,
         globals: None,
@@ -683,7 +677,6 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(record_async_handler),
-        mode_rejection: None,
     }));
 
     let error = primary.unwrap_err();

@@ -18,7 +18,7 @@ use coconsole_core::{
 use crate::{
     CommandSet, HookSet, RootApplication,
     application::root_descriptor,
-    dispatch::{Dispatch, invoke, invoke_async},
+    dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async},
     parser::{Invocation, ParseOutcome, Parser},
 };
 
@@ -225,14 +225,13 @@ where
         Parser::root(root).and_then(|parser| parse(parser, version, args)),
         |input| {
             let mut context = generated_invocation_context(root.name(), input, ExecutionMode::Sync);
-            invoke(Dispatch {
+            invoke(SyncDispatch {
                 context: &mut context,
                 input,
                 globals: None,
                 services: root.services(),
                 hooks: root.hooks(),
                 sync_adapter: root_descriptor(root).sync_adapter(),
-                async_adapter: None,
                 mode_rejection: None,
             })
         },
@@ -279,7 +278,7 @@ where
         Ok(ParseOutcome::Invoke(input)) => {
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
-            invoke_async(Dispatch {
+            invoke_async(AsyncDispatch {
                 context: &mut context,
                 input: &input,
                 globals: None,
@@ -287,7 +286,6 @@ where
                 hooks: root.hooks(),
                 sync_adapter: root_descriptor(root).sync_adapter(),
                 async_adapter: root_descriptor(root).async_adapter(),
-                mode_rejection: None,
             })
             .await
         }
@@ -337,7 +335,7 @@ where
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
             match block_on_tokio(root.tokio_flavor(), || {
-                invoke_async(Dispatch {
+                invoke_async(AsyncDispatch {
                     context: &mut context,
                     input: &input,
                     globals: None,
@@ -345,7 +343,6 @@ where
                     hooks: root.hooks(),
                     sync_adapter: root_descriptor(root).sync_adapter(),
                     async_adapter: root_descriptor(root).async_adapter(),
-                    mode_rejection: None,
                 })
             }) {
                 Ok(pair) => pair,
@@ -576,7 +573,7 @@ where
                     );
                 };
                 let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-                invoke_async(Dispatch {
+                invoke_async(AsyncDispatch {
                     context: &mut context,
                     input: &input,
                     globals,
@@ -584,7 +581,6 @@ where
                     hooks,
                     sync_adapter: command.adapter,
                     async_adapter: command.async_adapter,
-                    mode_rejection: None,
                 })
                 .await
             }) {
@@ -703,14 +699,13 @@ where
             } else {
                 None
             };
-            invoke(Dispatch {
+            invoke(SyncDispatch {
                 context: &mut context,
                 input,
                 globals,
                 services,
                 hooks,
                 sync_adapter: command.adapter,
-                async_adapter: None,
                 mode_rejection,
             })
         },
@@ -775,7 +770,7 @@ where
                 );
             };
             let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-            invoke_async(Dispatch {
+            invoke_async(AsyncDispatch {
                 context: &mut context,
                 input: &input,
                 globals,
@@ -783,7 +778,6 @@ where
                 hooks,
                 sync_adapter: command.adapter,
                 async_adapter: command.async_adapter,
-                mode_rejection: None,
             })
             .await
         }

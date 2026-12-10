@@ -28,13 +28,36 @@ use crate::{
     parser::Invocation,
 };
 
-/// Inputs for invoking the selected leaf on either execution path.
+/// Inputs for invoking the selected leaf on the synchronous path.
 ///
-/// Grouping the context, invocation, bound-input source, frozen registry,
-/// validated hook set, and generated adapters into named fields keeps each
-/// dispatch call site readable as lifecycle consumers join them. The context
-/// is the only mutable input, and only the dispatcher advances its phase.
-pub(crate) struct Dispatch<'a> {
+/// Each execution path receives only the inputs it uses (#306): the sync
+/// inputs carry no async adapter, so supplying one to this path is
+/// impossible by construction instead of being silently dropped. Grouping
+/// the context, invocation, bound-input source, frozen registry, validated
+/// hook set, and generated adapter into named fields keeps each dispatch
+/// call site readable as lifecycle consumers join them. The context is the
+/// only mutable input, and only the dispatcher advances its phase.
+pub(crate) struct SyncDispatch<'a> {
+    pub(crate) context: &'a mut ExecutionContext,
+    pub(crate) input: &'a Invocation,
+    pub(crate) globals: Option<&'a GlobalFlags>,
+    pub(crate) services: Option<&'a FrozenServices>,
+    pub(crate) hooks: Option<&'a HookSet>,
+    pub(crate) sync_adapter: Option<SyncAdapter>,
+    /// Precomputed named rejection used when the
+    /// sync path has no adapter for the selected leaf (application tree
+    /// path only; `None` keeps the generic dispatch message).
+    pub(crate) mode_rejection: Option<String>,
+}
+
+/// Inputs for invoking the selected leaf on the asynchronous path.
+///
+/// The async path may run either adapter kind — an async adapter is polled
+/// through the caller's executor and a sync-only leaf runs inline — so both
+/// adapters belong here. It carries no `mode_rejection`: that named sync
+/// rejection is never consulted on this path, so it cannot be supplied —
+/// and silently dropped — here (#306).
+pub(crate) struct AsyncDispatch<'a> {
     pub(crate) context: &'a mut ExecutionContext,
     pub(crate) input: &'a Invocation,
     pub(crate) globals: Option<&'a GlobalFlags>,
@@ -42,10 +65,6 @@ pub(crate) struct Dispatch<'a> {
     pub(crate) hooks: Option<&'a HookSet>,
     pub(crate) sync_adapter: Option<SyncAdapter>,
     pub(crate) async_adapter: Option<AsyncAdapter>,
-    /// Precomputed named rejection used when the
-    /// sync path has no adapter for the selected leaf (application tree
-    /// path only; `None` keeps the generic dispatch message).
-    pub(crate) mode_rejection: Option<String>,
 }
 
 /// Run registered before hooks in registration order on the synchronous
@@ -264,9 +283,9 @@ async fn run_finally_hooks_async(
 /// registration order), then finally-hook failures (reverse registration
 /// order). Secondaries never replace the primary outcome (#209).
 pub(crate) fn invoke(
-    dispatch: Dispatch<'_>,
+    dispatch: SyncDispatch<'_>,
 ) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
-    let Dispatch {
+    let SyncDispatch {
         context,
         input,
         globals,
@@ -274,7 +293,6 @@ pub(crate) fn invoke(
         hooks,
         sync_adapter,
         mode_rejection,
-        ..
     } = dispatch;
     // The primary outcome covers every exit from dispatch entry, including
     // the early failures before the handler can run; finally hooks below
@@ -352,9 +370,9 @@ pub(crate) fn invoke(
 /// a sync-only leaf runs inline. A leaf with neither adapter is rejected
 /// rather than silently switching modes.
 pub(crate) async fn invoke_async(
-    dispatch: Dispatch<'_>,
+    dispatch: AsyncDispatch<'_>,
 ) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
-    let Dispatch {
+    let AsyncDispatch {
         context,
         input,
         globals,
@@ -362,7 +380,6 @@ pub(crate) async fn invoke_async(
         hooks,
         sync_adapter,
         async_adapter,
-        mode_rejection: _,
     } = dispatch;
     let cancellation = context.cancellation_token();
     // Same structure as the synchronous path: the primary outcome covers
@@ -375,14 +392,28 @@ pub(crate) async fn invoke_async(
             Ok(bound) => bound,
             Err(error) => return (Err(error), Vec::new()),
         };
-        if async_adapter.is_none() && sync_adapter.is_none() {
-            return (
-                Err(CommandError::general(
-                    "command requires an execution path beyond the minimal async executor",
-                )),
-                Vec::new(),
-            );
+        // Resolve the one handler this path will run up front: the async
+        // adapter wins when present, a sync-only leaf falls back inline,
+        // and a leaf with neither is rejected here — before cancellation
+        // and before hooks, exactly where the both-missing check ran.
+        // Resolving a single `Handler` now leaves no unreachable branch
+        // at the call below (#306).
+        enum Handler {
+            Async(AsyncAdapter),
+            Sync(SyncAdapter),
         }
+        let handler = match (async_adapter, sync_adapter) {
+            (Some(adapter), _) => Handler::Async(adapter),
+            (None, Some(adapter)) => Handler::Sync(adapter),
+            (None, None) => {
+                return (
+                    Err(CommandError::general(
+                        "command requires an execution path beyond the minimal async executor",
+                    )),
+                    Vec::new(),
+                );
+            }
+        };
         // Same cooperative cancellation boundary as the synchronous path:
         // an already-cancelled invocation runs no before hooks or handler.
         if cancellation.is_cancelled() {
@@ -408,17 +439,9 @@ pub(crate) async fn invoke_async(
             context.set_phase(LifecyclePhase::Handler),
             "dispatcher must advance Before -> Handler once every before hook succeeded"
         );
-        let returned = if let Some(adapter) = async_adapter {
-            adapter(input, bound, services, cancellation.clone()).await
-        } else if let Some(adapter) = sync_adapter {
-            adapter(input, bound, services, cancellation.clone())
-        } else {
-            return (
-                Err(CommandError::general(
-                    "command requires an execution path beyond the minimal async executor",
-                )),
-                Vec::new(),
-            );
+        let returned = match handler {
+            Handler::Async(adapter) => adapter(input, bound, services, cancellation.clone()).await,
+            Handler::Sync(adapter) => adapter(input, bound, services, cancellation.clone()),
         };
         // Same `After` boundary as the synchronous path: the handler
         // outcome exists for both adapter kinds once either returns, so
