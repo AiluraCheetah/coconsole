@@ -1,16 +1,26 @@
 # Rust continuous integration
 
-[Rust CI](../.github/workflows/rust-ci.yml) runs on pushes to `main` and on non-draft pull requests against `main` (`synchronize`/`ready_for_review` types; draft PRs run no Rust CI, and the separate Contribution policy also skips drafts). Both triggers carry a changed-path filter (`crates/**`, `Cargo.toml`/`Cargo.lock`, `rust-toolchain.toml`, `.github/workflows/**`, `scripts/**`), so a docs-only pull request runs no Rust CI — the docs lane being added in the methodology replan exists precisely to gate those.
+[Rust CI](../.github/workflows/rust-ci.yml) runs on:
+
+- Pushes to `main`.
+- Non-draft pull requests against `main` with `synchronize` or
+  `ready_for_review` types.
+
+Draft pull requests run no Rust CI. The separate Contribution policy
+workflow also skips drafts.
+
+Both triggers carry a changed-path filter (`crates/**`,
+`Cargo.toml`/`Cargo.lock`, `rust-toolchain.toml`, `.github/workflows/**`,
+`scripts/**`). A docs-only pull request runs no Rust CI.
 
 | Check | Coverage |
 | --- | --- |
 | Rust quality | Formatting, strict Clippy, architecture fixtures, and exact downstream macro diagnostics on Linux |
-| Rust build and test (linux/windows) | Pinned stable toolchain, locked workspace check and test with defaults, separate minimal facade check and test; the macOS matrix leg is currently commented out |
+| Rust build and test (linux/windows) | Pinned stable toolchain, locked workspace check and test with defaults, separate minimal facade check and test; the macOS matrix leg is commented out |
 | Rust CI gate | Stable result that passes only if quality and the entire configured OS matrix pass |
 
-If a maintainer later configures required checks, select the stable
-`Rust CI gate` check (after observing it on a real PR), not dynamic matrix
-job names. Contribution policy continues in its own workflow. This change
+Required checks use the stable `Rust CI gate` check, not dynamic matrix
+job names. The Contribution policy workflow runs separately. This workflow
 does not enable branch protection or change rulesets. Forks that require
 GitHub's permission to run must still receive that permission; GitHub's
 authorization gate is not a path-filter outcome.

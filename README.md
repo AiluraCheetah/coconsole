@@ -1,8 +1,8 @@
 # coconsole
 
 > [!NOTE]
-> Coconsole is in active development and not yet released. APIs,
-> configuration, and documentation may change without notice.
+> Coconsole is under active development; APIs, configuration, and
+> documentation are subject to change without notice.
 
 Coconsole is a declarative Rust framework for console applications.
 Commands are declared with attributes such as `#[command]`; macros
@@ -10,21 +10,18 @@ generate descriptors, `coconsole-container` provides dependency
 injection, and async execution is optional — a synchronous
 application remains usable without Tokio.
 
-## Current state
+## Overview
 
-- Stages 00–02 are complete. Stage 03 is in progress; its original
-  completion gate was met for 03.01–03.17, with later additions pending.
-- Stage 04 is complete (all substages implemented, including container
-  diagnostics 04.19; consolidation audit recorded in
-  `docs/reviews/04-consolidation-audit.md`). Stage 05 is in progress
-  (completion gate not met), with 05.01 and 05.03–05.13 implemented.
+- Coconsole provides declarative commands with generated descriptors,
+  dependency injection through `coconsole-container`, and optional async
+  execution without a Tokio requirement.
 - The Cargo workspace has seven members (`coconsole`, `coconsole-core`,
   `coconsole-container`, `coconsole-macros`, `coconsole-config`,
   `coconsole-testing`, and `coconsole-cli`). The development-only
   `coconsole-internal-tools` crate is excluded from the workspace.
-- The `coconsole-cli` developer binary is not implemented yet;
-  declarative commands are exercised through the library API and the
-  test suite.
+- The `coconsole-cli` developer binary reports that developer tooling is
+  unavailable and exits with failure; declarative commands are exercised
+  through the library API and the test suite.
 
 ## Building
 
@@ -38,7 +35,8 @@ including `cargo test --workspace --locked`.
 - [Normative specification](docs/specifications/README.md) — approved requirements.
 - [Architecture decision records](docs/decisions/README.md) — accepted decisions and their history.
 - [Architecture and workspace boundaries](docs/architecture/README.md) — crate graph and dependency rules.
-- [Implementation plan](plan/README.md) — stage and substage breakdown; [GitHub milestones and blockers](docs/planning/github-work.md).
+- [Implementation plan](plan/README.md) — stage and substage breakdown.
+- [GitHub milestones and blockers](docs/planning/github-work.md) — milestone mapping and blockers.
 - [Design references](references/README.md) — design input, subordinate to the specifications and ADRs.
 - [Open evidence register](docs/specifications/open-evidence.md) — unresolved decisions and required proof-of-concept evidence.
 
