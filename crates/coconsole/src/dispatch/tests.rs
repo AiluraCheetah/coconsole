@@ -282,6 +282,32 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
 }
 
 #[test]
+fn globals_binding_failure_precedes_missing_sync_adapter() {
+    // Synchronous dispatch binds globals before the mode check,
+    // exactly like the asynchronous path (#215): the binding
+    // failure stays primary even with no synchronous adapter.
+    let input = Invocation::default();
+    let flags = generated_globals(&[], bind_fails);
+    let hooks = sync_finally_set();
+    let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
+    let error = invoke(Dispatch {
+        context: &mut context,
+        input: &input,
+        globals: Some(&flags),
+        services: None,
+        hooks: Some(&hooks),
+        sync_adapter: None,
+        async_adapter: None,
+        mode_rejection: None,
+    })
+    .0
+    .unwrap_err();
+    assert_eq!(error.message(), "bind failed");
+    assert_eq!(context.phase(), LifecyclePhase::Finally);
+    assert_eq!(take_calls(), ["sync_finally"]);
+}
+
+#[test]
 fn missing_sync_adapter_finalizes() {
     let input = Invocation::default();
     let hooks = sync_finally_set();

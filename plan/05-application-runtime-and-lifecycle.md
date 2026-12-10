@@ -75,7 +75,7 @@ the stage still requires the 05.20 consolidation/audit gate.
 | 05.16 | [#212](https://github.com/ailuracollective/coconsole/issues/212) | implemented | [odd task](../odd/tasks/signal-cancellation-bridge.md) |
 | 05.17 | [#213](https://github.com/ailuracollective/coconsole/issues/213) | implemented | [odd task](../odd/tasks/graceful-application-shutdown.md) |
 | 05.18 | [#214](https://github.com/ailuracollective/coconsole/issues/214) | implemented | Reusable borrowed `try_run_with_args` on both composed types + signal bridging in-process; consumer-loop suite and live-signal pin — [odd task](../odd/tasks/consumer-owned-persistent-applications.md) |
-| 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | pending | Lifecycle integration |
+| 05.19 | [#215](https://github.com/ailuracollective/coconsole/issues/215) | implemented | Integrated lifecycle suite over composed applications (public captured paths + caller-polled async), sync bind-before-mode-check unification, SPEC-15 boundary paragraph; output commit-order remains POC-04/06.18 — [odd task](../odd/tasks/lifecycle-integration.md) |
 | 05.20 | [#195](https://github.com/ailuracollective/coconsole/issues/195) | pending | Stage consolidation and audit gate |
 | 05.21 | [#224](https://github.com/ailuracollective/coconsole/issues/224) | pending | Planned execution |
 

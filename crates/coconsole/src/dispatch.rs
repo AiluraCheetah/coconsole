@@ -284,6 +284,11 @@ pub(crate) fn invoke(
     let cancellation = context.cancellation_token();
     let mut after_failures = Vec::new();
     let primary = (|| {
+        // Global binding runs before the mode check, exactly as on
+        // the asynchronous path (#215): a binding failure is the
+        // primary outcome even when the selected leaf has no
+        // synchronous adapter.
+        let bound = globals.map(|group| (group.bind)(input)).transpose()?;
         let adapter = sync_adapter.ok_or_else(|| {
             CommandError::general(mode_rejection.unwrap_or_else(|| {
                 // One named diagnostic everywhere; the
@@ -298,7 +303,6 @@ pub(crate) fn invoke(
                 )
             }))
         })?;
-        let bound = globals.map(|group| (group.bind)(input)).transpose()?;
         // Cooperative cancellation is observed before any participating
         // work runs: an already-cancelled invocation runs no before hooks
         // or handler, and the cancellation is the primary failure.

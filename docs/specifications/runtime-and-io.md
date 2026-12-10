@@ -317,6 +317,38 @@ stands (SPEC-17). Verify with
 with the Tokio feature,
 `cargo test -p coconsole --lib --features tokio --locked secondary_failure_reporting_tokio_tests`.
 
+**Integrated invocation lifecycle (implemented, #215).** Every supported
+entry point — `run`, `run_async`, `run_tokio`, and the in-process
+`try_run_with_args` on either composed application type — runs one lifecycle
+for a selected leaf, in this order: parse typed inputs (a parse failure is
+primary and runs no hooks, services, or handler) and bind globals (a binding
+failure is primary inside dispatch: no before hooks or handler run, finally
+hooks still finalize); on the synchronous path the mode check then rejects
+asynchronous leaves without polling them, after binding exactly as on the
+asynchronous path (#215); entry cancellation check; before hooks in
+registration order (the first failure is primary and skips the handler and
+the after hooks); pre-handler cancellation check; the handler with injected
+services resolved from the frozen registry; after hooks in reverse order;
+finally hooks in reverse order on every initiated invocation. Only when
+dispatch has fully completed — finally hooks included — does rendering
+commit output: the primary outcome renders first, each secondary follows as
+one `{phase} hook failure: {message}` line on stderr, and the status
+precedence above applies, on process streams and captured output alike.
+Help and version never enter dispatch: on every entry point they render
+display text with no hooks, no service construction, and no runtime started.
+Cancellation and shutdown integrate as cooperative observation of the
+invocation token at the documented points (SPEC-14, #211–#213); dropping the
+caller-polled future mid-work still runs only RAII cleanup. This
+render-after-finalization timing is the current implemented
+output/finalization boundary; whether any output may be committed before
+finalization completes remains the open POC-04 / Stage 06.18 commit-order
+question and is not decided here. Verify with
+`cargo test -p coconsole --test lifecycle_integration --locked` and, with the
+Tokio multithread flavor,
+`cargo test -p coconsole --features tokio-multithread --test lifecycle_integration --locked`;
+the suite also runs under default features, so a sync-only application needs
+no Tokio.
+
 ### SPEC-16
 
 **Stream roles.** Expose a composed `Console` facade. Use stdin for input,
