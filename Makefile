@@ -6,16 +6,13 @@
 # change. CI (.github/workflows/rust-ci.yml) runs the same commands
 # directly and does not use this file.
 #
-# Naming is differentiated by scope: bare targets are global
-# (Rust + Markdown), `-md` is Markdown-only, `-rs` is Rust-only —
-# for example `check`, `check-md`, and `check-rs`.
+# Bare = global, `-md` = Markdown, `-rs` = Rust.
 
 # Python executable name differs by platform (`python` vs `python3`);
 # override when needed, e.g. `make verify PYTHON=python`.
 PYTHON ?= python3
 
-# rumdl runner: native binary when installed (`cargo install rumdl`),
-# uvx otherwise. Override explicitly, e.g. `make check-md RUMDL=rumdl`.
+# Native rumdl preferred; uvx otherwise.
 ifeq ($(shell command -v rumdl),)
 RUMDL ?= uvx rumdl
 else
@@ -45,12 +42,7 @@ help:
 
 .PHONY: help verify check check-md check-md-full check-rs check-rs-default check-rs-minimal fmt fmt-rs fmt-md fmt-check fmt-check-rs fmt-check-md lint lint-rs lint-md clippy test test-minimal test-scripts check-architecture fixtures test-tools code-analysis diff-check clean
 
-# Full local quality gate: the global `check` group plus both test
-# feature sets, script tests, macro fixtures, and the diff whitespace
-# check. `code-analysis` stays out: it needs the optional
-# rust-code-analysis-cli binary. The full-report `check-md-full`
-# also stays out: MD013 needs a calibrated baseline first (the gated
-# lint-md/check-md and Markdown CI disable MD013 until then).
+# Full gate; exclusions explained in docs/quality.md.
 verify: check test test-minimal test-scripts fixtures test-tools diff-check
 
 fmt-rs:
@@ -99,19 +91,10 @@ fmt-md:
 fmt-check-md:
 	$(RUMDL) fmt --check .
 
-# Gated Markdown lint used by `lint`/`check-md` and mirrored by
-# Markdown CI: MD013 (line length) disabled until its baseline is
-# calibrated in .rumdl.toml. `check-md-full` above remains the
-# full local report. Aggregates run rumdl once: the gated check
-# already reports fixable formatting violations, so they do not
-# also run `rumdl fmt --check`.
+# MD013 disabled pending baseline calibration.
 lint-md:
 	$(RUMDL) check --disable MD013 .
 
-# Differentiated by scope: bare targets combine Rust and Markdown
-# (`fmt`, `fmt-check`, `lint`, `check`); `-md` is Markdown-only and
-# `-rs` is Rust-only. CI does not use this file; it mirrors these
-# commands (see docs/ci.md).
 fmt: fmt-rs fmt-md
 
 fmt-check: fmt-check-rs fmt-check-md

@@ -49,8 +49,6 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/rumdl" --version
 
-      # MD013 (line length, default 80 columns) is disabled here until
-      # the repository calibrates its baseline in .rumdl.toml; every
-      # other rule gates. Remove --disable MD013 when that lands.
+      # MD013 disabled pending baseline calibration.
       - name: Check Markdown
         run: rumdl check --disable MD013 .
