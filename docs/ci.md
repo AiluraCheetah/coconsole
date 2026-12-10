@@ -28,7 +28,7 @@ failure is reproduced with `make check-md`, the same gated command
 CI runs; `make check-md-full` additionally reports the MD013
 baseline locally.
 
-These workflows run with read-only contents access, no secrets for PR code,
+The separate [Portability](../.github/workflows/portability.yml) workflow runs the experiment 01-15 multi-OS matrix on manual dispatch only; it is not part of the gate. These workflows run with read-only contents access, no secrets for PR code,
 and checkout credentials disabled. It has no publish/deploy jobs, uses no
 cache, and sets per-job timeouts. Gate evaluation does not check out code or
 request permissions.

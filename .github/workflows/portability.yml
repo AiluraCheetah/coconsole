@@ -1,5 +1,5 @@
 ---
-name: Portability probe (01-15, manual)
+name: Portability
 
 "on":
   workflow_dispatch:
@@ -8,12 +8,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: portability-probe-${{ github.ref }}
+  group: portability-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   probe:
-    name: Platform experiment (${{ matrix.platform }})
+    name: Portability (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -33,10 +33,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Select repository Rust toolchain
-        run: cargo --version
       - name: Run isolated feature and OS matrix
-        run: ${{ matrix.python }} experiments/01-15-platform-features/run-matrix.py --output stage-01-portability.json
-      - name: Print reproducible result
-        if: ${{ !cancelled() && hashFiles('stage-01-portability.json') != '' }}
-        run: ${{ matrix.python }} -c "from pathlib import Path; print(Path('stage-01-portability.json').read_text(encoding='utf-8'))"
+        run: ${{ matrix.python }} experiments/01-15-platform-features/run-matrix.py --output portability.json
+      - name: Upload evidence
+        if: ${{ !cancelled() && hashFiles('portability.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: portability-${{ matrix.platform }}
+          path: portability.json
+          retention-days: 3
