@@ -7,7 +7,8 @@
 //!
 //! Success payloads are terminated exactly once (added only if
 //! missing) — the final framing ratified by the maintainer via the
-//! stage coordinator on 2026-12-11 (06.13, #23); the error
+//! stage coordinator on 2026-12-11 (06.13, #23; ADR-28 remains
+//! Proposed, acceptance a maintainer merge-time act); the error
 //! document's framing is the P3 decision (one document, terminated
 //! once by the pipeline). Handler `Console` diagnostics capture
 //! per invocation in machine mode (suppressed on success, folded
@@ -30,7 +31,8 @@ use std::{
 use coconsole::__internal::{NativeValue, PreservedNative, normalize_command_output_preserved};
 use coconsole::{
     Application as App, CommandError, CommandOutput, Commands as AppCommands, LifecyclePhase,
-    MachineDiagnostic, MachineErrorDocument, MessageLevel, OutputMode, SecondaryFailure, command,
+    MachineDiagnostic, MachineErrorDocument, MessageLevel, OutputMode, SecondaryFailure, Secret,
+    command,
 };
 #[cfg(feature = "json")]
 use coconsole::{Console, Services};
@@ -169,6 +171,58 @@ impl NativeValue for TerminatedJsonCount {
     }
 }
 
+const SECRET_VALUE: &str = "hunter2-secret-value";
+
+/// The fixed secret-failure message (#26): no secret bytes, ever.
+const SECRET_FAILURE_MESSAGE: &str = "typed secret reached command output";
+
+#[command]
+fn secret_cmd() -> Secret<String> {
+    Secret::new(SECRET_VALUE.to_string())
+}
+
+#[command]
+fn secret_result_cmd() -> Result<Secret<String>, CommandError> {
+    Ok(Secret::new(SECRET_VALUE.to_string()))
+}
+
+#[command]
+fn secret_result_err_cmd() -> Result<Secret<String>, CommandError> {
+    Err(CommandError::invalid_usage("--user is required"))
+}
+
+/// Custom output carrying a typed secret beside a public field: its
+/// rendering (negligently) exposes the wrapped value, so only the
+/// pipeline's typed detection can stop it.
+struct SecretNote {
+    public: String,
+    secret: Secret<String>,
+}
+
+impl CommandOutput for SecretNote {
+    const JSON_CAPABLE: bool = true;
+
+    fn render_text(&self) -> Option<String> {
+        Some(format!("{} {}", self.public, self.secret.expose()))
+    }
+
+    fn render_json(&self) -> Option<String> {
+        Some(format!(
+            "{{\"note\":\"{}\",\"secret\":\"{}\"}}",
+            self.public,
+            self.secret.expose()
+        ))
+    }
+}
+
+impl NativeValue for SecretNote {
+    const CONTAINS_SECRET: bool = true;
+
+    fn preserved_value(self) -> PreservedNative {
+        normalize_command_output_preserved(self)
+    }
+}
+
 #[command]
 fn terminated_json_cmd() -> TerminatedJsonCount {
     TerminatedJsonCount(3)
@@ -180,6 +234,45 @@ fn terminated_json_cmd() -> TerminatedJsonCount {
 #[command]
 fn failing_status_cmd() -> ExitCode {
     ExitCode::from(7)
+}
+
+#[command]
+fn secret_note_cmd() -> SecretNote {
+    SecretNote {
+        public: "hello".to_string(),
+        secret: Secret::new(SECRET_VALUE.to_string()),
+    }
+}
+
+/// Adjacent non-secret custom output: passes unchanged.
+struct PublicNote(String);
+
+impl CommandOutput for PublicNote {
+    const JSON_CAPABLE: bool = true;
+
+    fn render_text(&self) -> Option<String> {
+        Some(self.0.clone())
+    }
+
+    fn render_json(&self) -> Option<String> {
+        Some(format!("{{\"note\":\"{}\"}}", self.0))
+    }
+}
+
+impl NativeValue for PublicNote {
+    fn preserved_value(self) -> PreservedNative {
+        normalize_command_output_preserved(self)
+    }
+}
+
+#[command]
+fn public_note_cmd() -> PublicNote {
+    PublicNote("hello".to_string())
+}
+
+#[command]
+fn secret_source_cmd() -> Result<String, CommandError> {
+    Err(CommandError::general("auth failed").with_source(Secret::new(SECRET_VALUE.to_string())))
 }
 
 #[command]
@@ -206,6 +299,12 @@ fn app() -> coconsole::CommandApplication {
         commands.register(terminated_text_cmd::COMMAND);
         commands.register(terminated_json_cmd::COMMAND);
         commands.register(failing_status_cmd::COMMAND);
+        commands.register(secret_cmd::COMMAND);
+        commands.register(secret_result_cmd::COMMAND);
+        commands.register(secret_result_err_cmd::COMMAND);
+        commands.register(secret_note_cmd::COMMAND);
+        commands.register(public_note_cmd::COMMAND);
+        commands.register(secret_source_cmd::COMMAND);
     })
     .unwrap();
     App::new("tool").commands(commands).unwrap()
@@ -278,12 +377,38 @@ fn warn_fail_sync_cmd(console: Arc<Console>, #[arg] label: String) -> Result<Str
     Err(CommandError::general("boom"))
 }
 
+/// Handler that warns (plain text) and then returns a typed
+/// secret (fusion interaction case, #23 x #26): the secret
+/// failure replacement must win, the plain diagnostic folds, and
+/// no secret bytes appear anywhere.
+#[cfg(feature = "json")]
+#[command]
+fn warn_secret_cmd(console: Arc<Console>, #[arg] label: String) -> Secret<String> {
+    console.warning(&label).unwrap();
+    Secret::new(SECRET_VALUE.to_string())
+}
+
+/// Handler that warns (plain text) and then fails with a typed
+/// secret in the error's source chain (fusion interaction case):
+/// the whole failure is replaced before the document is built.
+#[cfg(feature = "json")]
+#[command]
+fn warn_secret_source_cmd(
+    console: Arc<Console>,
+    #[arg] label: String,
+) -> Result<String, CommandError> {
+    console.warning(&label).unwrap();
+    Err(CommandError::general("auth failed").with_source(Secret::new(SECRET_VALUE.to_string())))
+}
+
 #[cfg(feature = "json")]
 fn app_with_console() -> coconsole::CommandApplication {
     let commands = AppCommands::compose(|commands| {
         commands.register(warn_ok_cmd::COMMAND);
         commands.register(warn_fail_cmd::COMMAND);
         commands.register(warn_fail_sync_cmd::COMMAND);
+        commands.register(warn_secret_cmd::COMMAND);
+        commands.register(warn_secret_source_cmd::COMMAND);
     })
     .unwrap();
     let mut services = Services::new();
@@ -844,7 +969,7 @@ fn machine_failure_plus_failing_finally_folds_into_one_document() {
 fn machine_payloads_are_terminated_exactly_once_when_already_terminated() {
     // Native String verbatim under the SPEC-17 terminator rule: an
     // existing terminator is unchanged, never doubled (ratified
-    // final framing, 06.13).
+    // final framing, 06.13; ADR-28 remains Proposed).
     let outcome = app().try_run_with_args(["tool", "--json", "terminated-text-cmd"]);
     assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
     assert_eq!(outcome.stdout, "hello\n");
@@ -1057,6 +1182,42 @@ fn diagnostics_from_spawned_work_write_through_outside_the_capture_flow() {
     );
 }
 
+#[cfg(feature = "json")]
+#[test]
+fn machine_secret_failure_replaces_the_whole_failure_and_folds_plain_diagnostics() {
+    // Fusion criterion (#23 x #26): with capture active, a typed
+    // secret return fails the whole invocation with the fixed
+    // secret message; the handler's plain diagnostic folds into
+    // the document and no secret bytes appear in stdout, stderr,
+    // or the facade sink.
+    for name in ["warn-secret-cmd", "warn-secret-source-cmd"] {
+        let label = format!("plain-{name}-c1");
+        let outcome = app_with_console().try_run_with_args(["tool", "--json", name, &label]);
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE, "{name}");
+        assert_eq!(outcome.stdout, "", "{name}");
+        let mut expected = String::from(
+            "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+             \"message\":\"",
+        );
+        expected.push_str(SECRET_FAILURE_MESSAGE);
+        expected.push_str(
+            "\",\"exit_code\":1},\"secondary_failures\":[],\
+             \"diagnostics\":[{\"level\":\"warning\",\"message\":\"",
+        );
+        expected.push_str(&label);
+        expected.push_str("\"}]}\n");
+        assert_eq!(outcome.stderr, expected, "{name}");
+        assert!(
+            !outcome.stderr.contains(SECRET_VALUE),
+            "{name}: secret bytes must never reach the document"
+        );
+        assert!(
+            !console_stderr_buffer().text().contains(SECRET_VALUE),
+            "{name}: secret bytes must never reach the sink"
+        );
+    }
+}
+
 #[cfg(not(feature = "json"))]
 #[test]
 fn per_call_machine_is_rejected_without_the_json_feature() {
@@ -1106,4 +1267,165 @@ fn command_disable_resolves_text_before_the_feature_gate() {
     assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
     assert_eq!(outcome.stdout, "count: 3\n");
     assert_eq!(outcome.stderr, "");
+}
+
+// ---------------------------------------------------------------------
+// Typed secret redaction at the pipeline boundary (#26 / 06.16).
+// ---------------------------------------------------------------------
+
+fn assert_secret_absent(outcome: &coconsole::ProcessOutcome) {
+    assert!(
+        !outcome.stdout.contains(SECRET_VALUE),
+        "stdout leaked the secret: {}",
+        outcome.stdout
+    );
+    assert!(
+        !outcome.stderr.contains(SECRET_VALUE),
+        "stderr leaked the secret: {}",
+        outcome.stderr
+    );
+}
+
+#[test]
+fn secret_rendering_never_emits_the_wrapped_value() {
+    let secret = Secret::new(SECRET_VALUE.to_string());
+
+    const {
+        assert!(!<Secret<String> as CommandOutput>::JSON_CAPABLE);
+    }
+    assert_eq!(secret.render_text(), None);
+    assert_eq!(secret.render_json(), None);
+    assert_eq!(format!("{secret}"), "<redacted>");
+    assert!(!format!("{secret:?}").contains(SECRET_VALUE));
+    assert_eq!(secret.expose(), SECRET_VALUE);
+}
+
+#[test]
+fn typed_secret_handler_result_fails_without_emitting_text_mode() {
+    for name in ["secret-cmd", "secret-result-cmd"] {
+        let outcome = app().try_run_with_args(["tool", name]);
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE, "{name}");
+        assert_eq!(outcome.stdout, "", "{name}");
+        assert_eq!(
+            outcome.stderr,
+            format!("{SECRET_FAILURE_MESSAGE}\n"),
+            "{name}"
+        );
+        assert_secret_absent(&outcome);
+    }
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn typed_secret_handler_result_fails_as_one_machine_document() {
+    for name in ["secret-cmd", "secret-result-cmd"] {
+        let outcome = app().try_run_with_args(["tool", "--json", name]);
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE, "{name}");
+        assert_eq!(outcome.stdout, "", "{name}");
+        assert_eq!(
+            outcome.stderr,
+            format!(
+                "{{\"version\":\"1.0.0\",\"error\":{{\"kind\":\"general_failure\",\
+                 \"message\":\"{SECRET_FAILURE_MESSAGE}\",\"exit_code\":1}},\
+                 \"secondary_failures\":[],\"diagnostics\":[]}}\n"
+            ),
+            "{name}"
+        );
+        assert_secret_absent(&outcome);
+    }
+}
+
+#[test]
+fn custom_output_carrying_a_secret_fails_without_rendering_it() {
+    let outcome = app().try_run_with_args(["tool", "secret-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, format!("{SECRET_FAILURE_MESSAGE}\n"));
+    assert_secret_absent(&outcome);
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn custom_output_carrying_a_secret_fails_in_machine_mode_too() {
+    let outcome = app().try_run_with_args(["tool", "--json", "secret-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        format!(
+            "{{\"version\":\"1.0.0\",\"error\":{{\"kind\":\"general_failure\",\
+             \"message\":\"{SECRET_FAILURE_MESSAGE}\",\"exit_code\":1}},\
+             \"secondary_failures\":[],\"diagnostics\":[]}}\n"
+        )
+    );
+    assert_secret_absent(&outcome);
+}
+
+#[test]
+fn adjacent_non_secret_custom_output_passes_unchanged() {
+    let outcome = app().try_run_with_args(["tool", "public-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "hello\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn adjacent_non_secret_custom_output_passes_unchanged_in_machine_mode() {
+    let outcome = app().try_run_with_args(["tool", "--json", "public-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "{\"note\":\"hello\"}\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[test]
+fn secret_typed_error_source_fails_without_emitting_text_mode() {
+    let outcome = app().try_run_with_args(["tool", "secret-source-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, format!("{SECRET_FAILURE_MESSAGE}\n"));
+    assert_secret_absent(&outcome);
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn secret_typed_error_source_fails_as_one_machine_document_without_secret_bytes() {
+    let outcome = app().try_run_with_args(["tool", "--json", "secret-source-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        format!(
+            "{{\"version\":\"1.0.0\",\"error\":{{\"kind\":\"general_failure\",\
+             \"message\":\"{SECRET_FAILURE_MESSAGE}\",\"exit_code\":1}},\
+             \"secondary_failures\":[],\"diagnostics\":[]}}\n"
+        )
+    );
+    assert_secret_absent(&outcome);
+}
+
+#[test]
+fn secret_result_handler_error_keeps_its_kind_message_and_exit_code() {
+    // A genuine Err from a Result<Secret<_>, CommandError> handler is
+    // not a secret reaching output: it keeps invalid_usage/exit 2.
+    let outcome = app().try_run_with_args(["tool", "secret-result-err-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::from(2));
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, "--user is required\n");
+    assert_secret_absent(&outcome);
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn secret_result_handler_error_keeps_its_machine_document() {
+    let outcome = app().try_run_with_args(["tool", "--json", "secret-result-err-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::from(2));
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"invalid_usage\",\
+         \"message\":\"--user is required\",\"exit_code\":2},\
+         \"secondary_failures\":[],\"diagnostics\":[]}\n"
+    );
+    assert_secret_absent(&outcome);
 }

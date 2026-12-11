@@ -198,3 +198,20 @@ secondary failures that text mode reports as separate lines
 - Pending: maintainer acceptance of this proposal (explicit
   review, per the change process), and the #20 activation wiring
   that selects machine rendering for a resolved invocation.
+
+## Addendum — ratification record (2026-12-11, #23 / 06.13)
+
+Recorded with the fusion of issue #23 (06.13) into main: the
+maintainer, via the stage coordinator on 2026-12-11, ratified
+the interim machine success framing as final — one payload per
+invocation terminated exactly once by the pipeline, native
+`String` verbatim under the SPEC-17 terminator rule,
+`()`/empty `String`/`ExitCode` silent, JSON-capable custom
+payloads emitted once terminated — and decided that #23 owns
+handler `Console` diagnostic capture with per-invocation
+isolation (suppressed on success, folded into this document on
+failure). This addendum records that ratification alongside
+this proposal; it changes nothing in the Status above. ADR-28
+remains Proposed; its acceptance (explicit maintainer review,
+per the change process) is a merge-time act, not effected by
+recording the ratification here or by merging #23.
