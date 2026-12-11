@@ -2,8 +2,11 @@
 //!
 //! Split by responsibility: `descriptor` (macro-emitted companions and
 //! their validation), `set` (the collecting builder and validated
-//! scope), `globals` (parser-facing global-option projection), and
+//! scope), `globals` (parser-facing global-option projection),
+//! `command_output` (the `CommandOutput` return contract), and
 //! `RegistrationError` below.
+
+pub(crate) mod command_output;
 
 mod descriptor;
 mod globals;

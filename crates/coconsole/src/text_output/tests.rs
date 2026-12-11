@@ -361,7 +361,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
 fn invoke_with_mode_rejects_text_only_before_the_handler_sync_and_async() {
     use std::cell::Cell;
 
-    use crate::command_output::CommandOutput;
+    use crate::commands::command_output::CommandOutput;
 
     struct TextOnly;
     impl CommandOutput for TextOnly {

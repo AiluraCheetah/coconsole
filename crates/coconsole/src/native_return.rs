@@ -15,7 +15,7 @@ use std::{
 
 use crate::core_contracts::{error::CommandError, outcome::CommandOutcome};
 
-use crate::command_output::CommandOutput;
+use crate::commands::command_output::CommandOutput;
 use crate::text_output::OutputMode;
 
 /// A typed handler value preserved to the output layer.

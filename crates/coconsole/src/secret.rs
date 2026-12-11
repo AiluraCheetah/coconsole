@@ -10,7 +10,7 @@ use std::{error::Error, fmt};
 
 use crate::core_contracts::error::CommandError;
 
-use crate::command_output::CommandOutput;
+use crate::commands::command_output::CommandOutput;
 use crate::native_return::{NativeValue, PreservedNative};
 
 /// The one fixed message of a classified typed-secret failure: a
