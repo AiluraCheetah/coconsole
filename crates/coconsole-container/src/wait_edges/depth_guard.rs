@@ -1,20 +1,13 @@
 //! RAII bound on nested resolution depth for one chain on this thread.
 
 thread_local! {
-    /// Depth of the live resolution chain on this thread.
-    ///
-    /// Singleton construction already bounded by the attempt machinery;
-    /// transient construction resolves through the descriptor invoker
-    /// directly, so without this counter a self-reentrant transient
-    /// constructor (no declared dependency, hence invisible to static
-    /// validation) recurses until the stack overflows.
+    /// Depth of the live resolution chain on this thread. Bounds
+    /// self-reentrant transient construction, which no declared
+    /// dependency (hence no static validation) reveals.
     static RESOLUTION_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// Maximum nested resolution depth one chain may reach before resolution
-/// fails as a cycle. Deep enough for any declared chain the static validator
-/// accepts, shallow enough to stop reentrant recursion well before the
-/// thread stack overflows.
+/// Maximum nested resolution depth before resolution fails as a cycle.
 pub(crate) const MAX_RESOLUTION_DEPTH: u32 = 256;
 
 /// RAII depth guard for one resolution step.

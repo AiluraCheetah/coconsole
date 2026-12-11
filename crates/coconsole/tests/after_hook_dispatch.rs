@@ -280,9 +280,9 @@ mod regressions {
     }
 
     fn registry() -> FrozenServices {
-        let mut services = Services::new();
-        services.register(hook_fns::token::SERVICE).unwrap();
-        services.freeze()
+        crate::common::registry_with(|services| {
+            services.register(hook_fns::token::SERVICE).unwrap();
+        })
     }
 
     #[test]

@@ -357,10 +357,7 @@ mod tests {
 
     #[test]
     fn duplicate_and_foreign_cancellation_do_not_poison_another_waiter() {
-        // Cancellation is token-scoped: duplicate cancels and a cancel for a
-        // foreign token record nothing for other waiters, whose handoff is
-        // unaffected; the cancelled waiter still hands off as Cancelled once
-        // the slot is idle.
+        // Token-scoped cancellation: foreign/duplicate cancels record nothing.
         let slot = SingletonSlot::new();
         {
             let mut guard = slot.lock_state();

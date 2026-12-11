@@ -46,8 +46,16 @@ pub fn config() -> String {
 
 /// Registry holding only the shared `config` service.
 pub fn registry() -> FrozenServices {
+    registry_with(|services| {
+        services.register(config::SERVICE).unwrap();
+    })
+}
+
+/// Builds a frozen registry by running `register` over a fresh
+/// composition (service/hook descriptor registration for a scenario).
+pub fn registry_with(register: impl FnOnce(&mut Services)) -> FrozenServices {
     let mut services = Services::new();
-    services.register(config::SERVICE).unwrap();
+    register(&mut services);
     services.freeze()
 }
 

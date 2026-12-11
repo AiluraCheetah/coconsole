@@ -205,7 +205,6 @@ where
             edge_lease = None;
             let make = build.take().expect("singleton constructor runs once");
             build_fut = Some(Box::pin(make()));
-            // Loop to poll the construction future in this same poll.
         }
     })
 }

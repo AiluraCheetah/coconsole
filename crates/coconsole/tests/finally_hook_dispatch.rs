@@ -455,9 +455,9 @@ mod probes {
     }
 
     fn registry() -> FrozenServices {
-        let mut services = Services::new();
-        services.register(hooks::token::SERVICE).unwrap();
-        services.freeze()
+        crate::common::registry_with(|services| {
+            services.register(hooks::token::SERVICE).unwrap();
+        })
     }
 
     #[test]
