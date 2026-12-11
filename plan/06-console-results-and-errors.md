@@ -62,7 +62,7 @@ Stage 06 work extends what exists; it must not add a parallel output API.
 
 | Already implemented | Reserved wiring only | Not implemented |
 | --- | --- | --- |
-| `CommandOutcome`/`CommandError` contracts (`coconsole-core`) | `json` cargo feature (declared, serializes nothing) | `Console` facade beyond the minimal input read (06.04) |
+| `CommandOutcome`/`CommandError` contracts (`coconsole-core`) | `json` cargo feature (derived-output serializer since #19; machine consumption reserved) | `Console` facade beyond the minimal input read (06.04) |
 | Native-return normalization and text rendering (`crates/coconsole/src/text_output.rs`) | | terminal detection, styling |
 | Minimal `Console` stdin read over `ConsoleInput` (`crates/coconsole/src/console.rs`) | | |
 | Single process-result policy for standalone/hierarchical runs | | `CommandOutput` trait and derive |
@@ -280,7 +280,7 @@ output API is tracked here.
 | 06.07 | #16 | implemented | ANSI styling behind `Console` messages: per-role D34 precedence (machine > force variables > `ColorChoice` override > `NO_COLOR` > `CLICOLOR`/`TERM` > stream capability) over the 06.06 snapshot; level colors with reset before the terminator; raw writes and pipeline diagnostics unstyled; `ColorChoice::Machine` is facade-local staging until the P1 mode API (full machine disposition stays 06.13). Windows VT save/activate/restore only for composition-owned process streams (D35; workspace `unsafe_code` relaxed to `deny` with the VT module the single sanctioned site). Evidence: `console_streams` target extended with the per-variable precedence cases plus `cargo check --target x86_64-pc-windows-gnu` |
 | 06.08 | - | pending | Defect open: typed value erased before rendering (see Current state) |
 | 06.09 | #18 | implemented | Facade `CommandOutput` trait with `JSON_CAPABLE` associated constant and text rendering through the single pipeline (`normalize_command_output` seam for #17); intermediate `CommandResult` alias removed from core, facade surface, and planned-execution signatures (`Result<T, CommandError>`). Evidence: `command_output_trait` target (text-only rendering without serde, capability query and pre-handler guard at trait level, JSON-capable rendering) in default, `--no-default-features`, and `--features json` configurations, plus the `command-output`/`invalid-command-output`/`removed-command-result` macro fixtures. Machine-mode rejection wiring remains #20; the derive remains #19 |
-| 06.10 | - | pending | Derive unconditional |
+| 06.10 | #19 | implemented | Unconditional `CommandOutput` derive in `coconsole-macros` referencing the facade trait path: bare derive is text-only (`Display` text, capability `false`, no serializer in the graph), `#[coconsole(json)]` opts into JSON capability through the facade-gated serializer with the type's own `Serialize` impl; maintainer decision via coordinator 2026-12-11 recorded in SPEC-17. Evidence: `command_output_trait` derived-text case in default/`--no-default-features`/`--features json` configurations, `output-derive`/`output-derive-json`/`invalid-output-derive` macro fixtures, and the architecture guard asserting no serde in the minimal facade tree |
 | 06.11 | - | pending | `json` opt-in; truth table in Slices section |
 | 06.12 | - | pending | Blocked on ADR-15 package |
 | 06.13 | - | pending | Framing decided in ADR-15; diagnostics fold into the error document |

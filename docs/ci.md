@@ -38,8 +38,8 @@ GitHub's permission to run must still receive that permission; GitHub's
 authorization gate is not a path-filter outcome.
 
 The workflow uses the [development toolchain file](../rust-toolchain.toml).
-Default versus minimal checks distinguish feature sets (the reserved JSON
-feature, optional Tokio integration) and the dependency graph; the parser,
+Default versus minimal checks distinguish feature sets (the JSON
+serializer feature, optional Tokio integration) and the dependency graph; the parser,
 DI, macro diagnostics, and async execution paths are exercised by the
 workspace test suite and by the exact-diagnostic fixtures in the quality job. Use the documented
 [local quality commands](quality.md) to reproduce failures. A Markdown
