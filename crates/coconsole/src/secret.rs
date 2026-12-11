@@ -1,11 +1,10 @@
-//! Typed secret values and the pipeline redaction boundary (#26).
+//! Typed secret values and the pipeline redaction boundary.
 //!
-//! The facade owns the mechanism (D21/D23): this module defines the
+//! The facade owns the mechanism: this module defines the
 //! public [`Secret`] wrapper and the internal detection plumbing the
 //! single output pipeline consults at its normalization stage, before
 //! serialization and before any framework stream write. Core stays
-//! free of the mechanism, and 07.21 consumes this same facade
-//! mechanism later.
+//! free of the mechanism.
 
 use std::{error::Error, fmt};
 
@@ -16,9 +15,8 @@ use crate::native_return::{NativeValue, PreservedNative};
 
 /// The one fixed message of a classified typed-secret failure: a
 /// `general_failure` (exit 1) carrying no secret bytes, spelled
-/// identically in text mode and in the ADR-28 machine document
-/// (maintainer-confirmed spelling, 2026-12-11; no new error kind and
-/// no ADR-28 schema change).
+/// identically in text mode and in the machine document (no new error
+/// kind and no machine-document schema change).
 pub(crate) const SECRET_FAILURE_MESSAGE: &str = "typed secret reached command output";
 
 /// The redacted placeholder a [`Secret`] displays as, never the
@@ -26,7 +24,7 @@ pub(crate) const SECRET_FAILURE_MESSAGE: &str = "typed secret reached command ou
 const REDACTED_PLACEHOLDER: &str = "<redacted>";
 
 /// Builds the classified failure a typed secret reaching output maps
-/// to (D51).
+/// to.
 pub(crate) fn secret_failure() -> CommandError {
     CommandError::general(SECRET_FAILURE_MESSAGE)
 }
@@ -61,22 +59,22 @@ pub(crate) fn error_contains_typed_secret(error: &CommandError) -> bool {
     false
 }
 
-/// A typed secret value (D22/D23, #26).
+/// A typed secret value.
 ///
 /// Wrap a sensitive value in `Secret` when it flows through a handler
 /// result so the single output pipeline can refuse it at the
 /// normalization stage — before serialization and before any
-/// framework stream write (D23): an invocation whose handler returns
+/// framework stream write: an invocation whose handler returns
 /// a `Secret` (directly, as `Ok(Secret)`, as a preserved custom
 /// output carrying one, or as an error source) fails as a classified
 /// `general_failure` (exit 1) with the fixed message
 /// `typed secret reached command output` and emits no secret bytes
-/// on either stream, in text mode and as the one ADR-28 document in
-/// machine mode (D51). `Secret<T>` implements [`CommandOutput`] with
+/// on either stream, in text mode and as the one machine document in
+/// machine mode. `Secret<T>` implements [`CommandOutput`] with
 /// `JSON_CAPABLE = false`, and its text/JSON rendering, `Display`,
 /// and `Debug` never emit the wrapped value.
 ///
-/// This guarantee covers **typed values only** (D22). Documented
+/// This guarantee covers **typed values only**. Documented
 /// bypasses — values the framework cannot see as typed secrets —
 ///
 /// - a raw `String` (or any unwrapped value) returned by a handler;

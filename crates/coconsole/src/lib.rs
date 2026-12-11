@@ -51,7 +51,7 @@ pub use command_output::CommandOutput;
 
 /// Derives a [`CommandOutput`] implementation for a custom output type.
 ///
-/// The derive is unconditional (no feature gate, D54) and shares the
+/// The derive is unconditional (no feature gate) and shares the
 /// trait's name in the macro namespace. A bare derive is text-only:
 /// `render_text` delegates to the type's `Display` implementation,
 /// the `JSON_CAPABLE` constant is `false`, and no serializer enters
@@ -61,10 +61,7 @@ pub use command_output::CommandOutput;
 /// under the `json` feature); the type then also needs its own
 /// `serde::Serialize` implementation, and serde's grammar decides
 /// which fields serialize. Malformed helper use is a spanned
-/// compile error. Decision confirmed by the maintainer via the
-/// stage coordinator on 2026-12-11; see SPEC-17. Compiled examples
-/// live in the downstream macro fixtures and the facade
-/// `command_output_trait` tests.
+/// compile error.
 pub use coconsole_macros::CommandOutput;
 pub use composition_error::CompositionError;
 pub use console::{

@@ -1,12 +1,12 @@
 //! Custom command output via the facade-owned [`CommandOutput`] trait.
 //!
-//! The trait lives in the facade (D19): core (`coconsole-core`) stays
+//! The trait lives in the facade: core (`coconsole-core`) stays
 //! free of rendering and serialization, and one trait avoids duplicate
 //! text/JSON implementations per custom type. Custom types render text
 //! always; JSON capability is the associated constant
 //! [`CommandOutput::JSON_CAPABLE`], consultable on the type before any
-//! handler runs (D53). The derive that may generate implementations is
-//! separate work (#19) and is unconditional; this module adds no derive.
+//! handler runs. The derive that may generate implementations is
+//! separate work and is unconditional; this module adds no derive.
 
 /// Rendering contract for a custom command output type.
 ///
@@ -21,9 +21,9 @@
 /// struct Count(u32);
 ///
 /// impl CommandOutput for Count {
-///     fn render_text(&self) -> Option<String> {
-///         Some(format!("count: {}", self.0))
-///     }
+/// fn render_text(&self) -> Option<String> {
+/// Some(format!("count: {}", self.0))
+/// }
 /// }
 ///
 /// // Capability is queryable on the type, before any handler runs and
@@ -41,7 +41,7 @@ pub trait CommandOutput {
     /// wiring can consult it as `<T as CommandOutput>::JSON_CAPABLE`
     /// before constructing a value or running a handler; it is the
     /// single capability declaration the machine-mode guard and the
-    /// JSON payload capture both read (#20).
+    /// JSON payload capture both read.
     ///
     /// A type that sets this to `true` must return `Some` from
     /// [`render_json`](CommandOutput::render_json).
@@ -62,9 +62,9 @@ pub trait CommandOutput {
     /// unconditional and returns already-serialized text, so no serde
     /// type appears in this trait's signature: a text-only build never
     /// pulls a serializer into the graph, and an unconditional derive
-    /// (#19) generates the same implementation in every feature
+    /// generates the same implementation in every feature
     /// combination. Consuming this payload for machine output remains
-    /// behind the facade `json` feature (#11/#20); this trait only
+    /// behind the facade `json` feature; this trait only
     /// expresses the capability and the payload.
     fn render_json(&self) -> Option<String> {
         None

@@ -34,7 +34,7 @@ impl<D> RootApplication<D> {
     }
 
     /// Runs one synchronous command with an explicit per-call output
-    /// mode (SPEC-16, #20).
+    /// mode.
     ///
     /// The per-call layer outranks the reserved `--json` global flag
     /// and is itself outranked only by the selected leaf's
@@ -82,7 +82,7 @@ impl<D> RootApplication<D> {
     }
 
     /// Runs one command through the asynchronous path with an explicit
-    /// per-call output mode (SPEC-16, #20); precedence and failure
+    /// per-call output mode; precedence and failure
     /// behavior match [`run_with_output_mode`](Self::run_with_output_mode).
     pub async fn run_async_with_output_mode(self, mode: OutputMode) -> ExitCode {
         self.run_async_inner(Some(mode)).await
@@ -129,7 +129,7 @@ impl<D> RootApplication<D> {
     }
 
     /// Runs one command on a framework-owned Tokio runtime with an
-    /// explicit per-call output mode (SPEC-16, #20); precedence and
+    /// explicit per-call output mode; precedence and
     /// failure behavior match
     /// [`run_with_output_mode`](Self::run_with_output_mode).
     #[cfg(feature = "tokio")]
@@ -164,7 +164,7 @@ impl<D> RootApplication<D> {
     /// `tokio-multithread` feature.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(&mut self) {
-        // Declarative multithread opt-in (#308).
+        // Declarative multithread opt-in.
         self.application.tokio_flavor = TokioFlavor::MultiThread;
     }
 
@@ -199,7 +199,7 @@ impl<D> RootApplication<D> {
 
     /// Executes one command in-process with explicit arguments, captured
     /// framework output, and an explicit per-call output mode
-    /// (SPEC-16, #20); precedence and failure behavior match
+    ///; precedence and failure behavior match
     /// [`run_with_output_mode`](Self::run_with_output_mode). This is
     /// the captured shape in-process consumers and tests use instead
     /// of forging a `--json` argv token.

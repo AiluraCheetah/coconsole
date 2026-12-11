@@ -1,14 +1,11 @@
-//! Terminal-environment snapshot values (06.06, #15).
-//!
-//! Split out of `console.rs` for the file-size threshold; the
-//! public path stays `crate::console::TerminalEnvironment`.
+//! Terminal-environment snapshot values.
 
 /// The environment values styling needs, captured once at
 /// composition: `NO_COLOR`, `TERM`, `CLICOLOR`, `CLICOLOR_FORCE` and
-/// `FORCE_COLOR` (SPEC-16, substage 06.06 / #15).
+/// `FORCE_COLOR`.
 ///
 /// Each value is the variable's raw value; precedence over them is
-/// decided by styling (06.07, `styling_decision`), not here.
+/// decided by styling (`styling_decision`), not here.
 /// `None` means the variable
 /// was absent — or, on the process path, was not valid Unicode —
 /// while `Some("")` is a present-but-empty variable and stays

@@ -1,29 +1,19 @@
-//! Structured machine error document (#22 / 06.12, decision package P3).
+//! Structured machine error document.
 //!
 //! The facade owns the document type and its mapping from core
-//! `CommandError` (D21): `coconsole-core` stays serialization-free and
-//! this module builds the whole document from the core contracts. The
-//! framing, schema, and governance recorded here are the P3 decision
-//! (maintainer, via the stage coordinator, 2026-12-11), filed as the
-//! ADR-28 proposal in `docs/decisions/` and restated in SPEC-17: in
+//! `CommandError`: `coconsole-core` stays serialization-free and
+//! this module builds the whole document from the core contracts. In
 //! machine mode a failure emits exactly one versioned JSON document as
 //! the whole stderr payload, diagnostics and secondary failures fold
-//! into it (D5), and the `version` field is a semver string (D20).
+//! into it, and the `version` field is a semver string.
 //!
 //! Mode *activation* (how an invocation resolves to machine rendering)
-//! is owned by #20; this module only defines the document, the mapping,
-//! and the payload rendering the single output pipeline emits.
+//! lives with the pipeline; this module only defines the document, the
+//! mapping, and the payload rendering.
 //!
-//! The facade serializer from #49 (`serialize_json`, serde-backed) was
-//! evaluated for this document during the ordered #47 -> #49 -> #48
-//! integration and deliberately not adopted: it exists only under the
-//! `json` feature (without serde's `derive` feature), while this
-//! document must render byte-identically in both feature
-//! configurations — the `machine_output` gate runs with and without
-//! `json`. Adopting it would force a dual serializer path or
-//! feature-gating this public type, so the deterministic
-//! feature-independent serializer below stays, pinned by exact-string
-//! tests in both configurations.
+//! Rendering is hand-written and feature-independent, so the document
+//! is byte-identical with and without the `json` feature, pinned by
+//! exact-string tests in both configurations.
 
 use std::error::Error;
 
@@ -160,7 +150,7 @@ impl MachineSecondaryFailure {
 }
 
 /// One folded diagnostic: an auxiliary message carried into the
-/// document instead of mixing into the machine stream (D5).
+/// document instead of mixing into the machine stream.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MachineDiagnostic {
     level: MessageLevel,
@@ -194,14 +184,14 @@ impl MachineDiagnostic {
 /// use coconsole::{CommandError, MachineErrorDocument};
 ///
 /// let document =
-///     MachineErrorDocument::new(Some(&CommandError::general("boom")), &[], &[]);
+/// MachineErrorDocument::new(Some(&CommandError::general("boom")), &[], &[]);
 ///
 /// assert_eq!(document.version(), "1.0.0");
 /// assert_eq!(
-///     document.render_json(),
-///     "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
-///      \"message\":\"boom\",\"exit_code\":1},\
-///      \"secondary_failures\":[],\"diagnostics\":[]}"
+/// document.render_json(),
+/// "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+/// \"message\":\"boom\",\"exit_code\":1},\
+/// \"secondary_failures\":[],\"diagnostics\":[]}"
 /// );
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -212,7 +202,7 @@ pub struct MachineErrorDocument {
 }
 
 impl MachineErrorDocument {
-    /// The initial schema version, a semver string (D20).
+    /// The initial schema version, a semver string.
     ///
     /// Governance (P3): a major bump removes, renames, or retypes a
     /// field; a minor bump adds optional fields; a patch changes no
@@ -226,7 +216,7 @@ impl MachineErrorDocument {
     ///
     /// Pass `None` as the primary when no primary failure exists but
     /// secondaries do: the document then carries `"error":null` and
-    /// the first secondary fixes the exit status (SPEC-15, #209).
+    /// the first secondary fixes the exit status.
     pub fn new(
         primary: Option<&CommandError>,
         secondary: &[SecondaryFailure],

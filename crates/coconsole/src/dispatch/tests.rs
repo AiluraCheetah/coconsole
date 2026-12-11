@@ -308,7 +308,7 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
 
 #[test]
 fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
-    // Async counterpart of the synchronous pin above (#312):
+    // Async counterpart of the synchronous pin above:
     // `invoke_async` binds globals before resolving or running the
     // handler, so the binding failure is primary, no before or
     // after hook and no handler runs, yet dispatch still advances
@@ -359,7 +359,7 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
 #[test]
 fn globals_binding_failure_precedes_missing_sync_adapter() {
     // Synchronous dispatch binds globals before the mode check,
-    // exactly like the asynchronous path (#215): the binding
+    // exactly like the asynchronous path: the binding
     // failure stays primary even with no synchronous adapter.
     let input = Invocation::default();
     let flags = generated_globals(&[], bind_fails);
@@ -813,7 +813,7 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
     // dispatch must return the typed failure as the primary outcome
     // instead of panicking, skip the handler and the after hooks (no
     // handler outcome exists), still run the finally hooks, and report
-    // the Finally phase (#305).
+    // the Finally phase.
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
     assert!(context.set_phase(LifecyclePhase::After));
@@ -841,7 +841,7 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
 
 #[test]
 fn failed_handler_phase_transition_is_primary_and_still_finalizes_async() {
-    // Same forced transition failure on the asynchronous path (#305).
+    // Same forced transition failure on the asynchronous path.
     let input = Invocation::default();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     assert!(context.set_phase(LifecyclePhase::After));

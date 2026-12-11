@@ -315,7 +315,7 @@ fn secondary_failure_reporting_contract() {
     assert_eq!(take_calls(), Vec::<String>::new());
 
     // H. Previous behavior preserved: the plain executor keeps its
-    // pre-#209 signature and primary outcome (Ok with the returned
+    // prior signature and primary outcome (Ok with the returned
     // value) even when finalizers fail.
     let set = Hooks::compose(|hooks| hooks.register(hooks::failing_finally_one::HOOK)).unwrap();
     let app = Application::new("tool")

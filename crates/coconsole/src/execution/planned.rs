@@ -40,7 +40,7 @@ pub fn run_planned<P, S, T>(
 where
     P: Plan,
 {
-    // Runtime-owned planned pipeline (#224).
+    // Runtime-owned planned pipeline.
     let plan = prepare()?;
     match planned_decision(&plan, authorization)? {
         PlannedDecision::Simulate => Ok(PlannedOutcome::Simulated(simulate(&plan)?)),

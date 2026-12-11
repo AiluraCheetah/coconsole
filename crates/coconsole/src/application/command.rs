@@ -14,7 +14,7 @@ impl CommandApplication {
     }
 
     /// Runs one synchronous leaf with an explicit per-call output mode
-    /// (SPEC-16, #20); precedence and failure behavior match
+    ///; precedence and failure behavior match
     /// [`RootApplication::run_with_output_mode`].
     pub fn run_with_output_mode(self, mode: OutputMode) -> ExitCode {
         self.run_inner(Some(mode))
@@ -76,7 +76,7 @@ impl CommandApplication {
     }
 
     /// Runs one leaf through the asynchronous path with an explicit
-    /// per-call output mode (SPEC-16, #20); precedence and failure
+    /// per-call output mode; precedence and failure
     /// behavior match [`RootApplication::run_async_with_output_mode`].
     pub async fn run_async_with_output_mode(self, mode: OutputMode) -> ExitCode {
         self.run_async_inner(Some(mode)).await
@@ -108,7 +108,7 @@ impl CommandApplication {
     }
 
     /// Runs one leaf on a framework-owned Tokio runtime with an
-    /// explicit per-call output mode (SPEC-16, #20); precedence and
+    /// explicit per-call output mode; precedence and
     /// failure behavior match
     /// [`RootApplication::run_tokio_with_output_mode`].
     #[cfg(feature = "tokio")]
@@ -138,7 +138,7 @@ impl CommandApplication {
     /// `tokio-multithread` feature.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(&mut self) {
-        // Declarative multithread opt-in (#308).
+        // Declarative multithread opt-in.
         self.application.tokio_flavor = TokioFlavor::MultiThread;
     }
 
@@ -173,7 +173,7 @@ impl CommandApplication {
 
     /// Executes one leaf in-process with explicit arguments, captured
     /// framework output, and an explicit per-call output mode
-    /// (SPEC-16, #20); precedence and failure behavior match
+    ///; precedence and failure behavior match
     /// [`RootApplication::try_run_with_args_and_output_mode`].
     pub fn try_run_with_args_and_output_mode<I, T>(
         &self,

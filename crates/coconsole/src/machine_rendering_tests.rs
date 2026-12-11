@@ -1,4 +1,4 @@
-//! Pipeline machine-rendering pins (#22 / 06.12, ADR-28 proposal).
+//! Pipeline machine-rendering pins.
 //!
 //! Split out of `text_output` tests following the
 //! `secondary_failure_reporting_tests` precedent: these cases pin the
@@ -22,7 +22,7 @@ fn secondary(phase: LifecyclePhase, error: CommandError) -> SecondaryFailure {
 
 #[test]
 fn machine_failure_writes_one_versioned_document_and_keeps_primary_code() {
-    // P3 (ADR-28 proposal): in machine rendering a primary failure
+    // In machine rendering a primary failure
     // plus folded secondaries and diagnostics is one JSON document
     // as the whole stderr payload, terminated once; stdout stays
     // untouched and the primary code stands.
@@ -84,9 +84,9 @@ fn machine_secondaries_without_primary_emit_null_error_and_first_secondary_code(
 
 #[test]
 fn machine_validated_custom_code_keeps_its_code_after_one_document() {
-    // 06.14: custom codes are validated at construction, so the
+    // custom codes are validated at construction, so the
     // code in the one document is the process status — no
-    // post-document collapse and no second stderr line (the #48
+    // post-document collapse and no second stderr line (the
     // interim collapse is removed). Out-of-range codes such as the
     // former 300 cannot be constructed; see `output_failures`.
     let mut stdout: Vec<u8> = Vec::new();
@@ -112,7 +112,7 @@ fn machine_validated_custom_code_keeps_its_code_after_one_document() {
 
 #[test]
 fn machine_success_suppresses_folded_diagnostics() {
-    // SPEC-16 routing table, machine-success cell (06.13): no error
+    // Machine-success cell: no error
     // document exists to fold into on success, so diagnostics handed
     // to the pipeline are suppressed — never written to either
     // stream — and the success payload still reaches stdout.

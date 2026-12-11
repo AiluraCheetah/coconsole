@@ -1,8 +1,6 @@
-//! Typed native returns preserved to the output layer (06.08, #17;
-//! 06.09, #18).
+//! Typed native returns preserved to the output layer.
 //!
-//! Split out of `text_output` (the single output pipeline) without
-//! changing the pipeline: this module is its normalization stage for
+//! This module is the single output pipeline's normalization stage for
 //! handler returns. A typed value is preserved by Rust type identity,
 //! never stringified, and custom [`CommandOutput`] values normalize
 //! through [`normalize_command_output`] at this same stage. The items
@@ -20,14 +18,14 @@ use crate::core_contracts::{error::CommandError, outcome::CommandOutcome};
 use crate::command_output::CommandOutput;
 use crate::text_output::OutputMode;
 
-/// A typed handler value preserved to the output layer (06.08, #17).
+/// A typed handler value preserved to the output layer.
 ///
 /// Preservation is by Rust type identity, never by stringification: a
 /// successful `ExitCode` stays a status, a `String` stays verbatim
 /// text (termination is the text rendering stage's policy, applied by
 /// [`PreservedNative::into_outcome`]), and `()` and an empty `String`
 /// stay silent. This is the internal seam the generated adapters
-/// compile-check against; the public `CommandOutput` trait (#18)
+/// compile-check against; the public `CommandOutput` trait
 /// normalizes custom values through [`normalize_command_output`].
 #[doc(hidden)]
 #[derive(Debug)]
@@ -41,7 +39,7 @@ pub enum PreservedNative {
     /// A classified failure.
     Failure(CommandError),
     /// A custom [`CommandOutput`] payload preserved unstringified
-    /// (#18/#20): the text rendering and, when the type is
+    /// The text rendering and, when the type is
     /// JSON-capable, its serialized JSON payload, captured at the
     /// normalization stage before any stream write.
     Custom {
@@ -69,7 +67,7 @@ impl PartialEq for PreservedNative {
     }
 }
 
-/// Binary reduction of a native `ExitCode` return (06.14, D25):
+/// Binary reduction of a native `ExitCode` return:
 /// `SUCCESS` stays success and every non-zero code becomes general
 /// failure. Specific codes are lost by design; classified failures
 /// are unaffected — a validated `CommandError::custom` keeps its
@@ -83,8 +81,8 @@ pub(crate) fn binary_exit_code(code: ExitCode) -> ExitCode {
 }
 
 impl PreservedNative {
-    /// Text-mode outcome for this preserved value (06.08 termination,
-    /// owned here; 06.14 binary `ExitCode` reduction, D25): a
+    /// Text-mode outcome for this preserved value (termination,
+    /// owned here; binary `ExitCode` reduction): a
     /// non-empty text is written verbatim with exactly one trailing
     /// `\n` added only when missing; silent values write nothing; a
     /// status writes nothing and becomes the binary exit status.
@@ -104,16 +102,11 @@ impl PreservedNative {
         }
     }
 
-    /// Machine-mode outcome for this preserved value (06.11, SPEC-17
-    /// truth table; 06.14 binary `ExitCode` reduction, D25 — the same
-    /// reduction as the text path): `()`/`ExitCode` emit no machine payload, a native
+    /// Machine-mode outcome for this preserved value (the same binary
+    /// `ExitCode` reduction as the text path): `()`/`ExitCode` emit no machine payload, a native
     /// `String` is verbatim, and a JSON-capable custom value emits its
     /// JSON payload. Payloads are terminated exactly once (added only
-    /// when missing) — the final framing ratified by the maintainer
-    /// via the stage coordinator on 2026-12-11 (06.13, #23), with the
-    /// ADR-28 error document (#22) as the failure-side framing;
-    /// ADR-28 remains Proposed and its acceptance is a maintainer
-    /// merge-time act. Help/version display text never reaches
+    /// when missing). Help/version display text never reaches
     /// this stage.
     /// A text-only custom payload that somehow reaches rendering
     /// (the generated-adapter guard normally rejects it before the
@@ -148,12 +141,12 @@ fn terminate_once(mut text: String) -> String {
 }
 
 /// Normalization stage for a custom [`CommandOutput`] value on the text
-/// path (#18 / 06.09): borrows the typed value for its text payload,
+/// path: borrows the typed value for its text payload,
 /// terminates that payload once (`None` stays silent), and yields the
 /// same core outcome native returns normalize to, so rendering still
 /// goes through the single pipeline below — never a parallel path.
 ///
-/// This is the seam typed-preservation work (#17) rebases onto: it is
+/// This is the seam typed-preservation work rebases onto: it is
 /// the text-path normalization of a `CommandOutput` value, while JSON
 /// preservation of the typed value itself attaches at this same stage
 /// before any stringification.
@@ -165,7 +158,7 @@ pub fn normalize_command_output<T: CommandOutput>(value: T) -> CommandOutcome<St
     }
 }
 
-/// Preservation stage for a custom [`CommandOutput`] value (#18/#20):
+/// Preservation stage for a custom [`CommandOutput`] value:
 /// captures both renderings unstringified — the text payload and, only
 /// when the type declares JSON capability, its serialized JSON payload
 /// — so the single pipeline can select per resolved mode at rendering
@@ -184,12 +177,12 @@ pub fn normalize_command_output_preserved<T: CommandOutput>(value: T) -> Preserv
 }
 
 /// The classified rejection for a text-only custom output selected in
-/// machine mode (D16): a general failure (exit 1).
+/// machine mode: a general failure (exit 1).
 fn text_only_output_rejection() -> CommandError {
     CommandError::general("custom output has no JSON capability for machine mode")
 }
 
-/// Single machine-capability authority for handler returns (#20):
+/// Single machine-capability authority for handler returns:
 /// whether a return type may be selected in machine mode, consultable
 /// on the type before any handler runs. Custom types delegate to
 /// their public [`CommandOutput::JSON_CAPABLE`] declaration — the
@@ -229,11 +222,11 @@ impl<V: MachineCapable> MachineCapable for Result<V, CommandError> {
 /// Implemented by the facade for `()`, `String` and `ExitCode`. The
 /// doc-hidden internal seam also lets a text-only custom type render
 /// through preservation (see the `command_output` target); custom
-/// values using the public `CommandOutput` trait (#18) normalize
+/// values using the public `CommandOutput` trait normalize
 /// through [`normalize_command_output`] instead.
 #[doc(hidden)]
 pub trait NativeValue {
-    /// Whether this value carries a typed secret (#26): the internal
+    /// Whether this value carries a typed secret: the internal
     /// detection marker the pipeline reads at normalization, before
     /// any rendering is captured. `Secret<T>` sets it; a custom
     /// output type carrying a `Secret` declares it on its own manual
@@ -248,10 +241,10 @@ pub trait NativeValue {
 
 /// A compatible handler return: a native value, or
 /// `Result<T, CommandError>` where `T` is a native value. No other
-/// error type is compatible (D27).
+/// error type is compatible.
 #[doc(hidden)]
 pub trait NativeReturn {
-    /// Whether this return carries a typed secret (#26), propagated
+    /// Whether this return carries a typed secret, propagated
     /// from the success value's [`NativeValue::CONTAINS_SECRET`].
     const CONTAINS_SECRET: bool;
 
@@ -337,7 +330,7 @@ pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
 /// generated adapter. The compatible shapes are `()`, `String`,
 /// `ExitCode`, `Result<T, CommandError>` of those, and any user type
 /// implementing the internal [`NativeValue`] seam; custom values
-/// using the public `CommandOutput` trait (#18) normalize through
+/// using the public `CommandOutput` trait normalize through
 /// [`normalize_command_output`] at the same stage. Native returns
 /// keep boxing raw (the Stage 05 erasure chain tests pin); a custom
 /// seam type boxes its preserved form so the erased pipeline can
@@ -350,10 +343,10 @@ pub fn invoke_native<T: NativeReturn + MachineCapable + 'static>(
 }
 
 /// Like [`invoke_native`], but for an invocation whose resolved mode
-/// is machine (#20): a return type without JSON capability is rejected
+/// is machine: a return type without JSON capability is rejected
 /// before the handler closure is evaluated, so the handler never runs
-/// (D16). The capability is the return type's associated constant,
-/// consultable without an instance. A secret-carrying return (#26) is
+///. The capability is the return type's associated constant,
+/// consultable without an instance. A secret-carrying return is
 /// exempt from this pre-handler rejection: its handler runs and the
 /// invocation fails at normalization with the fixed secret message.
 #[doc(hidden)]
@@ -361,7 +354,7 @@ pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
     mode: OutputMode,
     handler: impl FnOnce() -> Result<T, CommandError>,
 ) -> Result<Box<dyn Any>, CommandError> {
-    // A secret-carrying return is exempt (#26): it is not rejected
+    // A secret-carrying return is exempt: it is not rejected
     // pre-handler for lacking JSON capability, so detection stays at
     // normalization with the one fixed secret message in both modes.
     if mode.is_machine() && !<T as MachineCapable>::JSON_CAPABLE && !T::CONTAINS_SECRET {
@@ -384,7 +377,7 @@ pub async fn invoke_native_async<
 /// Asynchronous counterpart of [`invoke_native_with_mode`]; the guard
 /// runs before the handler closure evaluates, so an async text-only
 /// return in machine mode never constructs the handler future. As in
-/// the synchronous form, a secret-carrying return (#26) is exempt and
+/// the synchronous form, a secret-carrying return is exempt and
 /// fails at normalization with the fixed secret message.
 #[doc(hidden)]
 pub async fn invoke_native_async_with_mode<
@@ -428,7 +421,7 @@ pub async fn invoke_native_async_erased<T: 'static, F: Future<Output = Result<T,
 }
 
 fn box_native_return<T: NativeReturn + 'static>(value: T) -> Box<dyn Any> {
-    // Typed-secret boundary (#26, D23): only the success form is
+    // Typed-secret boundary: only the success form is
     // replaced by the fixed secret failure, here at normalization and
     // before any rendering is written. A genuine `Err` from a
     // `Result<Secret<_>, CommandError>` return keeps its own failure

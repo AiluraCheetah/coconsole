@@ -1,4 +1,4 @@
-//! Windows VT activation, with save/restore (D35, #16).
+//! Windows VT activation, with save/restore.
 //!
 //! Enabling ANSI output on a Windows console mutates the console
 //! mode — the one documented exception to the facade's

@@ -1,7 +1,7 @@
 //! Native text outcomes and the portable process exit boundary.
 //!
 //! Every framework text write runs through the single output pipeline in
-//! this module (#10 / 06.02): normalization of the dispatch result, then
+//! this module: normalization of the dispatch result, then
 //! rendering and stream write with secondary-failure reporting, then the
 //! process status those stages decide. There is no second rendering
 //! path: the process entry point and the in-process captured entry
@@ -9,13 +9,13 @@
 //! write failure at the boundary surfaces.
 //!
 //! Typed native values reach the normalization stage preserved
-//! (06.08, #17) as a [`PreservedNative`]: a non-`String` success such as
+//! as a [`PreservedNative`]: a non-`String` success such as
 //! an `ExitCode` arrives as a status, never stringified. The
 //! doc-hidden `__internal` `NativeValue`/`NativeReturn` seam is the
 //! compile-time bound generated adapters check against; it is not the
-//! public `CommandOutput` trait (#18), whose values normalize through
+//! public `CommandOutput` trait, whose values normalize through
 //! [`normalize_command_output`] at this same stage. The typed-secret
-//! redaction boundary (06.16, #26) sits at the same normalization
+//! redaction boundary sits at the same normalization
 //! stage, before any stream write: a [`Secret`](crate::Secret) reaching
 //! this stage fails the invocation instead of rendering.
 
@@ -63,11 +63,11 @@ pub fn render_text(
 /// Returns the process status for a classified error's code.
 ///
 /// Standard codes are `1`/`2` and custom codes are validated at
-/// construction against the per-platform range (06.14, D24-D26),
+/// construction against the per-platform range,
 /// so every code a `CommandError` can carry is representable as a
 /// `u8`; no late rejection or collapse remains at rendering.
 fn validated_exit_code(code: u16) -> ExitCode {
-    ExitCode::from(u8::try_from(code).expect("error codes are validated at construction (06.14)"))
+    ExitCode::from(u8::try_from(code).expect("error codes are validated at construction"))
 }
 
 /// Lowercase label naming the phase a secondary failure came from.
@@ -84,10 +84,10 @@ pub(crate) fn phase_label(phase: LifecyclePhase) -> &'static str {
 /// `\n`: added when missing, never doubled when present, so an empty
 /// text is a single blank line and interior bytes pass unchanged.
 ///
-/// This is the message-termination policy (06.05); it belongs to the
+/// This is the message-termination policy; it belongs to the
 /// pipeline so `Console` messages and the pipeline's own primary and
 /// secondary diagnostics terminate identically. It does not cover
-/// native returns, whose termination is a separate policy (06.08).
+/// native returns, whose termination is a separate policy.
 fn write_terminated_message(stderr: &mut impl Write, text: &str) -> io::Result<()> {
     stderr.write_all(text.as_bytes())?;
     if !text.ends_with('\n') {
@@ -96,7 +96,7 @@ fn write_terminated_message(stderr: &mut impl Write, text: &str) -> io::Result<(
     Ok(())
 }
 
-/// SGR color prefix per message level (06.07, #16): the styling
+/// SGR color prefix per message level: the styling
 /// the facade renderer adds when the stderr role is styled.
 fn level_color(level: MessageLevel) -> &'static str {
     match level {
@@ -107,22 +107,19 @@ fn level_color(level: MessageLevel) -> &'static str {
 }
 
 /// Routes one text message by level and writes it, terminated once,
-/// to the diagnostics sink (06.05, SPEC-16 routing table).
+/// to the diagnostics sink.
 ///
 /// In text mode every level is a diagnostic, so info, warning and
 /// error all land on stderr, whatever the invocation result; the
 /// primary-results sink is never touched. Machine-mode disposition
-/// is recorded in the SPEC-16 table and implemented (06.13, #23;
-/// maintainer decision via the stage coordinator 2026-12-11 —
-/// ADR-28 remains Proposed, acceptance a maintainer merge-time
-/// act) at the `Console::message` capture seam, not here: during a
+/// is implemented at the `Console::message` capture seam, not here: during a
 /// machine-mode invocation messages are captured per invocation
 /// for folding into the versioned error document (suppressed on
 /// success) and never reach this write path. The facade-local
-/// `Machine` styling choice (06.07) guarantees no ANSI on this
+/// `Machine` styling choice guarantees no ANSI on this
 /// path either way.
 ///
-/// When `styled` is set (the facade's D34 decision for the stderr
+/// When `styled` is set (the facade's decision for the stderr
 /// role), the text is wrapped in the level color and reset before
 /// the single terminator; an empty (or newline-only) message stays
 /// a plain blank line, with no escape codes around nothing.
@@ -135,7 +132,7 @@ pub(crate) fn write_text_message(
     if styled {
         let core = text.strip_suffix('\n').unwrap_or(text);
         // A core of only line breaks styles nothing: no escape
-        // codes around blank lines (covers "\n\n", "\r\n", ...).
+        // codes around blank lines (covers "\n\n", "\r\n",...).
         if !core.chars().all(|c| c == '\n' || c == '\r') {
             stderr.write_all(level_color(level).as_bytes())?;
             stderr.write_all(core.as_bytes())?;
@@ -147,7 +144,7 @@ pub(crate) fn write_text_message(
 }
 
 /// Output mode selected for one invocation at the execution boundary
-/// (SPEC-16, #20): text unless a layer selects machine.
+/// Text unless a layer selects machine.
 ///
 /// Resolution precedence, highest first: the command layer
 /// (`#[command(machine = false)]`), then per-call `OutputMode`, then
@@ -163,7 +160,7 @@ pub enum OutputMode {
     #[default]
     Text,
     /// Machine-readable output: success payloads follow the
-    /// return-shape truth table in SPEC-17 (no payload for
+    /// return-shape truth table (no payload for
     /// `()`/`ExitCode`, verbatim native `String`, JSON payload for a
     /// JSON-capable custom [`CommandOutput`](crate::CommandOutput));
     /// failures emit the one versioned structured error document.
@@ -180,16 +177,14 @@ impl OutputMode {
 /// Which rendering of the single pipeline an invocation selected.
 ///
 /// Text is the default every existing entry point uses. Machine
-/// rendering is the stage the P3 structured-error document (#22,
-/// ADR-28 proposal) attaches to, together with the #20 success
-/// truth table: mode *activation* — resolving text versus machine
-/// for one invocation — is owned by #20 and selects this rendering
-/// at the execution boundary. Parse failures and help/version never
-/// reach this stage in machine rendering (P3 decision: they stay on
-/// the text path).
+/// rendering is the stage the structured-error document attaches to,
+/// together with the success truth table: mode *activation* — resolving
+/// text versus machine for one invocation — selects this rendering at
+/// the execution boundary. Parse failures and help/version never reach
+/// this stage in machine rendering (they stay on the text path).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PipelineRendering {
-    /// Human text on stdout/stderr (current behavior, unchanged).
+    /// Human text on stdout/stderr.
     Text,
     /// Machine rendering: a failure emits the one versioned structured
     /// error document on stderr; success emits no document.
@@ -216,7 +211,7 @@ impl From<OutputMode> for PipelineRendering {
 /// the primary outcome is not a failure (success or explicit exit) but
 /// secondaries exist, the first secondary fixes the process status. A
 /// native `ExitCode` explicit-exit status is reduced to binary
-/// success/failure here (06.14, D25); classified codes (standard or
+/// success/failure here; classified codes (standard or
 /// validated custom) keep their value.
 pub(crate) fn render_text_with_secondary(
     result: CommandOutcome<String>,
@@ -237,7 +232,7 @@ pub(crate) fn render_text_with_secondary(
 /// The pipeline's rendering stage under an explicit rendering.
 ///
 /// Text rendering is exactly [`render_text_with_secondary`]'s behavior.
-/// Machine rendering differs only on failure (P3/ADR-28 proposal): the
+/// Machine rendering differs only on failure: the
 /// primary failure (if any), every secondary failure, and the folded
 /// diagnostics become one [`MachineErrorDocument`] written once to
 /// stderr and terminated once, so the whole stderr stream is that one
@@ -246,7 +241,7 @@ pub(crate) fn render_text_with_secondary(
 /// secondaries no document exists and machine rendering is the text
 /// success rendering. Status precedence is unchanged: a primary
 /// failure keeps its code, otherwise the first secondary fixes it.
-/// Custom codes were validated at construction (06.14), so the
+/// Custom codes were validated at construction, so the
 /// status the document reports is the status the process returns:
 /// no post-document collapse and never a second stderr line.
 pub(crate) fn render_with_secondary_and_rendering(
@@ -257,7 +252,7 @@ pub(crate) fn render_with_secondary_and_rendering(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
-    // Secondary-failure precedence (#209, SPEC-15/SPEC-17).
+    // Secondary-failure precedence (see module doc).
     let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
     if rendering == PipelineRendering::Machine && (primary_is_failure || !secondary.is_empty()) {
         if let CommandOutcome::Success(text) = &result {
@@ -269,7 +264,7 @@ pub(crate) fn render_with_secondary_and_rendering(
         stderr.write_all(rendered.as_bytes())?;
         stderr.write_all(b"\n")?;
         // Every code in the document was validated at construction
-        // (06.14), so the reported status is returned directly: no
+        //, so the reported status is returned directly: no
         // collapse, and no second stderr line can follow the one
         // document.
         return Ok(match primary {
@@ -289,7 +284,7 @@ pub(crate) fn render_with_secondary_and_rendering(
             Ok(ExitCode::SUCCESS)
         }
         // Native ExitCode returns reduce to binary success/failure
-        // (06.14, D25) in both renderings; the conversion in the
+        // in both renderings; the conversion in the
         // normalization stage already reduced preserved returns, and
         // reducing again here keeps directly constructed explicit
         // exits on the same rule.
@@ -313,14 +308,14 @@ pub(crate) fn render_with_secondary_and_rendering(
     code
 }
 
-/// Normalization stage of the single output pipeline (#10 / 06.02): maps
+/// Normalization stage of the single output pipeline: maps
 /// the dispatch result to the core outcome. Display text is already
 /// formatted and passes verbatim; a returned native value is normalized
 /// by type identity; an `Err` is already classified. This is the sole
 /// conversion site — the process and captured entry points below share
 /// it, so their rendering cannot diverge. Typed native values are
-/// preserved here before this conversion (06.08); the typed-secret
-/// redaction boundary (06.16, #26) applies at the same stage, before
+/// preserved here before this conversion; the typed-secret
+/// redaction boundary applies at the same stage, before
 /// any stream write, replacing a secret-carrying failure with the
 /// fixed secret failure (see `secret`).
 fn normalize_sync_outcome(
@@ -329,7 +324,7 @@ fn normalize_sync_outcome(
 ) -> CommandOutcome<String> {
     match result {
         // Display text (help/version) is the recorded exception: it
-        // stays display text on stdout under every rendering (D17)
+        // stays display text on stdout under every rendering
         // and never reaches machine normalization.
         Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
         Ok(SyncOutcome::Returned(value)) => {
@@ -340,19 +335,19 @@ fn normalize_sync_outcome(
             }
         }
         // A classified failure whose source chain carries a typed
-        // secret is replaced by the fixed secret failure (#26)
+        // secret is replaced by the fixed secret failure
         // before any stream write, in either rendering.
         Err(error) => CommandOutcome::Failure(crate::secret::replace_secret_failure(error)),
     }
 }
 
-/// The single output pipeline (#10 / 06.02): normalization first, then
+/// The single output pipeline: normalization first, then
 /// rendering and stream write (including secondary-failure reporting),
 /// yielding the process status those stages decide. Entry points differ
 /// only in sink binding and in how an `io` failure at this boundary is
 /// surfaced; no other code renders a native outcome.
 /// The single pipeline under an explicit rendering and folded
-/// diagnostics: the seam mode activation (#20) selects machine
+/// diagnostics: the seam mode activation selects machine
 /// rendering through, without a second pipeline. The text entry
 /// points below delegate here with `PipelineRendering::Text` and no
 /// diagnostics, preserving their exact previous behavior.
@@ -376,7 +371,7 @@ pub(crate) fn run_text_pipeline_with_rendering(
 
 /// Applies the process result policy including secondary after/finally
 /// failures under an explicit rendering and folded diagnostics (the
-/// mode activation wiring, #20): the primary outcome is rendered
+/// mode activation wiring): the primary outcome is rendered
 /// first, secondaries follow on stderr in deterministic order, and
 /// the exit status follows the secondary-failure precedence rule
 /// (see [`render_text_with_secondary`]).
@@ -386,7 +381,7 @@ pub(crate) fn write_process_result_full_with_rendering(
     diagnostics: &[MachineDiagnostic],
     rendering: PipelineRendering,
 ) -> ExitCode {
-    // Secondary-failure precedence (#209).
+    // Secondary-failure precedence.
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
     match run_text_pipeline_with_rendering(
@@ -412,7 +407,7 @@ pub(crate) fn write_process_result_full_with_rendering(
 
 /// Renders a process result into captured buffers instead of process
 /// streams, for in-process execution, under an explicit rendering
-/// and folded diagnostics (the mode activation wiring, #20).
+/// and folded diagnostics (the mode activation wiring).
 pub(crate) fn render_captured_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],

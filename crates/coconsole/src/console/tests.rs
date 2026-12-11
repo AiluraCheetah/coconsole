@@ -1,4 +1,7 @@
+use super::styling::styling_decision;
+use super::vt_activation::VtRestore;
 use super::*;
+use std::io;
 
 fn capabilities(
     terminal: bool,
@@ -77,7 +80,7 @@ fn explicit_override_beats_no_color_clicolor_term_and_pipe_state() {
 
 #[test]
 fn no_color_presence_alone_forces_off() {
-    // Present-but-empty NO_COLOR is still present (06.06).
+    // Present-but-empty NO_COLOR is still present.
     let caps = capabilities(true, Some(""), None, None, None, None);
     assert!(!decide(&caps, ColorChoice::Auto, true));
 }
@@ -111,7 +114,7 @@ fn injected_streams_are_not_process_owned() {
 
 #[test]
 fn vt_activation_never_fires_for_injected_streams() {
-    // The D35 gate: without composition ownership there is no
+    // The ownership gate: without composition ownership there is no
     // activation on any platform, so injected-stream tests can
     // never mutate a real console mode.
     let restore = VtRestore::enable(false, true, true);

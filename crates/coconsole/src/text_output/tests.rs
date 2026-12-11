@@ -211,7 +211,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
 
 #[test]
 fn text_messages_route_every_level_to_the_diagnostics_sink_terminated_once() {
-    // The 06.05 routing table, text column: info, warning and
+    // The routing table, text column: info, warning and
     // error are all diagnostics, so the helper writes each level
     // to the diagnostics sink it is handed, terminated exactly
     // once (added when missing, kept when present).

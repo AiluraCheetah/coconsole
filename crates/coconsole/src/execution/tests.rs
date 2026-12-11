@@ -218,7 +218,7 @@ fn before_hook_failure_finalizes_and_skips_handler() {
 
 #[test]
 fn dropped_diagnostics_surface_as_terminated_lines() {
-    // 06.13/#23 (Kodus finding on PR #55): the non-rendering public
+    // The non-rendering public
     // executors discard the _full tuple's diagnostics element, so
     // surface_dropped_diagnostics writes them as plain terminated
     // lines — the pre-capture write-through visibility — instead
