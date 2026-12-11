@@ -35,6 +35,8 @@ mod render;
 pub(crate) use message::{phase_label, write_text_message};
 pub use mode::OutputMode;
 #[allow(unused_imports)]
+pub(crate) use mode::PipelineRendering;
+#[allow(unused_imports)]
 pub(crate) use pipeline::{
     render_captured_with_rendering, run_text_pipeline_with_rendering,
     write_process_result_full_with_rendering,
