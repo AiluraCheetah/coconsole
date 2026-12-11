@@ -411,8 +411,8 @@ framework render cannot make invocation output atomic, and no order
 changes that; (4) after hooks receive no result and cannot mutate
 it (#207), and finally cannot improve the primary outcome, so
 committing earlier buys no correctness, only exposure timing.
-**Recommendation: retain deferred (render-after-finalization) as
-the decided order.** Delta from the implemented #215 behavior: none
+**Recommendation for review: retain deferred (render-after-finalization)
+if accepted.** Delta from the implemented #215 behavior: none
 in timing, triples, or status precedence — the change is normative
 recording of the previously open boundary, plus two explicit
 boundaries: consumer writes that bypass the framework render are
