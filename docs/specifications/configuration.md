@@ -30,5 +30,11 @@ read-modify-write operations and replace files atomically where supported.
 Preserve comments, formatting and unknown fields. If the source is invalid,
 report an error and leave it unchanged. Validate edits before saving. Redact
 secrets from diagnostics and never persist environment-derived values by
-accident. An external secret store is optional. Platform-specific locking,
+accident. At the output boundary, a typed `Secret<T>` value reaching a
+handler result, a preserved custom output, or an error source chain fails
+the invocation (`general_failure`, exit 1) without emitting the value —
+in text mode and in the structured machine document alike (SPEC-17,
+06.16). Raw strings, `Display`-only values not wrapped in `Secret`, and
+consumer writes bypassing the framework output APIs are outside that
+typed guarantee. An external secret store is optional. Platform-specific locking,
 replacement, durability and failure behavior require evidence.
