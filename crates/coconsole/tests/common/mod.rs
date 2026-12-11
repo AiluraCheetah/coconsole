@@ -18,17 +18,9 @@ use coconsole::{
     Application, CommandError, Commands, FrozenServices, HookSet, Services, command, service,
 };
 
-/// Shared call recorder for the hook-dispatch tests: one sequential test
-/// owns the static so scenarios cannot race.
-pub static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-pub fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-pub fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
+/// Shared call recorder for the hook-dispatch tests (generic log lives
+/// in `coconsole-test-support`).
+pub use coconsole_test_support::{record_call as record, take_calls};
 
 /// Unwrap a synchronous outcome that returned a `String` handler value.
 pub fn returned(outcome: SyncOutcome) -> String {
@@ -88,42 +80,8 @@ pub fn sync_injected_leaf(config: String) -> String {
     config
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct BuildError(pub &'static str);
-
-impl core::fmt::Display for BuildError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-impl std::error::Error for BuildError {}
-
-#[derive(Debug)]
-pub struct RootError;
-
-impl core::fmt::Display for RootError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str("root boom")
-    }
-}
-
-impl std::error::Error for RootError {}
-
-#[derive(Debug)]
-pub struct OuterError(pub RootError);
-
-impl core::fmt::Display for OuterError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str("outer boom")
-    }
-}
-
-impl std::error::Error for OuterError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.0)
-    }
-}
+/// Message-only build error fixture (generic form in `coconsole-test-support`).
+pub use coconsole_test_support::{MessageError, OuterError, RootError};
 
 #[cfg(feature = "tokio")]
 pub fn flavor() -> &'static str {

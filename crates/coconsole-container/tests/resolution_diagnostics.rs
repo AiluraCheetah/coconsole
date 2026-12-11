@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod common;
 use common::required_dep;
-use common::{OuterError, RootCause};
+use common::{OuterError, RootError};
 
 use coconsole_container::{
     ConstructorMode, DependencyGraphError, DependencyOwnership, DependencyRequest,
@@ -43,7 +43,7 @@ fn build_a() -> A {
 }
 
 fn build_outer() -> Result<Local, OuterError> {
-    Err(OuterError(RootCause))
+    Err(OuterError(RootError))
 }
 
 #[test]
@@ -524,7 +524,7 @@ fn resolution_mode_lifetime_and_type_mismatches_name_service_and_found_shape() {
 }
 
 fn erase_outer(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
-    let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootCause));
+    let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootError));
     Err(ErasedInvokeError::Constructor(Box::new(boxed)))
 }
 
@@ -601,7 +601,7 @@ const DEP_B_ID: ServiceIdentity<DepB> = ServiceIdentity::new("b");
 const DEP_B_DEPS: &[DependencyRequest] = &[required_dep(DEP_A_ID.as_ref(), TypeId::of::<DepA>())];
 
 fn erase_dep_a(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
-    let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootCause));
+    let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootError));
     Err(ErasedInvokeError::Constructor(Box::new(boxed)))
 }
 

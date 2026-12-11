@@ -492,13 +492,13 @@ fn command_constructor_failures_preserve_the_source_chain() {
         .unwrap();
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
     assert_eq!(err.exit_code(), 1);
-    assert_eq!(err.message(), "service constructor failed: outer boom");
+    assert_eq!(err.message(), "service constructor failed: outer failure");
     let outer = find_in_chain::<common::OuterError>(&err)
         .expect("command error must retain the constructor error as a source");
     assert!(
         outer
             .source()
-            .is_some_and(|root| format!("{root}") == "root boom"),
+            .is_some_and(|root| format!("{root}") == "root cause"),
         "the constructor error's nested source must reach the command boundary"
     );
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
@@ -514,7 +514,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
     assert!(
         err.message().contains("dependency 'mid'")
             && err.message().contains("dependency 'leaf'")
-            && err.message().contains("outer boom"),
+            && err.message().contains("outer failure"),
         "transitive command message must keep the path, got {}",
         err.message()
     );

@@ -42,7 +42,7 @@ struct RetryCache(usize);
 type BuildResult = Result<RetryCache, &'static str>;
 
 mod common;
-use common::{gate::Gate, run_bounded};
+use common::{Gate, run_bounded};
 
 static GATE: Gate = Gate::new();
 

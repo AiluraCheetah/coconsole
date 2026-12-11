@@ -3,7 +3,7 @@ use coconsole::{
     __internal::{SyncOutcome, execute_nested, execute_nested_async},
     Commands, Services, command,
 };
-use coconsole_test_support::complete;
+use coconsole_test_support::{complete, poll};
 
 use std::{
     future::Future,
@@ -15,9 +15,6 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-fn poll<F: Future>(f: &mut Pin<Box<F>>) -> Poll<F::Output> {
-    f.as_mut().poll(&mut Context::from_waker(Waker::noop()))
-}
 mod common;
 fn run_string(
     commands: &coconsole::CommandSet,

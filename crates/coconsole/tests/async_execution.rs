@@ -17,13 +17,7 @@ use coconsole::{
     },
     Application, Commands, Services, command,
 };
-use coconsole_test_support::{complete, complete_immediately};
-
-fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
-    future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-}
+use coconsole_test_support::{complete, complete_immediately, poll};
 
 #[test]
 fn async_root_completes_through_the_async_path() {

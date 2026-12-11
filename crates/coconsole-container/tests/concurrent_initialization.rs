@@ -29,7 +29,7 @@ fn lock_tests() -> std::sync::MutexGuard<'static, ()> {
 }
 
 mod common;
-use common::{gate::Gate, run_bounded};
+use common::{Gate, run_bounded};
 
 // --- multi-worker race -----------------------------------------------------
 

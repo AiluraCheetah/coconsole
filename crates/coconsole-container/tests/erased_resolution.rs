@@ -112,7 +112,7 @@ static RETRY_BUILDS: AtomicUsize = AtomicUsize::new(0);
 static PANIC_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
 mod common;
-use common::{OuterError, RootCause, gate::Gate};
+use common::{Gate, OuterError, RootError};
 
 static GATE: Gate = Gate::new();
 
@@ -271,14 +271,14 @@ fn erased_string_failure_payload_keeps_its_message() {
 }
 
 fn erase_boxed_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
-    let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootCause));
+    let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootError));
     Err(ErasedInvokeError::Constructor(Box::new(boxed)))
 }
 
 const BOXED_FAILURE_ID: ServiceIdentity<Local> = ServiceIdentity::new("erased_boxed_failure");
 
 fn erase_plain_box_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
-    let boxed: Box<dyn Error> = Box::new(OuterError(RootCause));
+    let boxed: Box<dyn Error> = Box::new(OuterError(RootError));
     Err(ErasedInvokeError::Constructor(Box::new(boxed)))
 }
 

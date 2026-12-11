@@ -18,7 +18,7 @@ use coconsole_container::{
     FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
     TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker, erase_dependency_error,
 };
-use coconsole_test_support::complete;
+use coconsole_test_support::{complete, poll};
 
 #[derive(Debug)]
 struct Local(u32);
@@ -145,12 +145,6 @@ fn registry() -> FrozenServices {
 
 mod common;
 use common::required_dep;
-
-fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
-    future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-}
 
 #[test]
 #[should_panic(expected = "future did not complete within the block_on deadline")]
