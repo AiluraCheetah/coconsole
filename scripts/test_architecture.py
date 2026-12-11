@@ -14,7 +14,7 @@ def workspace():
         for name in guard.ALLOWED
     }
     packages[guard.FACADE]["dependencies"] = [dependency(guard.MACROS)]
-    packages[guard.FACADE]["features"] = {"default": ["json"], "json": [], "tokio": ["dep:tokio"], "tokio-multithread": ["tokio", "tokio/rt-multi-thread"], "signals": ["dep:ctrlc"]}
+    packages[guard.FACADE]["features"] = {"default": ["json"], "json": ["dep:serde_core", "dep:serde_json"], "tokio": ["dep:tokio"], "tokio-multithread": ["tokio", "tokio/rt-multi-thread"], "signals": ["dep:ctrlc"]}
     packages[guard.MACROS]["targets"] = [{"kind": ["proc-macro"]}]
     return packages
 
@@ -69,36 +69,45 @@ class ArchitectureTests(unittest.TestCase):
         minimal = {guard.FACADE, guard.MACROS, "clap"}
         tokio = minimal | {"tokio"}
         signals = minimal | {"ctrlc"}
-        self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, signals))
+        json_set = minimal | {"serde_json", "serde_core"}
+        self.assertEqual([], guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, signals, json_set))
         self.assertIn("Forbidden minimal facade dependencies: tokio",
-                      guard.resolved({guard.CORE}, tokio, minimal, tokio, tokio, signals))
+                      guard.resolved({guard.CORE}, tokio, minimal, tokio, tokio, signals, json_set))
         self.assertIn("Forbidden default facade dependencies: tokio",
-                      guard.resolved({guard.CORE}, minimal, tokio, tokio, tokio, signals))
+                      guard.resolved({guard.CORE}, minimal, tokio, tokio, tokio, signals, json_set))
         self.assertIn("Facade tokio feature resolved no Tokio dependency",
-                      guard.resolved({guard.CORE}, minimal, minimal, minimal, tokio, signals))
+                      guard.resolved({guard.CORE}, minimal, minimal, minimal, tokio, signals, json_set))
         self.assertIn("Facade tokio-multithread feature resolved no Tokio dependency",
-                      guard.resolved({guard.CORE}, minimal, minimal, tokio, minimal, signals))
+                      guard.resolved({guard.CORE}, minimal, minimal, tokio, minimal, signals, json_set))
         self.assertIn("Forbidden core dependencies: clap",
-                      guard.resolved({guard.CORE, "clap"}, minimal, minimal, tokio, tokio, signals))
+                      guard.resolved({guard.CORE, "clap"}, minimal, minimal, tokio, tokio, signals, json_set))
         # The signal bridge must stay out of the minimal/default facade and core.
         self.assertIn("Forbidden minimal facade dependencies: ctrlc",
-                      guard.resolved({guard.CORE}, signals, minimal, tokio, tokio, signals))
+                      guard.resolved({guard.CORE}, signals, minimal, tokio, tokio, signals, json_set))
         self.assertIn("Forbidden default facade dependencies: ctrlc",
-                      guard.resolved({guard.CORE}, minimal, signals, tokio, tokio, signals))
+                      guard.resolved({guard.CORE}, minimal, signals, tokio, tokio, signals, json_set))
         self.assertIn("Facade signals feature resolved no ctrlc dependency",
-                      guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, minimal))
+                      guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, minimal, json_set))
+        # The JSON serializer (#19) must stay out of the minimal facade and core.
+        self.assertIn("Forbidden minimal facade dependencies: serde_core, serde_json",
+                      guard.resolved({guard.CORE}, json_set, minimal, tokio, tokio, signals, json_set))
+        self.assertIn("Facade json feature resolved no serde_json dependency",
+                      guard.resolved({guard.CORE}, minimal, minimal, tokio, tokio, signals, minimal))
+        self.assertIn("Forbidden core dependencies: serde_core",
+                      guard.resolved({guard.CORE, "serde_core"}, minimal, minimal, tokio, tokio, signals, json_set))
 
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.
         minimal = {guard.FACADE, guard.MACROS}
         tokio = minimal | {"tokio"}
         signals = minimal | {"ctrlc"}
+        json_set = minimal | {"serde_json", "serde_core"}
         self.assertIn("Forbidden core dependencies: coconsole",
-                      guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal, tokio, tokio, signals))
+                      guard.resolved({guard.CORE, guard.FACADE}, minimal, minimal, tokio, tokio, signals, json_set))
         self.assertIn("Forbidden core dependencies: tokio",
-                      guard.resolved({guard.CORE, "tokio"}, minimal, minimal, tokio, tokio, signals))
+                      guard.resolved({guard.CORE, "tokio"}, minimal, minimal, tokio, tokio, signals, json_set))
         self.assertIn("Forbidden core dependencies: ctrlc",
-                      guard.resolved({guard.CORE, "ctrlc"}, minimal, minimal, tokio, tokio, signals))
+                      guard.resolved({guard.CORE, "ctrlc"}, minimal, minimal, tokio, tokio, signals, json_set))
 
 
 if __name__ == "__main__":
