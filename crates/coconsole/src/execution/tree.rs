@@ -19,13 +19,14 @@ use crate::{CommandSet, HookSet};
 use super::abi::TokioFlavor;
 use super::abi::{generated_invocation_context, resolve_output_mode};
 #[cfg(feature = "tokio")]
+use super::fold::error_outcome;
+#[cfg(feature = "tokio")]
 use super::fold::unwrap_invoke;
-use super::fold::{
-    ExecOutcome, error_outcome, execute_full, execute_full_async, missing_descriptor, parse,
-};
+use super::fold::{ExecOutcome, execute_full, execute_full_async, missing_descriptor, parse};
 use super::globals::GlobalFlags;
 #[cfg(feature = "tokio")]
 use super::root::block_on_tokio;
+#[cfg(feature = "tokio")]
 use crate::parser::ParseOutcome;
 
 /// Execution parameters shared by the registered-hierarchy executors:

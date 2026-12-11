@@ -12,6 +12,7 @@ use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
 use crate::core_contracts::command::ExecutionMode;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::output::OutputMode;
+#[cfg(feature = "tokio")]
 use crate::parser::ParseOutcome;
 use crate::parser::{Invocation, Parser};
 use std::ffi::OsString;
