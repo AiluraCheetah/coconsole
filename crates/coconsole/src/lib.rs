@@ -33,6 +33,7 @@ pub use coconsole_macros::singleton;
 pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
+pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 pub use coconsole_core::error::CommandError;
 pub use coconsole_core::lifecycle::{
     Authorization, CancellationToken, ExecutionContext, HookKind, LifecyclePhase, Plan,

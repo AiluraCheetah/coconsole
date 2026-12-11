@@ -4,11 +4,26 @@
 //! substage 06.03 (this module's stream management) adds the stdout
 //! and stderr roles behind the same facade type: a [`Streams`] value
 //! holding one injectable source/sink per role, composed into
-//! `Console` at the construction boundary. Capabilities and message
-//! routing are later substages (06.05-06.07) composed behind the same
-//! facade; handler injection of `Console` is 06.04.
+//! `Console` at the construction boundary. Substage 06.04 completes
+//! the composed facade (#13): each stream role sits behind its own
+//! lock, the capability snapshot is owned beside the streams, and the
+//! facade is `Clone` + `Sync` so handlers can receive it by value and
+//! share it across tasks. Message routing stays with the later
+//! substages (06.05-06.07) behind the same facade.
 
 use std::io::{self, BufRead, Write};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
+
+/// Locks one stream role, recovering the guard if a previous holder
+/// panicked while holding it: a poisoned role must not permanently
+/// disable the facade, and each role recovers independently.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Input interface over std streams: the source behind [`Console`]'s
 /// stdin reads.
@@ -58,7 +73,7 @@ impl ConsoleInput for StdinInput {
 /// stdout for primary results, stderr for diagnostics (SPEC-16).
 ///
 /// A `Streams` value is composed once, at the `Console` construction
-/// boundary, and every source/sink is boxed behind its role: the
+/// boundary, and every source/sink is boxed behind its own role lock: the
 /// input behind [`ConsoleInput`], each output behind
 /// `std::io::Write + Send`. Tests inject in-memory streams here
 /// instead of mutating process-global stream state; production
@@ -68,9 +83,9 @@ impl ConsoleInput for StdinInput {
 /// reads nor writes anything, and no read can block until a
 /// [`Console`] actually reads.
 pub struct Streams {
-    input: Box<dyn ConsoleInput>,
-    stdout: Box<dyn Write + Send>,
-    stderr: Box<dyn Write + Send>,
+    input: Mutex<Box<dyn ConsoleInput>>,
+    stdout: Mutex<Box<dyn Write + Send>>,
+    stderr: Mutex<Box<dyn Write + Send>>,
 }
 
 impl Streams {
@@ -80,9 +95,9 @@ impl Streams {
     /// stdout/stderr handles.
     pub fn process() -> Self {
         Self {
-            input: Box::new(StdinInput(io::stdin())),
-            stdout: Box::new(io::stdout()),
-            stderr: Box::new(io::stderr()),
+            input: Mutex::new(Box::new(StdinInput(io::stdin()))),
+            stdout: Mutex::new(Box::new(io::stdout())),
+            stderr: Mutex::new(Box::new(io::stderr())),
         }
     }
 
@@ -94,22 +109,28 @@ impl Streams {
         stderr: impl Write + Send + 'static,
     ) -> Self {
         Self {
-            input: Box::new(input),
-            stdout: Box::new(stdout),
-            stderr: Box::new(stderr),
+            input: Mutex::new(Box::new(input)),
+            stdout: Mutex::new(Box::new(stdout)),
+            stderr: Mutex::new(Box::new(stderr)),
         }
     }
 }
 
 /// Composed console facade: the handler-facing owner of the
-/// framework's terminal streams, starting with stdin input.
+/// framework's terminal streams and capability snapshot (SPEC-16,
+/// substage 06.04 / #13).
 ///
 /// `Console` is concrete rather than generic over its streams so
 /// handler signatures name one type no matter which sources and
 /// sinks were injected; they are boxed at the construction boundary
-/// behind [`Streams`]. The full composed facade (capabilities,
-/// rendering, handler injection) is substage 06.04; this slice
-/// provides the stdin read path and the stdout/stderr write paths.
+/// behind [`Streams`]. Each stream role sits behind its own lock
+/// (D33): a call holds only its role's lock, only for the brief
+/// synchronous operation inside the call, so no lock is ever held
+/// across an `await` point — the methods are synchronous and their
+/// guards drop before they return. Rendering and exit-status mapping
+/// stay with the single text pipeline and the core error contract
+/// behind this facade; redaction attaches at that pipeline's
+/// normalization stage (06.16).
 ///
 /// # Examples
 ///
@@ -118,13 +139,23 @@ impl Streams {
 ///
 /// use coconsole::Console;
 ///
-/// let mut console = Console::with_input(Cursor::new(b"hello\n".to_vec()));
+/// let console = Console::with_input(Cursor::new(b"hello\n".to_vec()));
 /// let mut line = String::new();
 /// assert_eq!(console.read_line(&mut line).unwrap(), 6);
 /// assert_eq!(line, "hello\n");
 /// ```
+///
+/// Cloning shares the same locked streams and capability snapshot,
+/// so a handler may receive the facade by value and share it across
+/// tasks (`Console` is `Send + Sync`).
+#[derive(Clone)]
 pub struct Console {
+    inner: Arc<ConsoleInner>,
+}
+
+struct ConsoleInner {
     streams: Streams,
+    capabilities: Vec<CapabilityBoundary>,
 }
 
 impl Console {
@@ -154,7 +185,43 @@ impl Console {
     /// once: an in-memory stdin source and stdout/stderr sinks the
     /// test keeps handles to, with no process-global mutation.
     pub fn with_streams(streams: Streams) -> Self {
-        Self { streams }
+        Self::with_streams_and_capabilities(streams, Vec::new())
+    }
+
+    /// Creates a `Console` over an injected set of stream roles plus
+    /// the capability snapshot in effect for the invocation.
+    ///
+    /// The snapshot is stored as supplied; availability lookup follows
+    /// the execution-context rule that the first boundary for a
+    /// capability wins (see [`capability`](Console::capability)).
+    pub fn with_streams_and_capabilities(
+        streams: Streams,
+        capabilities: Vec<CapabilityBoundary>,
+    ) -> Self {
+        Self {
+            inner: Arc::new(ConsoleInner {
+                streams,
+                capabilities,
+            }),
+        }
+    }
+
+    /// The capability boundaries in effect behind this facade, in
+    /// the order they were supplied at composition.
+    pub fn capabilities(&self) -> &[CapabilityBoundary] {
+        &self.inner.capabilities
+    }
+
+    /// Availability of one capability in the facade's snapshot.
+    ///
+    /// When the snapshot repeats a capability, the first boundary
+    /// wins, matching `ExecutionContext::capability`.
+    pub fn capability(&self, capability: Capability) -> Option<Availability> {
+        self.inner
+            .capabilities
+            .iter()
+            .find(|boundary| boundary.capability() == capability)
+            .map(CapabilityBoundary::availability)
     }
 
     /// Reads one line from stdin, appending it to `buf`.
@@ -167,8 +234,8 @@ impl Console {
     /// # Errors
     ///
     /// Propagates the injected source's `io` error unchanged.
-    pub fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
-        self.streams.input.read_line(buf)
+    pub fn read_line(&self, buf: &mut String) -> io::Result<usize> {
+        lock(&self.inner.streams.input).read_line(buf)
     }
 
     /// Writes all of `buf` to stdout (the primary-results role) and
@@ -178,9 +245,10 @@ impl Console {
     ///
     /// Propagates the injected sink's `io` error unchanged, whether
     /// it fails while writing or while flushing.
-    pub fn write_stdout(&mut self, buf: &[u8]) -> io::Result<()> {
-        self.streams.stdout.write_all(buf)?;
-        self.streams.stdout.flush()
+    pub fn write_stdout(&self, buf: &[u8]) -> io::Result<()> {
+        let mut stdout = lock(&self.inner.streams.stdout);
+        stdout.write_all(buf)?;
+        stdout.flush()
     }
 
     /// Writes all of `buf` to stderr (the diagnostics role) and
@@ -190,9 +258,10 @@ impl Console {
     ///
     /// Propagates the injected sink's `io` error unchanged, whether
     /// it fails while writing or while flushing.
-    pub fn write_stderr(&mut self, buf: &[u8]) -> io::Result<()> {
-        self.streams.stderr.write_all(buf)?;
-        self.streams.stderr.flush()
+    pub fn write_stderr(&self, buf: &[u8]) -> io::Result<()> {
+        let mut stderr = lock(&self.inner.streams.stderr);
+        stderr.write_all(buf)?;
+        stderr.flush()
     }
 }
 
