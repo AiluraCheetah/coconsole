@@ -10,6 +10,7 @@ mod builder;
 mod entries;
 mod errors;
 mod frozen;
+mod trait_resolution;
 mod traits;
 
 mod async_resolution;

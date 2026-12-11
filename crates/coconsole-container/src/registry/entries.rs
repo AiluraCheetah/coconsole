@@ -1,7 +1,7 @@
 //! Frozen registry entry payloads: concrete services and trait bindings.
 
 use crate::ServiceDescriptor;
-use crate::binding;
+use crate::binding::generated::GeneratedBinding;
 use crate::singleton_slot::SingletonSlot;
 
 use super::traits::ServiceDescriptorMetadata;
@@ -33,7 +33,7 @@ pub(crate) enum EntryPayload {
 
 /// Boxed binding payload so the entry enum stays small.
 pub(crate) struct BindingEntry {
-    pub(crate) binding: &'static binding::GeneratedBinding,
+    pub(crate) binding: &'static GeneratedBinding,
     pub(crate) resolve: Box<dyn core::any::Any + Send + Sync>,
     pub(crate) resolve_async: Box<dyn core::any::Any + Send + Sync>,
 }

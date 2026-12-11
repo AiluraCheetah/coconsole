@@ -1,0 +1,156 @@
+//! Generated trait bindings: the macro-emitted alias declarations and the
+//! erased resolvers they register.
+
+use std::any::{Any, TypeId};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use super::failure::TraitResolveError;
+use crate::{BindingEntry, Entry, EntryPayload, FrozenServices};
+
+pub(crate) type ResolveBinding<T> = fn(&FrozenServices) -> Result<Arc<T>, TraitResolveError>;
+
+pub(crate) type AsyncResolveBinding<T> =
+    for<'a> fn(
+        &'a FrozenServices,
+    ) -> Pin<Box<dyn Future<Output = Result<Arc<T>, TraitResolveError>> + Send + 'a>>;
+
+#[doc(hidden)]
+pub fn erase_binding_none() -> Box<dyn Any + Send + Sync> {
+    Box::new(()) as Box<dyn Any + Send + Sync>
+}
+
+#[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
+pub struct GeneratedBinding {
+    pub(crate) name: &'static str,
+    pub(crate) target: &'static str,
+    pub(crate) type_id: TypeId,
+    mode: crate::ConstructorMode,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
+    erase_async: fn() -> Box<dyn Any + Send + Sync>,
+}
+
+impl GeneratedBinding {
+    pub(crate) fn entry(binding: &'static Self) -> Entry {
+        Entry {
+            name: binding.name,
+            payload: EntryPayload::Binding(Box::new(BindingEntry {
+                binding,
+                resolve: (binding.erase)(),
+                resolve_async: (binding.erase_async)(),
+            })),
+        }
+    }
+}
+
+/// ABI for generated registrations only; not a user-defined factory protocol.
+#[doc(hidden)]
+pub const fn generated_binding(
+    name: &'static str,
+    target: &'static str,
+    type_id: TypeId,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
+) -> GeneratedBinding {
+    GeneratedBinding {
+        name,
+        target,
+        type_id,
+        mode: crate::ConstructorMode::Sync,
+        erase,
+        erase_async: erase_binding_none,
+    }
+}
+
+/// ABI for generated registrations carrying both resolution modes; not a
+/// user-defined factory protocol.
+#[doc(hidden)]
+pub const fn generated_binding_with_async(
+    name: &'static str,
+    target: &'static str,
+    type_id: TypeId,
+    mode: crate::ConstructorMode,
+    erase: fn() -> Box<dyn Any + Send + Sync>,
+    erase_async: fn() -> Box<dyn Any + Send + Sync>,
+) -> GeneratedBinding {
+    GeneratedBinding {
+        name,
+        target,
+        type_id,
+        mode,
+        erase,
+        erase_async,
+    }
+}
+
+impl crate::ServiceDescriptorMetadata for GeneratedBinding {
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+
+    fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+
+    fn lifetime(&self) -> crate::ServiceLifetime {
+        crate::ServiceLifetime::Singleton
+    }
+
+    fn constructor_mode(&self) -> crate::ConstructorMode {
+        self.mode
+    }
+
+    fn dependencies(&self) -> &'static [crate::DependencyRequest] {
+        &[]
+    }
+
+    fn generated(&self) -> bool {
+        true
+    }
+
+    fn bindings(&self) -> &'static [GeneratedBinding] {
+        &[]
+    }
+
+    fn binding_target(&self) -> Option<&'static str> {
+        Some(self.target)
+    }
+}
+
+/// Stores the macro's typed resolver, not an instance of the service.
+#[doc(hidden)]
+pub fn erase_binding<T: ?Sized + 'static>(
+    resolve: ResolveBinding<T>,
+) -> Box<dyn Any + Send + Sync> {
+    Box::new(resolve) as Box<dyn core::any::Any + Send + Sync>
+}
+
+/// Stores the macro's typed asynchronous resolver, not an instance.
+#[doc(hidden)]
+pub fn erase_binding_async<T: ?Sized + 'static>(
+    resolve: AsyncResolveBinding<T>,
+) -> Box<dyn Any + Send + Sync> {
+    Box::new(resolve) as Box<dyn core::any::Any + Send + Sync>
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ServiceDescriptorMetadata as _;
+
+    #[test]
+    fn generated_binding_reports_generated_metadata() {
+        let binding = generated_binding("reader", "svc", TypeId::of::<u32>(), erase_binding_none);
+        assert!(binding.generated());
+        assert!(binding.dependencies().is_empty());
+        assert!(binding.bindings().is_empty());
+        assert_eq!(binding.binding_target(), Some("svc"));
+        assert_eq!(
+            crate::ServiceDescriptorMetadata::type_id(&binding),
+            TypeId::of::<u32>()
+        );
+        assert!(!binding.supports_erased_invoker());
+        assert!(!binding.supports_erased_async_invoker());
+    }
+}

@@ -4,7 +4,7 @@ use std::any::TypeId;
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::binding;
+use crate::binding::generated::GeneratedBinding;
 
 use super::errors::ResolveError;
 use crate::{
@@ -26,7 +26,7 @@ pub trait ServiceDescriptorMetadata: 'static + Send + Sync {
     /// Whether the entry was produced by a service declaration macro.
     fn generated(&self) -> bool;
     /// Generated bindings published by this entry.
-    fn bindings(&self) -> &'static [binding::GeneratedBinding];
+    fn bindings(&self) -> &'static [GeneratedBinding];
     /// Concrete service targeted by a generated binding.
     fn binding_target(&self) -> Option<&'static str> {
         None

@@ -12,12 +12,14 @@ mod optional;
 mod singleton_slot;
 mod wait_edges;
 
-#[doc(hidden)]
-pub use binding::{
-    CaptureConstructorFailure, ConstructorFailureValue, GeneratedBinding, erase_binding,
-    erase_binding_async, erase_binding_none, generated_binding, generated_binding_with_async,
+pub use binding::failure::{
+    CaptureConstructorFailure, ConstructorFailure, ConstructorFailureValue, TraitResolveError,
 };
-pub use binding::{ConstructorFailure, TraitResolveError};
+#[doc(hidden)]
+pub use binding::generated::{
+    GeneratedBinding, erase_binding, erase_binding_async, erase_binding_none, generated_binding,
+    generated_binding_with_async,
+};
 pub use graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use invocation::{
     TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker, erase_trait_resolution_error,

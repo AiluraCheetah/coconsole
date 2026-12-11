@@ -98,10 +98,10 @@ impl ErasedConstructorError {
             };
         }
         if payload
-            .downcast_ref::<binding::ConstructorFailure>()
+            .downcast_ref::<binding::failure::ConstructorFailure>()
             .is_some()
         {
-            return match payload.downcast::<binding::ConstructorFailure>() {
+            return match payload.downcast::<binding::failure::ConstructorFailure>() {
                 Ok(failure) => Self::from_constructor_failure(*failure),
                 Err(_) => Self::from_message("constructor returned an error".to_owned()),
             };
@@ -155,7 +155,7 @@ impl ErasedConstructorError {
         }
     }
 
-    pub(crate) fn from_constructor_failure(failure: binding::ConstructorFailure) -> Self {
+    pub(crate) fn from_constructor_failure(failure: binding::failure::ConstructorFailure) -> Self {
         let message = format!("{failure}");
         match failure.into_send_sync_box() {
             Some(source) => {

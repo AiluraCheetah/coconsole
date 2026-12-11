@@ -249,3 +249,12 @@ impl<T: ?Sized + 'static, I: 'static + Send + Sync> ServiceDescriptorMetadata
         self.erased_async_invoker.is_some()
     }
 }
+
+impl<T: ?Sized, I> ServiceDescriptor<T, I> {
+    /// Attaches only the views emitted by the singleton declaration.
+    #[doc(hidden)]
+    pub const fn with_generated_bindings(mut self, bindings: &'static [GeneratedBinding]) -> Self {
+        self.bindings = bindings;
+        self
+    }
+}

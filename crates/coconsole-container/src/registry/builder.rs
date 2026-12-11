@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 use crate::ServiceDescriptor;
-use crate::binding;
+use crate::binding::generated::GeneratedBinding;
 use crate::singleton_slot::SingletonSlot;
 use crate::wait_edges::Coordinator;
 
@@ -63,7 +63,7 @@ impl Services {
             },
         });
         self.entries
-            .extend(bindings.iter().map(binding::GeneratedBinding::entry));
+            .extend(bindings.iter().map(GeneratedBinding::entry));
     }
 
     /// Registers one declaration without constructing its service.
