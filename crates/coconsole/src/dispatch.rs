@@ -30,6 +30,7 @@ use crate::{
     HookSet,
     execution::{AsyncAdapter, GlobalFlags, SyncAdapter, SyncOutcome},
     parser::Invocation,
+    text_output::OutputMode,
 };
 
 /// Inputs for invoking the selected leaf on the synchronous path.
@@ -52,6 +53,12 @@ pub(crate) struct SyncDispatch<'a> {
     /// sync path has no adapter for the selected leaf (application tree
     /// path only; `None` keeps the generic dispatch message).
     pub(crate) mode_rejection: Option<String>,
+    /// Resolved output mode for this invocation (SPEC-16): computed by
+    /// the executor from command/per-call/global layers before
+    /// dispatch, never mutated here. The adapter guard and the
+    /// feature-off rejection read it; rendering receives the same
+    /// resolved value back from the executor.
+    pub(crate) output_mode: OutputMode,
 }
 
 /// Inputs for invoking the selected leaf on the asynchronous path.
@@ -69,6 +76,26 @@ pub(crate) struct AsyncDispatch<'a> {
     pub(crate) hooks: Option<&'a HookSet>,
     pub(crate) sync_adapter: Option<SyncAdapter>,
     pub(crate) async_adapter: Option<AsyncAdapter>,
+    /// Resolved output mode for this invocation (see
+    /// [`SyncDispatch::output_mode`]).
+    pub(crate) output_mode: OutputMode,
+}
+
+/// Feature-off rejection for a resolved machine mode (SPEC-16): with
+/// the `json` feature absent, machine mode is unavailable, so a
+/// per-call `Machine` selection fails before before-hooks and the
+/// handler (finally hooks still finalize, as for a globals-binding
+/// failure), exit 1 with a text diagnostic. The command layer is
+/// evaluated before this gate during resolution, so a
+/// `machine = false` leaf resolves text and never lands here.
+fn machine_feature_rejection(mode: OutputMode) -> Option<CommandError> {
+    if mode.is_machine() && !cfg!(feature = "json") {
+        Some(CommandError::general(
+            "machine output mode requires the 'json' feature, which is not enabled in this build",
+        ))
+    } else {
+        None
+    }
 }
 
 /// Advances the invocation context to `target`, as a typed failure.
@@ -326,6 +353,7 @@ pub(crate) fn invoke(
         hooks,
         sync_adapter,
         mode_rejection,
+        output_mode,
     } = dispatch;
     // The primary outcome covers every exit from dispatch entry, including
     // the early failures before the handler can run; finally hooks below
@@ -335,6 +363,11 @@ pub(crate) fn invoke(
     let cancellation = context.cancellation_token();
     let mut after_failures = Vec::new();
     let primary = (|| {
+        // Machine mode without the json feature fails before any
+        // hook or handler (#20); finally hooks below still finalize.
+        if let Some(error) = machine_feature_rejection(output_mode) {
+            return Err(error);
+        }
         // Global binding runs before the mode check, exactly as on
         // the asynchronous path (#215): a binding failure is the
         // primary outcome even when the selected leaf has no
@@ -374,7 +407,7 @@ pub(crate) fn invoke(
         // failure above: the handler and the after hooks never run, and
         // the finally hooks below still close the invocation (#305).
         advance_phase(context, LifecyclePhase::Handler)?;
-        let returned = adapter(input, bound, services, cancellation.clone());
+        let returned = adapter(input, bound, services, cancellation.clone(), output_mode);
         // The handler outcome now exists, which is the `After` boundary:
         // after hooks observe it in reverse registration order here. The
         // primary outcome is returned verbatim below; after failures are
@@ -418,6 +451,7 @@ pub(crate) async fn invoke_async(
         hooks,
         sync_adapter,
         async_adapter,
+        output_mode,
     } = dispatch;
     let cancellation = context.cancellation_token();
     // Same structure as the synchronous path: the primary outcome covers
@@ -426,6 +460,10 @@ pub(crate) async fn invoke_async(
     // execution order), and finally hooks below close every path. The
     // returned pair is (primary, secondaries after-then-finally).
     let (primary, mut secondary) = async {
+        // Same feature-off gate as the synchronous path (#20).
+        if let Some(error) = machine_feature_rejection(output_mode) {
+            return (Err(error), Vec::new());
+        }
         let bound = match globals.map(|group| (group.bind)(input)).transpose() {
             Ok(bound) => bound,
             Err(error) => return (Err(error), Vec::new()),
@@ -481,8 +519,12 @@ pub(crate) async fn invoke_async(
             return (Err(error), Vec::new());
         }
         let returned = match handler {
-            Handler::Async(adapter) => adapter(input, bound, services, cancellation.clone()).await,
-            Handler::Sync(adapter) => adapter(input, bound, services, cancellation.clone()),
+            Handler::Async(adapter) => {
+                adapter(input, bound, services, cancellation.clone(), output_mode).await
+            }
+            Handler::Sync(adapter) => {
+                adapter(input, bound, services, cancellation.clone(), output_mode)
+            }
         };
         // Same `After` boundary as the synchronous path: the handler
         // outcome exists for both adapter kinds once either returns, so

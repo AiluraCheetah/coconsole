@@ -600,6 +600,7 @@ fn adapter_impl(
         .parameters
         .iter()
         .find(|p| p.source == signature::Source::Globals);
+    let output_mode = fresh_local("output_mode");
     let globals_stmt = match globals_param {
         Some(parameter) => {
             let ty = parameter.ty;
@@ -676,12 +677,13 @@ fn adapter_impl(
                 #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
                 #services: ::core::option::Option<&'a #facade::__internal::FrozenServices>,
                 #cancellation: #facade::__internal::CancellationToken,
+                #output_mode: #facade::__internal::OutputMode,
             ) -> ::core::pin::Pin<::std::boxed::Box<dyn ::core::future::Future<Output = ::core::result::Result<::std::boxed::Box<dyn ::core::any::Any>, #facade::__internal::CommandError>> + ::core::marker::Send + 'a>> {
                 let mut #globals_opt = #globals;
                 #globals_prebound
                 ::std::boxed::Box::pin(async move {
                     #(#assertions)*
-                    #facade::__internal::invoke_native_async(|| async move {
+                    #facade::__internal::invoke_native_async_with_mode(#output_mode, || async move {
                         #(#bind)*
                         #globals_unpack
                         #(#resolutions)*
@@ -699,12 +701,13 @@ fn adapter_impl(
             #globals: ::core::option::Option<::std::boxed::Box<dyn ::std::any::Any>>,
             #services: ::core::option::Option<&#facade::__internal::FrozenServices>,
             #cancellation: #facade::__internal::CancellationToken,
+            #output_mode: #facade::__internal::OutputMode,
         ) -> ::core::result::Result<
             ::std::boxed::Box<dyn ::std::any::Any>,
             #facade::__internal::CommandError,
         > {
             #(#assertions)*
-            #facade::__internal::invoke_native(|| {
+            #facade::__internal::invoke_native_with_mode(#output_mode, || {
                 #(#bind)*
                 #globals_stmt
                 #sync_precheck

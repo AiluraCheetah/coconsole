@@ -39,8 +39,10 @@ pub trait CommandOutput {
     /// [`render_text`](CommandOutput::render_text) and needs no
     /// serialization dependency. The constant is associated, so mode
     /// wiring can consult it as `<T as CommandOutput>::JSON_CAPABLE`
-    /// before constructing a value or running a handler (machine-mode
-    /// rejection wiring itself is #20, once the mode API lands).
+    /// before constructing a value or running a handler; since #20
+    /// the generated adapter guard consults the mirrored internal
+    /// capability and rejects a text-only return in machine mode
+    /// before the handler runs.
     ///
     /// A type that sets this to `true` must return `Some` from
     /// [`render_json`](CommandOutput::render_json).

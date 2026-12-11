@@ -14,7 +14,7 @@ def workspace():
         for name in guard.ALLOWED
     }
     packages[guard.FACADE]["dependencies"] = [dependency(guard.MACROS)]
-    packages[guard.FACADE]["features"] = {"default": ["json"], "json": [], "tokio": ["dep:tokio"], "tokio-multithread": ["tokio", "tokio/rt-multi-thread"], "signals": ["dep:ctrlc"]}
+    packages[guard.FACADE]["features"] = {"default": [], "json": [], "tokio": ["dep:tokio"], "tokio-multithread": ["tokio", "tokio/rt-multi-thread"], "signals": ["dep:ctrlc"]}
     packages[guard.MACROS]["targets"] = [{"kind": ["proc-macro"]}]
     return packages
 
@@ -56,6 +56,17 @@ class ArchitectureTests(unittest.TestCase):
                 packages[owner]["dependencies"].append(dependency(target, kind, optional=True))
                 self.assertIn(f"Forbidden {kind or 'normal'} edge: {owner} -> {target}",
                               guard.declarations(packages.values()))
+
+    def test_json_feature_must_be_opt_in(self):
+        # (#20, P8/D18) JSON exists as a feature but never in the default set.
+        packages = workspace()
+        packages[guard.FACADE]["features"]["default"] = ["json"]
+        self.assertIn("JSON must be opt-in: a facade feature absent from the default set",
+                      guard.declarations(packages.values()))
+        packages = workspace()
+        del packages[guard.FACADE]["features"]["json"]
+        self.assertIn("JSON must be opt-in: a facade feature absent from the default set",
+                      guard.declarations(packages.values()))
 
     def test_configuration_cannot_be_mandatory(self):
         # A required config dependency would defeat the facade's minimal feature set.

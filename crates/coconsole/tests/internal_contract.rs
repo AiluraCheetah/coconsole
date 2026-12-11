@@ -11,11 +11,14 @@ use std::{any::Any, cell::Cell, error::Error as _, io};
 use coconsole::__internal::{
     CommandError, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
     CommandSpellingCollision, FlagInput, FlagMode, FlagRules, GlobalFlags, InputKind, Invocation,
-    PreparedValueFlag, PublicInput, ResolveError, SchemaVersion, Validation, generated_globals,
-    invoke_native, invoke_native_async, invoke_native_async_erased, invoke_native_erased,
-    missing_service_registry, normalize_native_return, prepare_value_flag, resolve_service_error,
-    take_globals, validate_command_spellings,
+    NativeValue, OutputMode, PreparedValueFlag, PreservedNative, PublicInput, ResolveError,
+    SchemaVersion, Validation, generated_globals, invoke_native, invoke_native_async,
+    invoke_native_async_erased, invoke_native_async_with_mode, invoke_native_erased,
+    invoke_native_with_mode, missing_service_registry, normalize_command_output_preserved,
+    normalize_native_return, prepare_value_flag, resolve_service_error, take_globals,
+    validate_command_spellings,
 };
+use coconsole::CommandOutput;
 use coconsole_test_support::complete;
 
 #[test]
@@ -68,6 +71,92 @@ fn invoke_native_async_boxes_supported_return() {
         .expect("String return is supported");
     let value = boxed.downcast::<String>().expect("native String boxes");
     assert_eq!(*value, "async");
+}
+
+/// Text-only custom type for the mode-guard pins (#20).
+struct Words;
+
+impl CommandOutput for Words {
+    fn render_text(&self) -> Option<String> {
+        Some("words".to_string())
+    }
+}
+
+impl NativeValue for Words {
+    fn preserved_value(self) -> PreservedNative {
+        normalize_command_output_preserved(self)
+    }
+}
+
+#[test]
+fn output_mode_defaults_to_text() {
+    assert_eq!(OutputMode::default(), OutputMode::Text);
+    assert!(!OutputMode::Text.is_machine());
+    assert!(OutputMode::Machine.is_machine());
+}
+
+#[test]
+fn invoke_native_with_mode_rejects_text_only_before_the_handler() {
+    let ran = Cell::new(false);
+    let error = invoke_native_with_mode(OutputMode::Machine, || {
+        ran.set(true);
+        Ok::<Words, CommandError>(Words)
+    })
+    .expect_err("text-only return must be rejected in machine mode");
+    assert!(!ran.get());
+    assert!(error.message().contains("no JSON capability"));
+
+    let boxed = invoke_native_with_mode(OutputMode::Text, || Ok::<Words, CommandError>(Words))
+        .expect("text mode runs a text-only return");
+    assert_eq!(
+        *boxed
+            .downcast::<PreservedNative>()
+            .expect("custom boxes preserved"),
+        PreservedNative::Custom {
+            text: Some("words".to_string()),
+            json: None,
+        }
+    );
+
+    let ran = Cell::new(false);
+    let error = complete(invoke_native_async_with_mode(OutputMode::Machine, || {
+        ran.set(true);
+        async move { Ok::<Words, CommandError>(Words) }
+    }))
+    .expect_err("async text-only return must be rejected in machine mode");
+    assert!(!ran.get());
+    assert!(error.message().contains("no JSON capability"));
+}
+
+#[test]
+fn normalize_command_output_preserved_captures_json_only_when_capable() {
+    struct Capable;
+    impl CommandOutput for Capable {
+        const JSON_CAPABLE: bool = true;
+
+        fn render_text(&self) -> Option<String> {
+            Some("words".to_string())
+        }
+
+        fn render_json(&self) -> Option<String> {
+            Some("{\"words\":true}".to_string())
+        }
+    }
+
+    assert_eq!(
+        normalize_command_output_preserved(Capable),
+        PreservedNative::Custom {
+            text: Some("words".to_string()),
+            json: Some("{\"words\":true}".to_string()),
+        }
+    );
+    assert_eq!(
+        normalize_command_output_preserved(Words),
+        PreservedNative::Custom {
+            text: Some("words".to_string()),
+            json: None,
+        }
+    );
 }
 
 fn count_option() -> PublicInput<'static> {

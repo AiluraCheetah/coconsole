@@ -59,8 +59,8 @@ def declarations(packages):
             if not macros:
                 errors.append("Facade needs a non-optional, untargeted proc-macro dependency")
             features = package["features"]
-            if features.get("default") != ["json"] or "json" not in features:
-                errors.append("JSON must be the sole default facade feature and disableable")
+            if "json" not in features or "json" in features.get("default", []):
+                errors.append("JSON must be opt-in: a facade feature absent from the default set")
             if features.get("tokio") != ["dep:tokio"]:
                 errors.append("Facade Tokio integration must be gated behind the optional dep:tokio feature")
             if features.get("tokio-multithread") != ["tokio", "tokio/rt-multi-thread"]:

@@ -45,6 +45,7 @@ fn ok_sync(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
     _cancellation: CancellationToken,
+    _output_mode: crate::text_output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     Ok(Box::new("ok"))
 }
@@ -176,6 +177,7 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
         None,
         Some(&sync_after_set()),
         None,
+        None,
         ["tool", "entry-leaf"],
     )
     .0
@@ -208,6 +210,7 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
         None,
         None,
         Some(&hooks),
+        None,
         None,
         ["tool", "entry-leaf"],
     ))
@@ -260,6 +263,7 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: Some(ok_sync),
         mode_rejection: None,
+        output_mode: crate::text_output::OutputMode::Text,
     })
     .0
     .unwrap_err();
@@ -310,6 +314,7 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(record_async_handler),
+        output_mode: crate::text_output::OutputMode::Text,
     }));
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "bind failed");
@@ -335,6 +340,7 @@ fn globals_binding_failure_precedes_missing_sync_adapter() {
         hooks: Some(&hooks),
         sync_adapter: None,
         mode_rejection: None,
+        output_mode: crate::text_output::OutputMode::Text,
     })
     .0
     .unwrap_err();
@@ -356,6 +362,7 @@ fn missing_sync_adapter_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: None,
         mode_rejection: None,
+        output_mode: crate::text_output::OutputMode::Text,
     })
     .0
     .unwrap_err();
@@ -490,6 +497,7 @@ fn application_entry_points_finalize_after_globals_failure() {
         None,
         Some(&hooks),
         None,
+        None,
         ["tool", "entry-leaf"],
     )
     .0
@@ -504,6 +512,7 @@ fn application_entry_points_finalize_after_globals_failure() {
         Some(&flags),
         None,
         Some(&hooks),
+        None,
         None,
         ["tool", "entry-leaf"],
     ))
@@ -523,6 +532,7 @@ fn application_entry_points_finalize_after_globals_failure() {
             Some(&hooks),
             None,
             crate::execution::TokioFlavor::CurrentThread,
+            None,
             ["tool", "entry-leaf"],
         )
         .0
@@ -558,6 +568,7 @@ fn record_sync_handler(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
     _token: CancellationToken,
+    _output_mode: crate::text_output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     record_call("handler");
     Ok(Box::new("ok"))
@@ -571,6 +582,7 @@ fn cancelling_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
     token: CancellationToken,
+    _output_mode: crate::text_output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
         struct Guard;
@@ -620,6 +632,7 @@ fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: Some(record_sync_handler),
         mode_rejection: None,
+        output_mode: crate::text_output::OutputMode::Text,
     });
 
     let error = primary.unwrap_err();
@@ -643,6 +656,7 @@ fn before_hook_cancellation_skips_handler_but_finalizes() {
         hooks: Some(&hooks),
         sync_adapter: Some(record_sync_handler),
         mode_rejection: None,
+        output_mode: crate::text_output::OutputMode::Text,
     });
 
     let error = primary.unwrap_err();
@@ -665,6 +679,7 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(cancelling_async_handler),
+        output_mode: crate::text_output::OutputMode::Text,
     }));
 
     let mut waker_context = Context::from_waker(Waker::noop());
@@ -693,6 +708,7 @@ fn record_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
     _token: CancellationToken,
+    _output_mode: crate::text_output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
         record_call("handler");
@@ -715,6 +731,7 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(record_async_handler),
+        output_mode: crate::text_output::OutputMode::Text,
     }));
 
     let error = primary.unwrap_err();
@@ -771,6 +788,7 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
         hooks: Some(&hooks),
         sync_adapter: Some(record_sync_handler),
         mode_rejection: None,
+        output_mode: crate::text_output::OutputMode::Text,
     });
 
     let error = primary.unwrap_err();
@@ -799,6 +817,7 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_async() {
         hooks: Some(&hooks),
         sync_adapter: None,
         async_adapter: Some(record_async_handler),
+        output_mode: crate::text_output::OutputMode::Text,
     }));
 
     let error = primary.unwrap_err();

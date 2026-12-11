@@ -172,12 +172,30 @@ fn positional_names_and_repeated_version_configuration_do_not_conflict() {
 
 #[test]
 fn json_and_other_unimplemented_capabilities_are_not_advertised() {
-    // The Cargo marker alone, whether on or off, does not install the option.
+    // `--quiet`/`--non-interactive` are never installed. `--json` is
+    // the framework-reserved machine flag (#20): advertised and
+    // parsed only with the `json` feature; without it, it is an
+    // ordinary unknown argument.
     let app = Application::new("app").root(execute::COMMAND).unwrap();
     let parser = Parser::root(&app).unwrap();
     let text = display(parser.parse(["app", "--help"]).unwrap());
-    for option in ["--json", "--quiet", "--non-interactive"] {
+    for option in ["--quiet", "--non-interactive"] {
         assert!(!text.contains(option));
         assert_eq!(parser.parse(["app", option]).unwrap_err().exit_code(), 2);
+    }
+    #[cfg(feature = "json")]
+    {
+        assert!(text.contains("--json"), "{text}");
+        let outcome = parser.parse(["app", "--json", "target"]).unwrap();
+        let ParseOutcome::Invoke(invocation) = outcome else {
+            panic!("--json must parse as the reserved machine flag");
+        };
+        assert!(invocation.json_present());
+        assert!(invocation.option("json").is_none());
+    }
+    #[cfg(not(feature = "json"))]
+    {
+        assert!(!text.contains("--json"), "{text}");
+        assert_eq!(parser.parse(["app", "--json"]).unwrap_err().exit_code(), 2);
     }
 }

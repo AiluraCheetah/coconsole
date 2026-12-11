@@ -8,8 +8,11 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Reserved until the output implementation lands; this does not serialize results.
-default = ["json"]
+# Machine output is opt-in only (#20, SPEC-16 D18): the default feature
+# set is the minimal text-only set. Enabling `json` installs the
+# framework-reserved `--json` global flag and machine rendering; the
+# output derive stays unconditional and needs no feature.
+default = []
 json = []
 # Optional Tokio integration (#200): current-thread runtime only. Enabling it
 # adds `run_tokio` without changing the synchronous contract; builds without

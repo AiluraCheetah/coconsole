@@ -23,6 +23,7 @@ use crate::{
     application::root_descriptor,
     dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async},
     parser::{Invocation, ParseOutcome, Parser},
+    text_output::OutputMode,
 };
 
 /// Tokio runtime flavor selected declaratively before running.
@@ -58,6 +59,7 @@ pub type SyncAdapter = fn(
     Option<Box<dyn Any>>,
     Option<&FrozenServices>,
     CancellationToken,
+    OutputMode,
 ) -> Result<Box<dyn Any>, CommandError>;
 
 /// Generated callback for an asynchronous command.
@@ -73,9 +75,32 @@ pub type AsyncAdapter = for<'a> fn(
     Option<Box<dyn Any>>,
     Option<&'a FrozenServices>,
     CancellationToken,
+    OutputMode,
 ) -> Pin<
     Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,
 >;
+
+/// Resolves the output mode for one selected invocation (SPEC-16,
+/// #20): the command layer (`machine = false` on the leaf) wins over
+/// the per-call layer, which wins over the reserved `--json` global
+/// flag, which wins over the text default. The command check runs
+/// before any feature gate, so a disabled leaf renders text even in a
+/// build without the `json` feature.
+pub(crate) fn resolve_output_mode(
+    per_call_mode: Option<OutputMode>,
+    input: &Invocation,
+    machine_disabled: bool,
+) -> OutputMode {
+    if machine_disabled {
+        OutputMode::Text
+    } else if let Some(mode) = per_call_mode {
+        mode
+    } else if input.json_present() {
+        OutputMode::Machine
+    } else {
+        OutputMode::Text
+    }
+}
 
 /// Builds the invocation-scoped context for one selected leaf.
 ///
@@ -263,7 +288,7 @@ where
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
-    execute_root_full(root, version, args).0
+    execute_root_full(root, version, None, args).0
 }
 
 /// Like [`execute_root`], but also retains secondary after/finally
@@ -273,8 +298,13 @@ where
 pub(crate) fn execute_root_full<D, I, T>(
     root: &RootApplication<D>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
@@ -284,15 +314,23 @@ where
         Parser::root(root).and_then(|parser| parse(parser, version, args)),
         |input| {
             let mut context = generated_invocation_context(root.name(), input, ExecutionMode::Sync);
-            invoke(SyncDispatch {
+            let descriptor = root_descriptor(root);
+            let output_mode = resolve_output_mode(
+                per_call_mode,
+                input,
+                descriptor.metadata().machine_disabled(),
+            );
+            let (result, secondary) = invoke(SyncDispatch {
                 context: &mut context,
                 input,
                 globals: None,
                 services: root.services(),
                 hooks: root.hooks(),
-                sync_adapter: root_descriptor(root).sync_adapter(),
+                sync_adapter: descriptor.sync_adapter(),
                 mode_rejection: None,
-            })
+                output_mode,
+            });
+            (result, secondary, output_mode)
         },
     )
 }
@@ -314,7 +352,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_root_async_full(root, version, args).await.0
+    execute_root_async_full(root, version, None, args).await.0
 }
 
 /// Like [`execute_root_async`], but also retains secondary after/finally
@@ -323,31 +361,44 @@ where
 pub(crate) async fn execute_root_async_full<D, I, T>(
     root: &RootApplication<D>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
     match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new()),
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new())
+            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
         }
         Ok(ParseOutcome::Invoke(input)) => {
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
-            invoke_async(AsyncDispatch {
+            let descriptor = root_descriptor(root);
+            let output_mode = resolve_output_mode(
+                per_call_mode,
+                &input,
+                descriptor.metadata().machine_disabled(),
+            );
+            let (result, secondary) = invoke_async(AsyncDispatch {
                 context: &mut context,
                 input: &input,
                 globals: None,
                 services: root.services(),
                 hooks: root.hooks(),
-                sync_adapter: root_descriptor(root).sync_adapter(),
-                async_adapter: root_descriptor(root).async_adapter(),
+                sync_adapter: descriptor.sync_adapter(),
+                async_adapter: descriptor.async_adapter(),
+                output_mode,
             })
-            .await
+            .await;
+            (result, secondary, output_mode)
         }
     }
 }
@@ -370,7 +421,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_root_tokio_full(root, version, args).0
+    execute_root_tokio_full(root, version, None, args).0
 }
 
 /// Like [`execute_root_tokio`], but also retains secondary after/finally
@@ -380,21 +431,32 @@ where
 pub(crate) fn execute_root_tokio_full<D, I, T>(
     root: &RootApplication<D>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
     match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new()),
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new())
+            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
         }
         Ok(ParseOutcome::Invoke(input)) => {
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
+            let descriptor = root_descriptor(root);
+            let output_mode = resolve_output_mode(
+                per_call_mode,
+                &input,
+                descriptor.metadata().machine_disabled(),
+            );
             match block_on_tokio(root.tokio_flavor(), || {
                 invoke_async(AsyncDispatch {
                     context: &mut context,
@@ -402,12 +464,13 @@ where
                     globals: None,
                     services: root.services(),
                     hooks: root.hooks(),
-                    sync_adapter: root_descriptor(root).sync_adapter(),
-                    async_adapter: root_descriptor(root).async_adapter(),
+                    sync_adapter: descriptor.sync_adapter(),
+                    async_adapter: descriptor.async_adapter(),
+                    output_mode,
                 })
             }) {
-                Ok(pair) => pair,
-                Err(error) => (Err(error), Vec::new()),
+                Ok((result, secondary)) => (result, secondary, output_mode),
+                Err(error) => (Err(error), Vec::new(), output_mode),
             }
         }
     }
@@ -483,12 +546,16 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_nested_full(name, commands, globals, services, hooks, version, args).0
+    execute_nested_full(
+        name, commands, globals, services, hooks, version, None, args,
+    )
+    .0
 }
 
 /// Like [`execute_nested`], but also retains secondary after/finally
 /// failures in deterministic execution order alongside the preserved
 /// primary outcome. The plain executor above discards them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn execute_nested_full<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -496,15 +563,28 @@ pub(crate) fn execute_nested_full<I, T>(
     services: Option<&FrozenServices>,
     hooks: Option<&HookSet>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
     execute_command_tree_full(
-        name, commands, globals, None, services, hooks, version, args,
+        name,
+        commands,
+        globals,
+        None,
+        services,
+        hooks,
+        version,
+        per_call_mode,
+        args,
     )
 }
 
@@ -524,15 +604,18 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_nested_async_full(name, commands, globals, services, hooks, version, args)
-        .await
-        .0
+    execute_nested_async_full(
+        name, commands, globals, services, hooks, version, None, args,
+    )
+    .await
+    .0
 }
 
 /// Like [`execute_nested_async`], but also retains secondary
 /// after/finally failures in deterministic execution order alongside the
 /// preserved primary outcome. The plain executor above discards
 /// them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_nested_async_full<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -540,15 +623,28 @@ pub(crate) async fn execute_nested_async_full<I, T>(
     services: Option<&FrozenServices>,
     hooks: Option<&HookSet>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
     execute_command_tree_async_full(
-        name, commands, globals, None, services, hooks, version, args,
+        name,
+        commands,
+        globals,
+        None,
+        services,
+        hooks,
+        version,
+        per_call_mode,
+        args,
     )
     .await
 }
@@ -574,7 +670,7 @@ where
 {
     // Mirrors `execute_nested` plus the flavor; the hidden ABI stays (#310).
     execute_nested_tokio_full(
-        name, commands, globals, services, hooks, version, flavor, args,
+        name, commands, globals, services, hooks, version, flavor, None, args,
     )
     .0
 }
@@ -593,15 +689,29 @@ pub(crate) fn execute_nested_tokio_full<I, T>(
     hooks: Option<&HookSet>,
     version: Option<&str>,
     flavor: TokioFlavor,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
     execute_command_tree_tokio_full(
-        name, commands, globals, None, services, hooks, version, flavor, args,
+        name,
+        commands,
+        globals,
+        None,
+        services,
+        hooks,
+        version,
+        flavor,
+        per_call_mode,
+        args,
     )
 }
 
@@ -618,24 +728,31 @@ fn execute_command_tree_tokio_full<I, T>(
     hooks: Option<&HookSet>,
     version: Option<&str>,
     flavor: TokioFlavor,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new()),
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new())
+            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
         }
         Ok(ParseOutcome::Invoke(input)) => {
             match block_on_tokio(flavor, || async move {
                 let Some(command) = commands.leaf(input.path(), |_| {}) else {
                     return missing_descriptor();
                 };
+                let output_mode =
+                    resolve_output_mode(per_call_mode, &input, command.metadata.machine_disabled());
                 let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-                invoke_async(AsyncDispatch {
+                let (result, secondary) = invoke_async(AsyncDispatch {
                     context: &mut context,
                     input: &input,
                     globals,
@@ -643,16 +760,19 @@ where
                     hooks,
                     sync_adapter: command.adapter,
                     async_adapter: command.async_adapter,
+                    output_mode,
                 })
-                .await
+                .await;
+                (result, secondary, output_mode)
             }) {
-                Ok(pair) => pair,
-                Err(error) => (Err(error), Vec::new()),
+                Ok(triple) => triple,
+                Err(error) => (Err(error), Vec::new(), OutputMode::Text),
             }
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn execute_application_full<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -660,18 +780,32 @@ pub(crate) fn execute_application_full<I, T>(
     services: Option<&FrozenServices>,
     hooks: Option<&HookSet>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
     execute_command_tree_full(
-        name, commands, inputs, globals, services, hooks, version, args,
+        name,
+        commands,
+        inputs,
+        globals,
+        services,
+        hooks,
+        version,
+        per_call_mode,
+        args,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_application_async_full<I, T>(
     name: &str,
     commands: &CommandSet,
@@ -679,15 +813,28 @@ pub(crate) async fn execute_application_async_full<I, T>(
     services: Option<&FrozenServices>,
     hooks: Option<&HookSet>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
     execute_command_tree_async_full(
-        name, commands, inputs, globals, services, hooks, version, args,
+        name,
+        commands,
+        inputs,
+        globals,
+        services,
+        hooks,
+        version,
+        per_call_mode,
+        args,
     )
     .await
 }
@@ -702,15 +849,29 @@ pub(crate) fn execute_application_tokio_full<I, T>(
     hooks: Option<&HookSet>,
     version: Option<&str>,
     flavor: TokioFlavor,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     let inputs = globals.map_or(&[][..], |group| group.inputs);
     execute_command_tree_tokio_full(
-        name, commands, inputs, globals, services, hooks, version, flavor, args,
+        name,
+        commands,
+        inputs,
+        globals,
+        services,
+        hooks,
+        version,
+        flavor,
+        per_call_mode,
+        args,
     )
 }
 
@@ -725,8 +886,13 @@ fn execute_command_tree_full<I, T>(
     services: Option<&FrozenServices>,
     hooks: Option<&HookSet>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
@@ -737,6 +903,8 @@ where
             let Some(command) = commands.leaf(input.path(), |_| {}) else {
                 return missing_descriptor();
             };
+            let output_mode =
+                resolve_output_mode(per_call_mode, input, command.metadata.machine_disabled());
             let mut context = generated_invocation_context(name, input, ExecutionMode::Sync);
             // Name the leaf (and async handler)
             // in the sync rejection instead of the generic message.
@@ -753,7 +921,7 @@ where
             } else {
                 None
             };
-            invoke(SyncDispatch {
+            let (result, secondary) = invoke(SyncDispatch {
                 context: &mut context,
                 input,
                 globals,
@@ -761,7 +929,9 @@ where
                 hooks,
                 sync_adapter: command.adapter,
                 mode_rejection,
-            })
+                output_mode,
+            });
+            (result, secondary, output_mode)
         },
     )
 }
@@ -777,26 +947,42 @@ where
     }
 }
 
-fn missing_descriptor() -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
+fn missing_descriptor() -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+) {
     (
         Err(CommandError::general("missing selected command descriptor")),
         Vec::new(),
+        OutputMode::Text,
     )
 }
 
-/// Folds a parse result into the `(primary, secondary)` pair every
-/// `_full` executor returns: parse failures and help/version carry no
-/// secondary failures; only dispatch into a selected leaf can produce
-/// them.
+/// Folds a parse result into the `(primary, secondary, mode)` triple
+/// every `_full` executor returns: parse failures and help/version
+/// carry no secondary failures and resolve text (display text renders
+/// verbatim under every mode); only dispatch into a selected leaf can
+/// produce secondaries or a resolved machine mode.
 fn execute_full(
     result: Result<ParseOutcome, CommandError>,
-    selected: impl FnOnce(&Invocation) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>),
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
+    selected: impl FnOnce(
+        &Invocation,
+    ) -> (
+        Result<SyncOutcome, CommandError>,
+        Vec<SecondaryFailure>,
+        OutputMode,
+    ),
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+) {
     // Secondary failures (#209).
     match result {
-        Err(error) => (Err(error), Vec::new()),
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new())
+            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
         }
         Ok(ParseOutcome::Invoke(input)) => selected(&input),
     }
@@ -813,23 +999,30 @@ async fn execute_command_tree_async_full<I, T>(
     services: Option<&FrozenServices>,
     hooks: Option<&HookSet>,
     version: Option<&str>,
+    per_call_mode: Option<OutputMode>,
     args: I,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>)
+) -> (
+    Result<SyncOutcome, CommandError>,
+    Vec<SecondaryFailure>,
+    OutputMode,
+)
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new()),
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new())
+            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
         }
         Ok(ParseOutcome::Invoke(input)) => {
             let Some(command) = commands.leaf(input.path(), |_| {}) else {
                 return missing_descriptor();
             };
+            let output_mode =
+                resolve_output_mode(per_call_mode, &input, command.metadata.machine_disabled());
             let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-            invoke_async(AsyncDispatch {
+            let (result, secondary) = invoke_async(AsyncDispatch {
                 context: &mut context,
                 input: &input,
                 globals,
@@ -837,8 +1030,10 @@ where
                 hooks,
                 sync_adapter: command.adapter,
                 async_adapter: command.async_adapter,
+                output_mode,
             })
-            .await
+            .await;
+            (result, secondary, output_mode)
         }
     }
 }

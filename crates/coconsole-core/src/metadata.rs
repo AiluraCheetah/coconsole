@@ -551,12 +551,33 @@ const fn aliases_contain(kind: InputKind<'_>, name: &str) -> bool {
     false
 }
 
+/// Descriptor of the framework-reserved machine-output flag (`--json`).
+///
+/// Plain parser-neutral data (SPEC-16, #20): the facade parser projects
+/// this built-in switch input onto every scope when the facade `json`
+/// feature is enabled, collects its presence on the normalized
+/// invocation, and reserves the spelling against application inputs.
+/// It binds to no handler parameter and never enters the bindable
+/// options map.
+pub const JSON_FLAG_INPUT: PublicInput<'static> = PublicInput::new(
+    CommandName::new("json"),
+    InputKind::Flag {
+        mode: FlagMode::Switch,
+        short: None,
+        aliases: &[],
+        required: false,
+        repeatable: false,
+    },
+    Validation::None,
+);
+
 /// Canonical metadata shared by parser, help, completion, and introspection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommandMetadata<'a> {
     identity: CommandIdentity<'a>,
     schema_version: SchemaVersion,
     inputs: &'a [PublicInput<'a>],
+    machine_disabled: bool,
 }
 
 impl<'a> CommandMetadata<'a> {
@@ -570,7 +591,22 @@ impl<'a> CommandMetadata<'a> {
             identity,
             schema_version,
             inputs,
+            machine_disabled: false,
         }
+    }
+
+    /// Declares whether this leaf refuses machine output mode
+    /// (`#[command(machine = false)]`, SPEC-16): when set, the resolved
+    /// mode is text whatever the per-call and global layers select.
+    /// Defaults to `false` for every declaration that does not opt out.
+    pub const fn with_machine_disabled(mut self, disabled: bool) -> Self {
+        self.machine_disabled = disabled;
+        self
+    }
+
+    /// Whether this leaf declared `machine = false`.
+    pub const fn machine_disabled(&self) -> bool {
+        self.machine_disabled
     }
 
     /// Applies naming choices to declaration metadata with its inferred name.
