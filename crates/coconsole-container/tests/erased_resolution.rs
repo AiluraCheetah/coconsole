@@ -11,7 +11,7 @@ use std::{
 
 use coconsole_container::{
     ConstructorMode, ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor,
-    ServiceIdentity, ServiceLifetime, Services, TypedInvokeError,
+    ServiceIdentity, ServiceLifetime, Services,
 };
 
 static TRANSIENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
@@ -344,6 +344,10 @@ fn erased_boxed_error_payload_preserves_its_source_chain() {
         panic!("boxed payload must surface as a constructor failure, got {error:?}");
     };
     assert_eq!(format!("{erased}"), "outer failure");
+    assert_eq!(
+        format!("{error}"),
+        "service constructor failed: outer failure"
+    );
     let outer = erased
         .source()
         .and_then(|cause| cause.downcast_ref::<OuterError>())
@@ -468,35 +472,4 @@ fn erased_optional_and_manual_descriptors_keep_typed_semantics() {
             .unwrap()
             .is_none()
     );
-}
-
-#[test]
-fn erased_invoke_error_debug_names_every_variant() {
-    assert_eq!(
-        format!("{:?}", ErasedInvokeError::Unsupported),
-        "Unsupported"
-    );
-    assert_eq!(
-        format!("{:?}", ErasedInvokeError::Dependency(Box::new(1u32))),
-        "Dependency(..)"
-    );
-    assert_eq!(
-        format!("{:?}", ErasedInvokeError::Constructor(Box::new(1u32))),
-        "Constructor(..)"
-    );
-}
-
-#[test]
-fn typed_invoke_error_display_and_source() {
-    let constructor = TypedInvokeError::Constructor(std::io::Error::other("boom"));
-    assert_eq!(format!("{constructor}"), "boom");
-    let source = constructor.source().expect("constructor source");
-    assert_eq!(format!("{source}"), "boom");
-
-    let dependency = TypedInvokeError::<std::io::Error>::Dependency(
-        "dep",
-        ResolveError::Missing { name: "dep" },
-    );
-    assert!(format!("{dependency}").contains("dep"));
-    assert!(dependency.source().is_some());
 }

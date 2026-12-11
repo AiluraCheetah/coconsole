@@ -64,6 +64,7 @@ impl<T: ?Sized> ServiceIdentity<T> {
 /// Type-erased service identity used by ordered dependency requests.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct ServiceIdentityRef {
+    /// Stable declared name.
     name: &'static str,
 }
 
@@ -76,5 +77,35 @@ impl ServiceIdentityRef {
     /// The stable service name.
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash as _, Hasher as _};
+
+    use super::ServiceIdentity;
+
+    #[test]
+    fn service_identity_eq_hash_and_debug_use_the_name() {
+        let a = ServiceIdentity::<u32>::new("svc");
+        let b = ServiceIdentity::<u32>::new("svc");
+        let other = ServiceIdentity::<u32>::new("other");
+
+        assert_eq!(a, b);
+        assert_ne!(a, other);
+
+        let hash_of = |identity: &ServiceIdentity<u32>| {
+            let mut hasher = DefaultHasher::new();
+            identity.hash(&mut hasher);
+            hasher.finish()
+        };
+        assert_eq!(hash_of(&a), hash_of(&b));
+        assert_ne!(hash_of(&a), hash_of(&other));
+
+        let debug = format!("{a:?}");
+        assert!(debug.contains("ServiceIdentity"), "{debug}");
+        assert!(debug.contains("svc"), "{debug}");
     }
 }

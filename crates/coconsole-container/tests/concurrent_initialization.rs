@@ -20,14 +20,6 @@ use coconsole_container::{
     ServiceIdentity, ServiceLifetime, Services,
 };
 
-static TEST_LOCK: Mutex<()> = Mutex::new(());
-
-fn lock_tests() -> std::sync::MutexGuard<'static, ()> {
-    TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-}
-
 mod common;
 use common::{Gate, run_bounded};
 
@@ -52,7 +44,7 @@ const RACE_ID: ServiceIdentity<RaceValue> = ServiceIdentity::new("race");
 
 #[test]
 fn deterministic_multi_worker_race_publishes_one_instance() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     RACE_BUILDS.store(0, Ordering::SeqCst);
     RACE_ARMED.store(true, Ordering::SeqCst);
     RACE_GATE.reset();
@@ -145,7 +137,7 @@ const INDEPENDENT_B_ID: ServiceIdentity<IndependentB> = ServiceIdentity::new("in
 
 #[test]
 fn independent_keys_make_progress_while_a_constructor_is_blocked() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     A_BUILDS.store(0, Ordering::SeqCst);
     B_BUILDS.store(0, Ordering::SeqCst);
     A_ARMED.store(true, Ordering::SeqCst);
@@ -308,7 +300,7 @@ fn cycle_registry() -> FrozenServices {
 
 #[test]
 fn reciprocal_concurrent_cycle_returns_without_deadlock() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     reset_cycle_state();
     let registry = cycle_registry();
 
@@ -441,7 +433,7 @@ fn chain_registry() -> FrozenServices {
 
 #[test]
 fn chained_concurrent_cycle_returns_without_deadlock() {
-    let _guard = lock_tests();
+    let _guard = common::lock_tests();
     reset_cycle_state();
     let registry = chain_registry();
 

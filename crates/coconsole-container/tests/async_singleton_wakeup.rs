@@ -1,72 +1,28 @@
 //! Async singleton wakeup, cycle, and panic-release regressions with real
 //! counting wakers and manually interleaved polls.
+mod common;
+
 use coconsole_container::{
     ConstructorMode, DependencyGraphError, ErasedAsyncFuture, ErasedAsyncServiceInvoker,
     ErasedConstructorError, ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor,
     ServiceIdentity, ServiceLifetime, Services, erase_dependency_error,
 };
+use coconsole_test_support::{AsyncGate, counting_waker};
 use std::{
     any::Any,
     future::Future,
     pin::Pin,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    task::{Context, Poll, Wake, Waker},
+    task::{Context, Poll, Waker},
 };
-
-struct Counter(Mutex<usize>);
-impl Wake for Counter {
-    fn wake(self: Arc<Self>) {
-        *self.0.lock().unwrap() += 1;
-    }
-    fn wake_by_ref(self: &Arc<Self>) {
-        *self.0.lock().unwrap() += 1;
-    }
-}
-fn counting() -> (Arc<Counter>, Waker) {
-    let c = Arc::new(Counter(Mutex::new(0)));
-    let w = Waker::from(c.clone());
-    (c, w)
-}
-fn wakes(c: &Arc<Counter>) -> usize {
-    *c.0.lock().unwrap()
-}
 
 #[derive(Debug)]
 struct Shared(u32);
 
-struct Gate {
-    open: Mutex<bool>,
-    waker: Mutex<Option<Waker>>,
-}
-impl Gate {
-    fn wait(&self) -> impl Future<Output = ()> + '_ {
-        std::future::poll_fn(|cx| {
-            if *self.open.lock().unwrap() {
-                Poll::Ready(())
-            } else {
-                *self.waker.lock().unwrap() = Some(cx.waker().clone());
-                Poll::Pending
-            }
-        })
-    }
-    fn open(&self) {
-        *self.open.lock().unwrap() = true;
-        if let Some(w) = self.waker.lock().unwrap().take() {
-            w.wake();
-        }
-    }
-    fn reset(&self) {
-        *self.open.lock().unwrap() = false;
-        *self.waker.lock().unwrap() = None;
-    }
-}
-static GATE: Gate = Gate {
-    open: Mutex::new(false),
-    waker: Mutex::new(None),
-};
+static GATE: AsyncGate = AsyncGate::new();
 static BUILDS: AtomicUsize = AtomicUsize::new(0);
 static FAIL_FIRST: AtomicBool = AtomicBool::new(false);
 
@@ -189,392 +145,402 @@ fn chain_has_cycle(error: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 #[test]
-fn wakeup_cycles_and_panic_release_scenarios() {
+fn publish_wakes_waiter_and_shares_instance() {
+    let _guard = common::lock_tests();
     // P1+P5: interleaved single-threaded, publish wake delivered to waiter.
-    {
-        GATE.reset();
-        BUILDS.store(0, Ordering::SeqCst);
-        let mut services = Services::new();
-        register_singleton(
-            &mut services,
-            GATED_ID,
-            erase_gated as ErasedAsyncServiceInvoker,
-        );
-        let reg = services.freeze();
-        let (oc, ow) = counting();
-        let (wc, ww) = counting();
-        let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-        let mut waiter = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-        assert!(
-            matches!(poll_with(&mut owner, &ow), Poll::Pending),
-            "P1 owner pending"
-        );
-        assert_eq!(BUILDS.load(Ordering::SeqCst), 1, "P1 builds");
-        assert!(
-            matches!(poll_with(&mut waiter, &ww), Poll::Pending),
-            "P1 waiter pending (no block)"
-        );
-        assert_eq!(BUILDS.load(Ordering::SeqCst), 1, "P1 waiter did not build");
-        assert_eq!(wakes(&wc), 0, "P1 waiter not woken early");
-        GATE.open();
-        assert!(wakes(&oc) >= 1, "P1 gate woke owner, got {}", wakes(&oc));
-        let arc1 = match poll_with(&mut owner, &ow) {
-            Poll::Ready(Ok(v)) => v,
-            _ => panic!("P1 owner ready"),
-        };
-        assert!(
-            wakes(&wc) >= 1,
-            "P1 PUBLISH WAKE delivered to waiter, got {}",
-            wakes(&wc)
-        );
-        let arc2 = match poll_with(&mut waiter, &ww) {
-            Poll::Ready(Ok(v)) => v,
-            _ => panic!("P1 waiter ready"),
-        };
-        assert!(Arc::ptr_eq(&arc1, &arc2), "P1 shared");
-        assert_eq!(arc1.0, 9);
-    }
+    GATE.reset();
+    BUILDS.store(0, Ordering::SeqCst);
+    let mut services = Services::new();
+    register_singleton(
+        &mut services,
+        GATED_ID,
+        erase_gated as ErasedAsyncServiceInvoker,
+    );
+    let reg = services.freeze();
+    let (oc, ow) = counting_waker();
+    let (wc, ww) = counting_waker();
+    let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    let mut waiter = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    assert!(
+        matches!(poll_with(&mut owner, &ow), Poll::Pending),
+        "P1 owner pending"
+    );
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 1, "P1 builds");
+    assert!(
+        matches!(poll_with(&mut waiter, &ww), Poll::Pending),
+        "P1 waiter pending (no block)"
+    );
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 1, "P1 waiter did not build");
+    assert_eq!(wc.count(), 0, "P1 waiter not woken early");
+    GATE.open();
+    assert!(oc.count() >= 1, "P1 gate woke owner, got {}", oc.count());
+    let arc1 = match poll_with(&mut owner, &ow) {
+        Poll::Ready(Ok(v)) => v,
+        _ => panic!("P1 owner ready"),
+    };
+    assert!(
+        wc.count() >= 1,
+        "P1 PUBLISH WAKE delivered to waiter, got {}",
+        wc.count()
+    );
+    let arc2 = match poll_with(&mut waiter, &ww) {
+        Poll::Ready(Ok(v)) => v,
+        _ => panic!("P1 waiter ready"),
+    };
+    assert!(Arc::ptr_eq(&arc1, &arc2), "P1 shared");
+    assert_eq!(arc1.0, 9);
+}
+
+#[test]
+fn dropping_owner_wakes_waiter_to_retry() {
+    let _guard = common::lock_tests();
     // P2: owner drop releases lease and wakes waiter; waiter retries as owner.
-    {
-        GATE.reset();
-        BUILDS.store(0, Ordering::SeqCst);
-        let mut services = Services::new();
-        register_singleton(
-            &mut services,
-            GATED_ID,
-            erase_gated as ErasedAsyncServiceInvoker,
-        );
-        let reg = services.freeze();
-        let (_oc, ow) = counting();
-        let (wc, ww) = counting();
-        let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-        let mut waiter = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-        assert!(
-            matches!(poll_with(&mut owner, &ow), Poll::Pending),
-            "P2 owner pending"
-        );
-        assert!(
-            matches!(poll_with(&mut waiter, &ww), Poll::Pending),
-            "P2 waiter pending"
-        );
-        drop(owner);
-        assert!(
-            wakes(&wc) >= 1,
-            "P2 LEASE-RELEASE WAKE on owner drop, got {}",
-            wakes(&wc)
-        );
-        assert!(
-            matches!(poll_with(&mut waiter, &ww), Poll::Pending),
-            "P2 waiter became owner, gate closed"
-        );
-        assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P2 retry build");
-        GATE.open();
-        match poll_with(&mut waiter, &ww) {
-            Poll::Ready(Ok(v)) => assert_eq!(v.0, 9),
-            _ => panic!("P2 waiter ready after open"),
-        }
+    GATE.reset();
+    BUILDS.store(0, Ordering::SeqCst);
+    let mut services = Services::new();
+    register_singleton(
+        &mut services,
+        GATED_ID,
+        erase_gated as ErasedAsyncServiceInvoker,
+    );
+    let reg = services.freeze();
+    let (_oc, ow) = counting_waker();
+    let (wc, ww) = counting_waker();
+    let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    let mut waiter = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    assert!(
+        matches!(poll_with(&mut owner, &ow), Poll::Pending),
+        "P2 owner pending"
+    );
+    assert!(
+        matches!(poll_with(&mut waiter, &ww), Poll::Pending),
+        "P2 waiter pending"
+    );
+    drop(owner);
+    assert!(
+        wc.count() >= 1,
+        "P2 LEASE-RELEASE WAKE on owner drop, got {}",
+        wc.count()
+    );
+    assert!(
+        matches!(poll_with(&mut waiter, &ww), Poll::Pending),
+        "P2 waiter became owner, gate closed"
+    );
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P2 retry build");
+    GATE.open();
+    match poll_with(&mut waiter, &ww) {
+        Poll::Ready(Ok(v)) => assert_eq!(v.0, 9),
+        _ => panic!("P2 waiter ready after open"),
     }
+}
+
+#[test]
+fn owner_error_wakes_both_waiters_one_retries() {
+    let _guard = common::lock_tests();
     // P4: owner error wakes both waiters; one retries and succeeds, other shares.
-    {
-        GATE.reset();
-        BUILDS.store(0, Ordering::SeqCst);
-        FAIL_FIRST.store(true, Ordering::SeqCst);
-        let mut services = Services::new();
-        register_singleton(
-            &mut services,
-            GATED_ID,
-            erase_failfirst as ErasedAsyncServiceInvoker,
-        );
-        let reg = services.freeze();
-        let (_oc, ow) = counting();
-        let (c1, w1) = counting();
-        let (c2, w2) = counting();
-        let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-        let mut wait1 = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-        let mut wait2 = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
-        assert!(
-            matches!(poll_with(&mut owner, &ow), Poll::Pending),
-            "P4 owner pending"
-        );
-        assert!(
-            matches!(poll_with(&mut wait1, &w1), Poll::Pending),
-            "P4 w1 pending"
-        );
-        assert!(
-            matches!(poll_with(&mut wait2, &w2), Poll::Pending),
-            "P4 w2 pending"
-        );
-        GATE.open();
-        match poll_with(&mut owner, &ow) {
-            Poll::Ready(Err(ResolveError::Constructor(_))) => {}
-            other => panic!(
-                "P4 owner should fail with Constructor, pending={}",
-                matches!(other, Poll::Pending)
-            ),
-        }
-        assert!(
-            wakes(&c1) >= 1,
-            "P4 ERROR-RELEASE WAKE w1, got {}",
-            wakes(&c1)
-        );
-        assert!(
-            wakes(&c2) >= 1,
-            "P4 ERROR-RELEASE WAKE w2, got {}",
-            wakes(&c2)
-        );
-        let v1 = match poll_with(&mut wait1, &w1) {
-            Poll::Ready(Ok(v)) => v,
-            _ => panic!("P4 w1 retry ready"),
-        };
-        let v2 = match poll_with(&mut wait2, &w2) {
-            Poll::Ready(Ok(v)) => v,
-            _ => panic!("P4 w2 ready"),
-        };
-        assert!(Arc::ptr_eq(&v1, &v2), "P4 shared after retry");
-        assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P4 builds=failed+retry");
+    GATE.reset();
+    BUILDS.store(0, Ordering::SeqCst);
+    FAIL_FIRST.store(true, Ordering::SeqCst);
+    let mut services = Services::new();
+    register_singleton(
+        &mut services,
+        GATED_ID,
+        erase_failfirst as ErasedAsyncServiceInvoker,
+    );
+    let reg = services.freeze();
+    let (_oc, ow) = counting_waker();
+    let (c1, w1) = counting_waker();
+    let (c2, w2) = counting_waker();
+    let mut owner = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    let mut wait1 = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    let mut wait2 = Box::pin(reg.resolve_singleton_erased_async(GATED_ID));
+    assert!(
+        matches!(poll_with(&mut owner, &ow), Poll::Pending),
+        "P4 owner pending"
+    );
+    assert!(
+        matches!(poll_with(&mut wait1, &w1), Poll::Pending),
+        "P4 w1 pending"
+    );
+    assert!(
+        matches!(poll_with(&mut wait2, &w2), Poll::Pending),
+        "P4 w2 pending"
+    );
+    GATE.open();
+    match poll_with(&mut owner, &ow) {
+        Poll::Ready(Err(ResolveError::Constructor(_))) => {}
+        other => panic!(
+            "P4 owner should fail with Constructor, pending={}",
+            matches!(other, Poll::Pending)
+        ),
     }
+    assert!(
+        c1.count() >= 1,
+        "P4 ERROR-RELEASE WAKE w1, got {}",
+        c1.count()
+    );
+    assert!(
+        c2.count() >= 1,
+        "P4 ERROR-RELEASE WAKE w2, got {}",
+        c2.count()
+    );
+    let v1 = match poll_with(&mut wait1, &w1) {
+        Poll::Ready(Ok(v)) => v,
+        _ => panic!("P4 w1 retry ready"),
+    };
+    let v2 = match poll_with(&mut wait2, &w2) {
+        Poll::Ready(Ok(v)) => v,
+        _ => panic!("P4 w2 ready"),
+    };
+    assert!(Arc::ptr_eq(&v1, &v2), "P4 shared after retry");
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P4 builds=failed+retry");
+}
+
+#[test]
+fn reentrant_self_resolution_is_cycle_not_pending() {
+    let _guard = common::lock_tests();
     // P6: reentrant self-resolution -> Ready cycle error, never Pending; lease reusable.
-    {
-        BUILDS.store(0, Ordering::SeqCst);
-        let mut services = Services::new();
-        register_singleton(
-            &mut services,
-            SELF_ID,
-            erase_self as ErasedAsyncServiceInvoker,
-        );
-        let reg = services.freeze();
-        let (_c, w) = counting();
-        let mut fut = Box::pin(reg.resolve_singleton_erased_async(SELF_ID));
-        match poll_with(&mut fut, &w) {
-            Poll::Ready(Err(e)) => assert!(
-                matches!(e, ResolveError::Dependency(_)) && erased_error_has_cycle(&e),
-                "P6 err must carry a graph cycle: {e}"
-            ),
-            Poll::Pending => panic!("P6 DEADLOCK: self-resolution returned Pending"),
-            Poll::Ready(Ok(_)) => panic!("P6 unexpected Ok"),
-        }
-        drop(fut);
-        let mut fut2 = Box::pin(reg.resolve_singleton_erased_async(SELF_ID));
-        match poll_with(&mut fut2, &w) {
-            Poll::Ready(Err(e)) => assert!(
-                erased_error_has_cycle(&e),
-                "P6 retry err must carry a graph cycle: {e}"
-            ),
-            Poll::Pending => panic!("P6 DEADLOCK on retry"),
-            Poll::Ready(Ok(_)) => panic!("P6 unexpected Ok on retry"),
-        }
-        assert_eq!(
-            BUILDS.load(Ordering::SeqCst),
-            2,
-            "P6 lease released, failure not cached"
-        );
+    BUILDS.store(0, Ordering::SeqCst);
+    let mut services = Services::new();
+    register_singleton(
+        &mut services,
+        SELF_ID,
+        erase_self as ErasedAsyncServiceInvoker,
+    );
+    let reg = services.freeze();
+    let (_c, w) = counting_waker();
+    let mut fut = Box::pin(reg.resolve_singleton_erased_async(SELF_ID));
+    match poll_with(&mut fut, &w) {
+        Poll::Ready(Err(e)) => assert!(
+            matches!(e, ResolveError::Dependency(_)) && erased_error_has_cycle(&e),
+            "P6 err must carry a graph cycle: {e}"
+        ),
+        Poll::Pending => panic!("P6 DEADLOCK: self-resolution returned Pending"),
+        Poll::Ready(Ok(_)) => panic!("P6 unexpected Ok"),
     }
+    drop(fut);
+    let mut fut2 = Box::pin(reg.resolve_singleton_erased_async(SELF_ID));
+    match poll_with(&mut fut2, &w) {
+        Poll::Ready(Err(e)) => assert!(
+            erased_error_has_cycle(&e),
+            "P6 retry err must carry a graph cycle: {e}"
+        ),
+        Poll::Pending => panic!("P6 DEADLOCK on retry"),
+        Poll::Ready(Ok(_)) => panic!("P6 unexpected Ok on retry"),
+    }
+    assert_eq!(
+        BUILDS.load(Ordering::SeqCst),
+        2,
+        "P6 lease released, failure not cached"
+    );
+}
+
+#[test]
+fn cross_waiting_chains_both_fail_without_hanging() {
+    let _guard = common::lock_tests();
     // P7b: two interleaved chains cross-waiting A<->B -> both Ready Err, no hang.
-    {
-        GATE.reset();
-        A_BUILDS.store(0, Ordering::SeqCst);
-        B_BUILDS.store(0, Ordering::SeqCst);
-        let mut services = Services::new();
-        register_singleton(&mut services, A_ID, erase_a as ErasedAsyncServiceInvoker);
-        register_singleton(&mut services, B_ID, erase_b as ErasedAsyncServiceInvoker);
-        let reg = services.freeze();
-        let (_ca, wa) = counting();
-        let (cb, wb) = counting();
-        let mut fa = Box::pin(reg.resolve_singleton_erased_async(A_ID));
-        let mut fb = Box::pin(reg.resolve_singleton_erased_async(B_ID));
-        assert!(
-            matches!(poll_with(&mut fa, &wa), Poll::Pending),
-            "P7 A pending at gate"
-        );
-        assert!(
-            matches!(poll_with(&mut fb, &wb), Poll::Pending),
-            "P7 B pending waiting on A"
-        );
-        GATE.open();
-        match poll_with(&mut fa, &wa) {
-            Poll::Ready(Err(e)) => assert!(
-                matches!(e, ResolveError::Dependency(_)) && erased_error_has_cycle(&e),
-                "P7 A err must carry a graph cycle: {e}"
-            ),
-            Poll::Pending => panic!("P7 DEADLOCK: A pending after gate open"),
-            Poll::Ready(Ok(_)) => panic!("P7 A unexpected Ok"),
-        }
-        assert!(
-            wakes(&cb) >= 1,
-            "P7 A failure woke B waiter, got {}",
-            wakes(&cb)
-        );
-        match poll_with(&mut fb, &wb) {
-            Poll::Ready(Err(e)) => assert!(
-                matches!(e, ResolveError::Dependency(_)) && erased_error_has_cycle(&e),
-                "P7 B err must carry a graph cycle: {e}"
-            ),
-            Poll::Pending => panic!("P7 DEADLOCK: B pending after A failed"),
-            Poll::Ready(Ok(_)) => panic!("P7 B unexpected Ok"),
-        }
-        assert_eq!(
-            (
-                A_BUILDS.load(Ordering::SeqCst),
-                B_BUILDS.load(Ordering::SeqCst)
-            ),
-            (2, 1),
-            "P7 build counts"
-        );
+    GATE.reset();
+    A_BUILDS.store(0, Ordering::SeqCst);
+    B_BUILDS.store(0, Ordering::SeqCst);
+    let mut services = Services::new();
+    register_singleton(&mut services, A_ID, erase_a as ErasedAsyncServiceInvoker);
+    register_singleton(&mut services, B_ID, erase_b as ErasedAsyncServiceInvoker);
+    let reg = services.freeze();
+    let (_ca, wa) = counting_waker();
+    let (cb, wb) = counting_waker();
+    let mut fa = Box::pin(reg.resolve_singleton_erased_async(A_ID));
+    let mut fb = Box::pin(reg.resolve_singleton_erased_async(B_ID));
+    assert!(
+        matches!(poll_with(&mut fa, &wa), Poll::Pending),
+        "P7 A pending at gate"
+    );
+    assert!(
+        matches!(poll_with(&mut fb, &wb), Poll::Pending),
+        "P7 B pending waiting on A"
+    );
+    GATE.open();
+    match poll_with(&mut fa, &wa) {
+        Poll::Ready(Err(e)) => assert!(
+            matches!(e, ResolveError::Dependency(_)) && erased_error_has_cycle(&e),
+            "P7 A err must carry a graph cycle: {e}"
+        ),
+        Poll::Pending => panic!("P7 DEADLOCK: A pending after gate open"),
+        Poll::Ready(Ok(_)) => panic!("P7 A unexpected Ok"),
     }
+    assert!(
+        cb.count() >= 1,
+        "P7 A failure woke B waiter, got {}",
+        cb.count()
+    );
+    match poll_with(&mut fb, &wb) {
+        Poll::Ready(Err(e)) => assert!(
+            matches!(e, ResolveError::Dependency(_)) && erased_error_has_cycle(&e),
+            "P7 B err must carry a graph cycle: {e}"
+        ),
+        Poll::Pending => panic!("P7 DEADLOCK: B pending after A failed"),
+        Poll::Ready(Ok(_)) => panic!("P7 B unexpected Ok"),
+    }
+    assert_eq!(
+        (
+            A_BUILDS.load(Ordering::SeqCst),
+            B_BUILDS.load(Ordering::SeqCst)
+        ),
+        (2, 1),
+        "P7 build counts"
+    );
+}
+
+#[test]
+fn panicking_ctor_poll_releases_lease() {
+    let _guard = common::lock_tests();
     // P11: panicking ctor poll; the lease guard held only during the poll
     // must release on unwind, so a waiter builds BEFORE the owner future is
     // dropped.
-    {
-        BUILDS.store(0, Ordering::SeqCst);
-        let mut services = Services::new();
-        register_singleton(
-            &mut services,
-            PANIC_ID,
-            erase_panic_first as ErasedAsyncServiceInvoker,
-        );
-        let reg = services.freeze();
-        let (_oc, ow) = counting();
-        let (wc, ww) = counting();
-        let mut owner = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
-        let mut waiter = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
-        GATE.reset();
-        // Owner parks on the gate (lease held, build counted); waiter parks.
-        assert!(
-            matches!(poll_with(&mut owner, &ow), Poll::Pending),
-            "P11 owner parks"
-        );
-        assert!(
-            matches!(poll_with(&mut waiter, &ww), Poll::Pending),
-            "P11 waiter parks"
-        );
-        GATE.open();
-        let r =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| poll_with(&mut owner, &ow)));
-        assert!(r.is_err(), "P11 owner poll panics");
-        assert_eq!(BUILDS.load(Ordering::SeqCst), 1, "P11 one panicked build");
-        // The panic must have released the lease during unwind: the waiter
-        // was woken and builds now. (The panicked owner future itself is
-        // never polled again.)
-        assert!(
-            wakes(&wc) >= 1,
-            "P11 panic unwind woke waiter, got {}",
-            wakes(&wc)
-        );
-        match poll_with(&mut waiter, &ww) {
-            Poll::Ready(Ok(v)) => assert_eq!(v.0, 5),
-            Poll::Pending => panic!("P11 waiter still pending after panic release (deadlock)"),
-            Poll::Ready(Err(e)) => panic!("P11 waiter READY ERR display={e}"),
-        }
-        assert_eq!(
-            BUILDS.load(Ordering::SeqCst),
-            2,
-            "P11 builds after panic-release build"
-        );
-        drop(owner);
-        assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P11 builds");
-        let mut third = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
-        match poll_with(&mut third, &ww) {
-            Poll::Ready(Ok(v)) => assert_eq!(v.0, 5),
-            _ => panic!("P11 cached ready"),
-        }
-        assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P11 cached, no rebuild");
+    BUILDS.store(0, Ordering::SeqCst);
+    let mut services = Services::new();
+    register_singleton(
+        &mut services,
+        PANIC_ID,
+        erase_panic_first as ErasedAsyncServiceInvoker,
+    );
+    let reg = services.freeze();
+    let (_oc, ow) = counting_waker();
+    let (wc, ww) = counting_waker();
+    let mut owner = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
+    let mut waiter = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
+    GATE.reset();
+    // Owner parks on the gate (lease held, build counted); waiter parks.
+    assert!(
+        matches!(poll_with(&mut owner, &ow), Poll::Pending),
+        "P11 owner parks"
+    );
+    assert!(
+        matches!(poll_with(&mut waiter, &ww), Poll::Pending),
+        "P11 waiter parks"
+    );
+    GATE.open();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| poll_with(&mut owner, &ow)));
+    assert!(r.is_err(), "P11 owner poll panics");
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 1, "P11 one panicked build");
+    // The panic must have released the lease during unwind: the waiter
+    // was woken and builds now. (The panicked owner future itself is
+    // never polled again.)
+    assert!(
+        wc.count() >= 1,
+        "P11 panic unwind woke waiter, got {}",
+        wc.count()
+    );
+    match poll_with(&mut waiter, &ww) {
+        Poll::Ready(Ok(v)) => assert_eq!(v.0, 5),
+        Poll::Pending => panic!("P11 waiter still pending after panic release (deadlock)"),
+        Poll::Ready(Err(e)) => panic!("P11 waiter READY ERR display={e}"),
     }
+    assert_eq!(
+        BUILDS.load(Ordering::SeqCst),
+        2,
+        "P11 builds after panic-release build"
+    );
+    drop(owner);
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P11 builds");
+    let mut third = Box::pin(reg.resolve_singleton_erased_async(PANIC_ID));
+    match poll_with(&mut third, &ww) {
+        Poll::Ready(Ok(v)) => assert_eq!(v.0, 5),
+        _ => panic!("P11 cached ready"),
+    }
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 2, "P11 cached, no rebuild");
+}
+
+#[test]
+fn publishing_retires_wait_edge_of_dependency() {
+    let _guard = common::lock_tests();
     // P12: publishing X retires the Y->Z wait edge. Z builds X, Y waits on X;
     // after X publishes, Z resolves Y before Y is polled again — no stale
     // edge may turn that into a false cycle. Control: poll Y first.
-    {
-        const X_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_x");
-        const Y_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_y");
-        const Z_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_z");
-        static X_GATE: Gate = Gate {
-            open: Mutex::new(false),
-            waker: Mutex::new(None),
-        };
-        fn erase_x<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
-            Box::pin(async move {
-                X_GATE.wait().await;
-                Ok(Box::new(Shared(1)) as Box<dyn Any>)
-            })
-        }
-        fn erase_y<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
-            Box::pin(async move {
-                let x = services
-                    .resolve_singleton_erased_async(X_ID)
-                    .await
-                    .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("x", e)))?;
-                Ok(Box::new(Shared(x.0 + 1)) as Box<dyn Any>)
-            })
-        }
-        fn erase_z<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
-            Box::pin(async move {
-                let x = services
-                    .resolve_singleton_erased_async(X_ID)
-                    .await
-                    .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("x", e)))?;
-                let y = services
-                    .resolve_singleton_erased_async(Y_ID)
-                    .await
-                    .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("y", e)))?;
-                Ok(Box::new(Shared(x.0 + y.0)) as Box<dyn Any>)
-            })
-        }
-        for poll_y_first in [false, true] {
-            X_GATE.reset();
-            let mut services = Services::new();
-            register_singleton(&mut services, X_ID, erase_x as ErasedAsyncServiceInvoker);
-            register_singleton(&mut services, Y_ID, erase_y as ErasedAsyncServiceInvoker);
-            register_singleton(&mut services, Z_ID, erase_z as ErasedAsyncServiceInvoker);
-            let reg = services.freeze();
-            let (_cz, wz) = counting();
-            let (_cy, wy) = counting();
-            let mut fz = Box::pin(reg.resolve_singleton_erased_async(Z_ID));
-            let mut fy = Box::pin(reg.resolve_singleton_erased_async(Y_ID));
-            assert!(
-                matches!(poll_with(&mut fz, &wz), Poll::Pending),
-                "P12 Z parks on X"
-            );
+    const X_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_x");
+    const Y_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_y");
+    const Z_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_z");
+    static X_GATE: AsyncGate = AsyncGate::new();
+    fn erase_x<'a>(_s: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+        Box::pin(async move {
+            X_GATE.wait().await;
+            Ok(Box::new(Shared(1)) as Box<dyn Any>)
+        })
+    }
+    fn erase_y<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+        Box::pin(async move {
+            let x = services
+                .resolve_singleton_erased_async(X_ID)
+                .await
+                .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("x", e)))?;
+            Ok(Box::new(Shared(x.0 + 1)) as Box<dyn Any>)
+        })
+    }
+    fn erase_z<'a>(services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
+        Box::pin(async move {
+            let x = services
+                .resolve_singleton_erased_async(X_ID)
+                .await
+                .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("x", e)))?;
+            let y = services
+                .resolve_singleton_erased_async(Y_ID)
+                .await
+                .map_err(|e| ErasedInvokeError::Dependency(erase_dependency_error("y", e)))?;
+            Ok(Box::new(Shared(x.0 + y.0)) as Box<dyn Any>)
+        })
+    }
+    for poll_y_first in [false, true] {
+        X_GATE.reset();
+        let mut services = Services::new();
+        register_singleton(&mut services, X_ID, erase_x as ErasedAsyncServiceInvoker);
+        register_singleton(&mut services, Y_ID, erase_y as ErasedAsyncServiceInvoker);
+        register_singleton(&mut services, Z_ID, erase_z as ErasedAsyncServiceInvoker);
+        let reg = services.freeze();
+        let (_cz, wz) = counting_waker();
+        let (_cy, wy) = counting_waker();
+        let mut fz = Box::pin(reg.resolve_singleton_erased_async(Z_ID));
+        let mut fy = Box::pin(reg.resolve_singleton_erased_async(Y_ID));
+        assert!(
+            matches!(poll_with(&mut fz, &wz), Poll::Pending),
+            "P12 Z parks on X"
+        );
+        assert!(
+            matches!(poll_with(&mut fy, &wy), Poll::Pending),
+            "P12 Y waits on X"
+        );
+        X_GATE.open();
+        if poll_y_first {
+            // Control schedule: poll Y after X's gate opens but before
+            // Z polls to build/publish X, so Y still waits on X here.
             assert!(
                 matches!(poll_with(&mut fy, &wy), Poll::Pending),
-                "P12 Y waits on X"
+                "P12 control Y still waits on X before Z polls"
             );
-            X_GATE.open();
-            if poll_y_first {
-                // Control schedule: poll Y after X's gate opens but before
-                // Z polls to build/publish X, so Y still waits on X here.
-                assert!(
-                    matches!(poll_with(&mut fy, &wy), Poll::Pending),
-                    "P12 control Y still waits on X before Z polls"
-                );
-            }
-            assert!(
-                matches!(poll_with(&mut fz, &wz), Poll::Pending),
-                "P12 Z built X, waits Y"
-            );
-            let y_ready = poll_with(&mut fy, &wy);
-            match y_ready {
-                Poll::Ready(Ok(v)) => {
-                    assert_eq!(v.0, 2, "P12 Y value");
-                }
-                other => panic!(
-                    "P12 Y not ready: pending={}",
-                    matches!(other, Poll::Pending)
-                ),
-            }
-            match poll_with(&mut fz, &wz) {
-                Poll::Ready(Ok(v)) => assert_eq!(v.0, 3, "P12 Z value"),
-                Poll::Pending => panic!("P12 Z pending (stale edge deadlock)"),
-                Poll::Ready(Err(e)) => panic!("P12 Z false cycle: {e}"),
-            }
-            // Both futures completed above; dropping them ends the scenario.
         }
+        assert!(
+            matches!(poll_with(&mut fz, &wz), Poll::Pending),
+            "P12 Z built X, waits Y"
+        );
+        let y_ready = poll_with(&mut fy, &wy);
+        match y_ready {
+            Poll::Ready(Ok(v)) => {
+                assert_eq!(v.0, 2, "P12 Y value");
+            }
+            other => panic!(
+                "P12 Y not ready: pending={}",
+                matches!(other, Poll::Pending)
+            ),
+        }
+        match poll_with(&mut fz, &wz) {
+            Poll::Ready(Ok(v)) => assert_eq!(v.0, 3, "P12 Z value"),
+            Poll::Pending => panic!("P12 Z pending (stale edge deadlock)"),
+            Poll::Ready(Err(e)) => panic!("P12 Z false cycle: {e}"),
+        }
+        // Both futures completed above; dropping them ends the scenario.
     }
     let _ = std::mem::size_of::<ResolveError<ErasedInvokeError>>();
 }
 
-static SIB_GATE: Gate = Gate {
-    open: Mutex::new(false),
-    waker: Mutex::new(None),
-};
+static SIB_GATE: AsyncGate = AsyncGate::new();
 static SIB_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
 const SIB_X_ID: ServiceIdentity<Shared> = ServiceIdentity::new("probe_sib_x");
@@ -643,7 +609,7 @@ fn sibling_polls_of_same_singleton_under_one_parent_do_not_false_cycle() {
         erase_sib_parent as ErasedAsyncServiceInvoker,
     );
     let reg = services.freeze();
-    let (_c, w) = counting();
+    let (_c, w) = counting_waker();
     let mut parent = Box::pin(reg.resolve_singleton_erased_async(SIB_P_ID));
     assert!(
         matches!(poll_with(&mut parent, &w), Poll::Pending),

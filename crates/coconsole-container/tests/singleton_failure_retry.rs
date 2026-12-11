@@ -30,7 +30,6 @@ use coconsole_container::{
     ServiceIdentity, ServiceLifetime, Services,
 };
 
-static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static BUILDS: AtomicUsize = AtomicUsize::new(0);
 static FAIL_BUDGET: AtomicUsize = AtomicUsize::new(0);
 static PANIC_ONCE: AtomicBool = AtomicBool::new(false);
@@ -103,9 +102,7 @@ fn resolve_in(registry: &coconsole_container::FrozenServices) -> ResolveResult {
 
 #[test]
 fn first_failure_is_observable_and_blocked_waiters_publish_one_shared_success() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset(1);
     ARM_GATE.store(true, Ordering::SeqCst);
 
@@ -141,6 +138,10 @@ fn first_failure_is_observable_and_blocked_waiters_publish_one_shared_success() 
         "owner keeps the source error: {:?}",
         results[0].as_ref().map(|arc| arc.0)
     );
+    assert_eq!(
+        format!("{}", results[0].as_ref().unwrap_err()),
+        "service constructor failed: boom"
+    );
     assert_eq!(builds, 2);
     let shared: Vec<&Arc<RetryCache>> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
     assert_eq!(
@@ -159,9 +160,7 @@ fn first_failure_is_observable_and_blocked_waiters_publish_one_shared_success() 
 
 #[test]
 fn concurrent_callers_each_observe_the_source_error_once_before_later_success() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset(usize::MAX);
     ARM_GATE.store(true, Ordering::SeqCst);
 
@@ -212,9 +211,7 @@ fn concurrent_callers_each_observe_the_source_error_once_before_later_success() 
 
 #[test]
 fn panicking_attempt_releases_the_slot_for_a_blocked_waiter() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset(0);
     PANIC_ONCE.store(true, Ordering::SeqCst);
     ARM_GATE.store(true, Ordering::SeqCst);
@@ -255,9 +252,7 @@ fn panicking_attempt_releases_the_slot_for_a_blocked_waiter() {
 
 #[test]
 fn optional_registered_failure_is_an_error_not_none_and_recovers() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset(1);
 
     let registry = registry();
@@ -286,9 +281,7 @@ fn optional_registered_failure_is_an_error_not_none_and_recovers() {
 
 #[test]
 fn optional_waiter_recovers_after_owner_failure() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset(1);
     ARM_GATE.store(true, Ordering::SeqCst);
 
@@ -322,9 +315,7 @@ fn optional_waiter_recovers_after_owner_failure() {
 
 #[test]
 fn optional_erased_registered_failure_is_an_error_not_none_and_recovers() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset(1);
 
     let registry = registry();
@@ -357,9 +348,7 @@ fn optional_erased_registered_failure_is_an_error_not_none_and_recovers() {
 
 #[test]
 fn always_failing_singleton_is_not_cached_and_retries_each_attempt() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset(2);
     let registry = registry();
 

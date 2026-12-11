@@ -60,8 +60,11 @@ fn direct_declared_cycle_is_reported_with_path() {
 
 #[test]
 fn transitive_declared_cycle_is_reported_with_path() {
+    #[derive(Debug)]
     struct A;
+    #[derive(Debug)]
     struct B;
+    #[derive(Debug)]
     struct C;
 
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
@@ -84,7 +87,16 @@ fn transitive_declared_cycle_is_reported_with_path() {
     node(&mut services, A_ID, A_DEPS, || A);
     node(&mut services, B_ID, B_DEPS, || B);
     node(&mut services, C_ID, C_DEPS, || C);
-    assert_eq!(cycle_path(services), vec!["a", "b", "c", "a"]);
+    let registry = services.freeze();
+    let err = registry.validate().unwrap_err();
+    assert_eq!(format!("{err}"), "dependency cycle: a -> b -> c -> a");
+    let resolve_err = registry
+        .resolve_transient::<A, fn() -> A>(A_ID)
+        .unwrap_err();
+    assert_eq!(
+        format!("{resolve_err}"),
+        "invalid declared dependency graph: dependency cycle: a -> b -> c -> a"
+    );
 }
 
 #[test]

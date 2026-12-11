@@ -16,8 +16,7 @@ impl FrozenServices {
         &self,
         name: &'static str,
     ) -> Result<Arc<T>, TraitResolveError> {
-        self.validate()
-            .map_err(|error| ResolveError::Graph { error })?;
+        self.validate_graph()?;
         let EntryPayload::Binding(entry) = self.lookup(name)? else {
             return Err(ResolveError::TypeMismatch { name });
         };
@@ -40,8 +39,7 @@ impl FrozenServices {
         &self,
         name: &'static str,
     ) -> Result<Arc<T>, TraitResolveError> {
-        self.validate()
-            .map_err(|error| ResolveError::Graph { error })?;
+        self.validate_graph()?;
         let EntryPayload::Binding(entry) = self.lookup(name)? else {
             return Err(ResolveError::TypeMismatch { name });
         };

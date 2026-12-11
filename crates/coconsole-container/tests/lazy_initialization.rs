@@ -9,7 +9,6 @@ mod common;
 use common::{required_dep, shared_dep};
 
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
@@ -30,7 +29,6 @@ static LEFT_BUILDS: AtomicUsize = AtomicUsize::new(0);
 static RIGHT_BUILDS: AtomicUsize = AtomicUsize::new(0);
 static ROOT_BUILDS: AtomicUsize = AtomicUsize::new(0);
 static UNUSED_BUILDS: AtomicUsize = AtomicUsize::new(0);
-static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 fn build_left() -> Left {
     LEFT_BUILDS.fetch_add(1, Ordering::SeqCst);
@@ -137,26 +135,17 @@ fn lazy_services() -> FrozenServices {
 }
 
 #[test]
-fn registration_freeze_and_validation_construct_nothing() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    reset();
-
-    let registry = lazy_services();
-    assert!(registry.validate().is_ok());
-
-    assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(RIGHT_BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(ROOT_BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(UNUSED_BUILDS.load(Ordering::SeqCst), 0);
-}
-
-#[test]
 fn resolving_reachable_dependencies_constructs_only_them() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _guard = common::lock_tests();
     reset();
 
     let registry = lazy_services();
     registry.validate().unwrap();
+    // Registration, freeze and validation construct nothing.
+    assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(RIGHT_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(ROOT_BUILDS.load(Ordering::SeqCst), 0);
+    assert_eq!(UNUSED_BUILDS.load(Ordering::SeqCst), 0);
 
     // Absent optional resolves to None without construction.
     let optional = registry

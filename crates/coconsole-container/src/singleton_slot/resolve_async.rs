@@ -17,16 +17,12 @@ use super::{SingletonLease, SingletonSlot, SingletonWaiter};
 
 /// Asynchronous counterpart of [`resolve_singleton_cached`].
 ///
-/// The caller that finds the slot idle owns the lease inside its future:
-/// dropping the future mid-construction releases the lease and wakes
-/// waiters. Others register a waker and return `Poll::Pending` — polling
-/// never blocks. Publication, release and cancellation wake waiters; a
-/// woken waiter takes ownership via the same handoff as the synchronous
-/// path, so a cancelled waiter never constructs.
+/// Lease machine over the stored value `V` (`Arc<T>` typed, `Arc<Trait>`
+/// for trait bindings, so both share one cache entry). The idle caller
+/// owns the lease inside its future — dropping it releases the lease and
+/// wakes waiters — while others register a waker and return
+/// `Poll::Pending`; polling never blocks.
 #[allow(clippy::too_many_lines)]
-/// Asynchronous singleton lease machine over the value actually stored in
-/// the slot (`V`): typed resolution stores `Arc<T>`, the trait-binding
-/// fallback stores `Arc<Trait>` directly so both share one cache entry.
 pub(crate) fn resolve_singleton_async_cached_values<'a, V, E, B, F>(
     coordinator: &'a Coordinator,
     name: &'static str,
@@ -92,11 +88,8 @@ where
                         if let Some(mut lease) = lease_guard.take() {
                             lease.disarm();
                         }
-                        cache.condvar.notify_all();
                         drop(guard);
-                        for waker in wakers {
-                            waker.wake();
-                        }
+                        cache.wake_all(wakers);
                         finished = true;
                         return Poll::Ready(Ok(arc));
                     }
@@ -153,10 +146,7 @@ where
                     }));
                 }
                 if waiter.is_none() {
-                    guard.next_waiter_token += 1;
-                    let token = guard.next_waiter_token;
-                    guard.waiters.insert(token, None);
-                    waiter = Some(SingletonWaiter { slot: cache, token });
+                    waiter = Some(cache.register_waiter(&mut guard));
                 }
                 let token = waiter.as_ref().expect("waiter registered").token;
                 guard.waiters.insert(token, Some(cx.waker().clone()));

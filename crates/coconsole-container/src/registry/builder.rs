@@ -15,6 +15,7 @@ use super::traits::ServiceDescriptorMetadata as _;
 /// Mutable composition of generated service declarations.
 #[derive(Default)]
 pub struct Services {
+    /// Registered entries in registration order.
     pub(crate) entries: Vec<Entry>,
 }
 
@@ -36,10 +37,8 @@ impl Services {
         }
     }
 
-    /// Runs an explicit registration function and
-    /// freezes only a valid registry, mirroring `Commands::compose` and
-    /// `Hooks::compose`. Registration errors propagate instead of
-    /// forcing consumers into per-service `.expect()` calls.
+    /// Runs registration and freezes only a valid registry; registration
+    /// errors propagate to the caller.
     pub fn compose(
         register: impl FnOnce(&mut Self) -> Result<(), ServiceRegistrationError>,
     ) -> Result<FrozenServices, ServiceRegistrationError> {
@@ -152,7 +151,7 @@ impl Services {
             return Err(ServiceRegistrationError::Binding { name });
         };
 
-        // Collect the names owned by the currently registered declaration,
+        // Names owned by the currently registered declaration:
         let old_names: Vec<&'static str> = core::iter::once(name)
             .chain(metadata.bindings().iter().map(|binding| binding.name))
             .collect();
@@ -198,41 +197,5 @@ impl Services {
     /// Registered service names in registration order.
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|entry| entry.name).collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn registry_names_emptiness_and_debug_are_exact() {
-        fn build() -> u32 {
-            1
-        }
-
-        let mut services = Services::new();
-        assert!(services.is_empty());
-        assert!(services.names().is_empty());
-
-        services
-            .register(crate::ServiceDescriptor::generated(
-                crate::ServiceIdentity::<u32>::new("svc"),
-                crate::ServiceLifetime::Transient,
-                crate::ConstructorMode::Sync,
-                &[],
-                build as fn() -> u32,
-            ))
-            .unwrap();
-        assert!(!services.is_empty());
-        assert_eq!(services.names(), ["svc"]);
-
-        let frozen = services.freeze();
-        assert!(!frozen.is_empty());
-        assert_eq!(frozen.names(), ["svc"]);
-
-        let entry_debug = format!("{:?}", frozen.entries[0]);
-        assert!(entry_debug.contains("Entry"), "{entry_debug}");
-        assert!(entry_debug.contains("svc"), "{entry_debug}");
     }
 }

@@ -47,7 +47,9 @@ use super::traits::{
 /// )).unwrap();
 /// ```
 pub struct FrozenServices {
+    /// Registered entries in registration order.
     pub(crate) entries: Vec<Entry>,
+    /// Memoized `validate()` result.
     pub(crate) graph_validation: OnceLock<Result<(), graph::DependencyGraphError>>,
     /// Wait-for graph shared by every singleton resolution in this registry.
     pub(crate) coordinator: Coordinator,
@@ -107,28 +109,55 @@ impl FrozenServices {
         require_sync: bool,
     ) -> Result<CheckedService<'_, T, I>, ResolveError<E>> {
         let name = identity.name();
-        let payload = self.lookup(name)?;
-        let metadata = payload.metadata();
+        let (metadata, cache) = self.entry_shape(name, lifetime, require_sync, |metadata| {
+            metadata
+                .as_any()
+                .downcast_ref::<ServiceDescriptor<T, I>>()
+                .is_some()
+        })?;
         let descriptor = metadata
             .as_any()
             .downcast_ref::<ServiceDescriptor<T, I>>()
             .ok_or(ResolveError::TypeMismatch { name })?;
-        let cache = payload
-            .service()
-            .ok_or(ResolveError::TypeMismatch { name })?;
-        if descriptor.lifetime() != lifetime {
+        Ok((descriptor, cache))
+    }
+
+    /// Shared shape checks for one concrete entry: type test (caller),
+    /// lifetime, then sync-mode when `require_sync`. Error precedence is
+    /// lookup -> type -> lifetime -> mode.
+    pub(crate) fn entry_shape<'a, E>(
+        &'a self,
+        name: &'static str,
+        lifetime: ServiceLifetime,
+        require_sync: bool,
+        type_matches: impl Fn(&dyn ServiceDescriptorMetadata) -> bool,
+    ) -> Result<(&'a dyn ServiceDescriptorMetadata, &'a ErasedInstance), ResolveError<E>> {
+        let payload = self.lookup(name)?;
+        let (metadata, cache) = match payload {
+            EntryPayload::Service {
+                metadata,
+                singleton,
+            } => (metadata.as_ref(), singleton),
+            EntryPayload::Binding(_) => {
+                return Err(ResolveError::TypeMismatch { name });
+            }
+        };
+        if !type_matches(metadata) {
+            return Err(ResolveError::TypeMismatch { name });
+        }
+        if metadata.lifetime() != lifetime {
             return Err(ResolveError::LifetimeMismatch {
                 name,
-                found: descriptor.lifetime(),
+                found: metadata.lifetime(),
             });
         }
-        if require_sync && descriptor.constructor_mode() != ConstructorMode::Sync {
+        if require_sync && metadata.constructor_mode() != ConstructorMode::Sync {
             return Err(ResolveError::ModeMismatch {
                 name,
-                found: descriptor.constructor_mode(),
+                found: metadata.constructor_mode(),
             });
         }
-        Ok((descriptor, cache))
+        Ok((metadata, cache))
     }
 
     /// Resolves a synchronous transient service, constructing a new owned `T`.
@@ -137,8 +166,7 @@ impl FrozenServices {
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<I::Error>> {
         let _depth_guard = depth_guard_or_cycle(identity.name())?;
-        self.validate()
-            .map_err(|error| ResolveError::Graph { error })?;
+        self.validate_graph()?;
         let (descriptor, _) =
             self.checked::<T, I, I::Error>(identity, ServiceLifetime::Transient, true)?;
         descriptor
@@ -153,10 +181,10 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
-        // Depth guard precedes the cache path: a cached
+        // Depth guard precedes the cache path, so reentrant resolution
+        // cycles even on a cache hit.
         let _depth_guard = depth_guard_or_cycle(identity.name())?;
-        self.validate()
-            .map_err(|error| ResolveError::Graph { error })?;
+        self.validate_graph()?;
         let (descriptor, cache) =
             self.checked::<T, I, I::Error>(identity, ServiceLifetime::Singleton, true)?;
         resolve_singleton_cached(&self.coordinator, identity.name(), cache, || {
@@ -176,8 +204,7 @@ impl FrozenServices {
         identity: ServiceIdentity<T>,
     ) -> Result<T, ResolveError<ErasedConstructorError>> {
         let _depth_guard = depth_guard_or_cycle(identity.name())?;
-        self.validate()
-            .map_err(|error| ResolveError::Graph { error })?;
+        self.validate_graph()?;
         let (metadata, _) = self.erased_entry(identity, ServiceLifetime::Transient, false)?;
         invoke_erased_value(metadata, self, identity.name())
     }
@@ -189,8 +216,7 @@ impl FrozenServices {
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<ErasedConstructorError>> {
         let _depth_guard = depth_guard_or_cycle(identity.name())?;
-        self.validate()
-            .map_err(|error| ResolveError::Graph { error })?;
+        self.validate_graph()?;
         let (metadata, cache) = self.erased_entry(identity, ServiceLifetime::Singleton, false)?;
         let name = identity.name();
         resolve_singleton_cached(&self.coordinator, name, cache, || {
@@ -210,31 +236,11 @@ impl FrozenServices {
         ResolveError<ErasedConstructorError>,
     > {
         let name = identity.name();
-        let (metadata, cache) = match self.lookup(name)? {
-            EntryPayload::Service {
-                metadata,
-                singleton,
-            } => (metadata.as_ref(), singleton),
-            EntryPayload::Binding(_) => {
-                return Err(ResolveError::TypeMismatch { name });
-            }
-        };
-        if metadata.type_id() != TypeId::of::<T>() {
-            return Err(ResolveError::TypeMismatch { name });
-        }
-        if metadata.lifetime() != lifetime {
-            return Err(ResolveError::LifetimeMismatch {
-                name,
-                found: metadata.lifetime(),
-            });
-        }
-        if !asynchronous && metadata.constructor_mode() != ConstructorMode::Sync {
-            return Err(ResolveError::ModeMismatch {
-                name,
-                found: metadata.constructor_mode(),
-            });
-        }
-        // Async declarations without an async invoker are still resolvable
+        let (metadata, cache) = self.entry_shape(name, lifetime, !asynchronous, |metadata| {
+            metadata.type_id() == TypeId::of::<T>()
+        })?;
+        // Async declarations without an async invoker may still resolve
+        // through their sync invoker; the supported check decides.
         let supported = if asynchronous {
             metadata.supports_erased_invoker() || metadata.supports_erased_async_invoker()
         } else {
@@ -293,10 +299,7 @@ pub(crate) fn invoke_erased_value<T: 'static>(
 /// Optional resolution: absence of the requested key is `Ok(None)`;
 /// every other failure is preserved unchanged.
 impl FrozenServices {
-    /// Resolves an optional synchronous transient as a fresh owned value.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
-    /// A registered service's validation and construction errors are unchanged.
+    /// Optional synchronous transient; `Ok(None)` only when unregistered.
     pub fn resolve_optional_transient<T: 'static, I: SyncTransientConstructor<T> + 'static>(
         &self,
         identity: ServiceIdentity<T>,
@@ -304,10 +307,7 @@ impl FrozenServices {
         optional(self.resolve_transient::<T, I>(identity))
     }
 
-    /// Resolves an optional synchronous singleton as a shared handle.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
-    /// A registered service uses the same cache and error path as required resolution.
+    /// Optional synchronous singleton; `Ok(None)` only when unregistered.
     pub fn resolve_optional_singleton<
         T: 'static + Send + Sync,
         I: SyncTransientConstructor<T> + 'static,
@@ -317,10 +317,7 @@ impl FrozenServices {
     ) -> Result<Option<Arc<T>>, ResolveError<I::Error>> {
         optional(self.resolve_singleton::<T, I>(identity))
     }
-    /// Resolves an optional synchronous transient without naming its
-    /// invocation shape.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
+    /// Optional erased synchronous transient; `Ok(None)` only when unregistered.
     pub fn resolve_optional_transient_erased<T: 'static>(
         &self,
         identity: ServiceIdentity<T>,
@@ -328,10 +325,7 @@ impl FrozenServices {
         optional(self.resolve_transient_erased(identity))
     }
 
-    /// Resolves an optional synchronous singleton without naming its
-    /// invocation shape.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
+    /// Optional erased synchronous singleton; `Ok(None)` only when unregistered.
     pub fn resolve_optional_singleton_erased<T: 'static + Send + Sync>(
         &self,
         identity: ServiceIdentity<T>,
@@ -339,7 +333,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_erased(identity))
     }
 
-    /// Resolves a shared trait key, treating only an unregistered key as absent.
+    /// Optional trait singleton; `Ok(None)` only when unregistered.
     pub fn resolve_optional_singleton_trait<T: ?Sized + 'static>(
         &self,
         name: &'static str,
@@ -347,10 +341,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_trait(name))
     }
 
-    /// Resolves an optional asynchronous transient as a fresh owned value.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
-    /// A registered service's validation and construction errors are unchanged.
+    /// Optional asynchronous resolution; `Ok(None)` only when unregistered.
     pub async fn resolve_optional_transient_async<
         T: 'static,
         I: AsyncTransientConstructor<T> + 'static,
@@ -361,10 +352,7 @@ impl FrozenServices {
         optional(self.resolve_transient_async::<T, I>(identity).await)
     }
 
-    /// Resolves an optional asynchronous singleton as a shared handle.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
-    /// A registered service uses the same cache and error path as required resolution.
+    /// Optional asynchronous resolution; `Ok(None)` only when unregistered.
     pub async fn resolve_optional_singleton_async<
         T: 'static + Send + Sync,
         I: AsyncTransientConstructor<T> + 'static + Sync,
@@ -375,10 +363,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_async::<T, I>(identity).await)
     }
 
-    /// Resolves an optional asynchronous transient without naming its
-    /// invocation shape.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
+    /// Optional asynchronous resolution; `Ok(None)` only when unregistered.
     pub async fn resolve_optional_transient_erased_async<T: 'static>(
         &self,
         identity: ServiceIdentity<T>,
@@ -386,10 +371,7 @@ impl FrozenServices {
         optional(self.resolve_transient_erased_async(identity).await)
     }
 
-    /// Resolves an optional asynchronous singleton without naming its
-    /// invocation shape.
-    ///
-    /// Returns `Ok(None)` only when the requested key is not registered.
+    /// Optional asynchronous resolution; `Ok(None)` only when unregistered.
     pub async fn resolve_optional_singleton_erased_async<T: 'static + Send + Sync>(
         &self,
         identity: ServiceIdentity<T>,
@@ -397,8 +379,7 @@ impl FrozenServices {
         optional(self.resolve_singleton_erased_async(identity).await)
     }
 
-    /// Resolves a shared trait key asynchronously, treating only an
-    /// unregistered key as absent.
+    /// Optional asynchronous resolution; `Ok(None)` only when unregistered.
     pub async fn resolve_optional_singleton_trait_async<T: ?Sized + 'static>(
         &self,
         name: &'static str,

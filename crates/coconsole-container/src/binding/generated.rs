@@ -64,14 +64,14 @@ pub const fn generated_binding(
     type_id: TypeId,
     erase: fn() -> Box<dyn Any + Send + Sync>,
 ) -> GeneratedBinding {
-    GeneratedBinding {
+    generated_binding_with_async(
         name,
         target,
         type_id,
-        mode: crate::ConstructorMode::Sync,
+        crate::ConstructorMode::Sync,
         erase,
-        erase_async: erase_binding_none,
-    }
+        erase_binding_none,
+    )
 }
 
 /// ABI for generated registrations carrying both resolution modes; not a

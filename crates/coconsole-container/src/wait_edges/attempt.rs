@@ -25,11 +25,7 @@ impl Attempt {
 
 impl Drop for Attempt {
     fn drop(&mut self) {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+        let mut state = self.shared.lock();
         let stale: Vec<u64> = state
             .edges
             .iter()
@@ -111,6 +107,7 @@ impl Drop for AttemptScope {
 /// restores whatever was there before, which is nothing at the outermost
 /// poll of the chain.
 pub(crate) struct InstalledAttempt {
+    /// Whether this guard pushed the identity (restored on drop).
     installed: bool,
 }
 

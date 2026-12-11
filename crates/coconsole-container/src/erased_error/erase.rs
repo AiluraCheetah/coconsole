@@ -4,16 +4,13 @@ use crate::registry::ResolveError;
 
 use super::ErasedConstructorError;
 
-/// Dependency failure carried inside an erased payload.
-///
-/// Generated erased invokers route a failed dependency resolution through
-/// [`erase_dependency_error`], so the payload keeps the failing dependency
-/// key and the whole resolution failure as its source instead of reducing
-/// it to its rendered message. The `Display` rendering matches the typed
-/// adapter's `dependency '<name>': <error>` attribution exactly.
+/// Dependency failure carried inside an erased payload; renders as
+/// `dependency '<name>': <error>`, matching the typed adapter.
 #[derive(Debug)]
 pub(super) struct ErasedDependencyFailure {
+    /// Failing dependency name.
     name: &'static str,
+    /// The resolution failure that reached the dependency.
     error: ResolveError<ErasedConstructorError>,
 }
 
@@ -29,12 +26,8 @@ impl std::error::Error for ErasedDependencyFailure {
     }
 }
 
-/// Boxes a failed dependency resolution for erased transport.
-///
-/// Generated erased invokers route dependency failures through here so the
-/// erased payload preserves the dependency key and the resolution failure
-/// (including any constructor error source) instead of keeping only the
-/// rendered message.
+/// Boxes a failed dependency resolution for erased transport, preserving
+/// the dependency key and the resolution failure as source.
 #[doc(hidden)]
 pub fn erase_dependency_error(
     name: &'static str,
@@ -43,27 +36,16 @@ pub fn erase_dependency_error(
     Box::new(ErasedDependencyFailure { name, error })
 }
 
-/// Boxes a failure's `Display` message for erased transport.
-///
-/// This is the message-only fallback for manual erased invokers: the
-/// payload carries only the rendered text, so no source survives.
-/// Generated erased invokers do not use this path for constructor or
-/// dependency failures; they preserve the source where the error type
-/// supports it (see [`ErasedConstructorError`]). Typed resolution never
-/// uses this path and preserves the concrete error type.
+/// Boxes a failure's `Display` message for erased transport (message-only
+/// fallback; no source survives).
 #[doc(hidden)]
 pub fn erase_error<E: core::fmt::Display>(error: E) -> Box<dyn core::any::Any> {
     Box::new(format!("{error}"))
 }
 
-/// A constructor error awaiting erased message capture.
-///
-/// Generated erased invokers wrap the concrete error in this value at a
-/// concrete call site: when the error implements `Display`, the inherent
-/// specialized method wins and preserves its message; otherwise the
-/// trait fallback below yields a generic message. Neither path requires
-/// the error to implement `Display` (or `Error`) to compile, so typed
-/// declarations keep accepting any error type.
+/// A constructor error awaiting erased message capture: its `Display`
+/// message when available, else a generic message. Neither path requires
+/// `Display`/`Error` bounds to compile.
 #[doc(hidden)]
 pub struct ErasedErrorValue<E>(pub E);
 

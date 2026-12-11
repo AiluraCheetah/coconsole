@@ -5,7 +5,7 @@ use std::any::TypeId;
 use crate::{ConstructorMode, DependencyRequest, EntryKind, ServiceLifetime};
 
 /// A node in the statically projected dependency graph.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DependencyNode {
     /// Stable service or binding identity.
     pub name: &'static str,
@@ -24,21 +24,6 @@ pub struct DependencyNode {
     /// Whether the entry was produced by a service declaration macro.
     pub generated: bool,
 }
-
-impl PartialEq for DependencyNode {
-    fn eq(&self, other: &Self) -> bool {
-        self.name == other.name
-            && self.type_id == other.type_id
-            && self.kind == other.kind
-            && self.lifetime == other.lifetime
-            && self.constructor_mode == other.constructor_mode
-            && self.dependencies == other.dependencies
-            && self.binding_target == other.binding_target
-            && self.generated == other.generated
-    }
-}
-
-impl Eq for DependencyNode {}
 
 /// A parser-neutral projection of the frozen declared dependency graph.
 #[derive(Clone, Debug)]
@@ -168,3 +153,58 @@ impl core::fmt::Display for DependencyGraphError {
 impl std::error::Error for DependencyGraphError {}
 
 mod validation;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dependency_node_eq_compares_every_field() {
+        use crate::{DependencyOwnership, DependencyRequest};
+
+        const ONE_DEP: &[DependencyRequest] = &[DependencyRequest::required_typed(
+            crate::ServiceIdentityRef::new("db"),
+            std::any::TypeId::of::<u32>(),
+            DependencyOwnership::Owned,
+        )];
+        let base = DependencyNode {
+            name: "svc",
+            type_id: std::any::TypeId::of::<u32>(),
+            kind: EntryKind::Service,
+            lifetime: ServiceLifetime::Transient,
+            constructor_mode: ConstructorMode::Sync,
+            dependencies: &[],
+            binding_target: None,
+            generated: true,
+        };
+        // Each variant differs from `base` in exactly one compared field.
+        let mut variants = Vec::new();
+        let mut v = base;
+        v.name = "other";
+        variants.push(v);
+        let mut v = base;
+        v.type_id = std::any::TypeId::of::<u64>();
+        variants.push(v);
+        let mut v = base;
+        v.kind = EntryKind::Binding;
+        variants.push(v);
+        let mut v = base;
+        v.lifetime = ServiceLifetime::Singleton;
+        variants.push(v);
+        let mut v = base;
+        v.constructor_mode = ConstructorMode::Async;
+        variants.push(v);
+        let mut v = base;
+        v.dependencies = ONE_DEP;
+        variants.push(v);
+        let mut v = base;
+        v.binding_target = Some("target");
+        variants.push(v);
+        let mut v = base;
+        v.generated = false;
+        variants.push(v);
+        for variant in variants {
+            assert_ne!(base, variant);
+        }
+    }
+}

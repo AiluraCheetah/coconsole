@@ -100,7 +100,7 @@ impl SingletonSlot {
 
     /// Locks the slot state, recovering from a poisoned mutex: a panicked
     /// constructor must not wedge the slot for later attempts.
-    fn lock_state(&self) -> MutexGuard<'_, SingletonState> {
+    pub(crate) fn lock_state(&self) -> MutexGuard<'_, SingletonState> {
         self.state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -108,19 +108,22 @@ impl SingletonSlot {
 
     /// Publishes a constructed singleton value and clears the attempt state.
     ///
-    /// The caller must hold the state lock and the constructing lease for the
-    /// slot. The value becomes visible to every resolver, the owner fields
-    /// clear, wait edges targeting this lease are retired (their waits are
-    /// satisfied), and the wakers of asynchronous waiters are returned so
-    /// the caller wakes them after releasing the lock (never while holding
-    /// it). The condition variable is notified for synchronous waiters.
+    /// The caller must hold the state lock and the constructing lease.
+    /// Returns async waiters' wakers for waking after lock release.
     pub(crate) fn publish(
         &self,
         state: &mut SingletonState,
         value: Box<dyn core::any::Any + Send + Sync>,
     ) -> Vec<Waker> {
-        self.invalidate_edges(state.owner_token);
         state.value = Some(value);
+        self.clear_owner(state)
+    }
+
+    /// Clears the owner fields and retires its wait edges, returning the
+    /// wakers of asynchronous waiters for the caller to wake after
+    /// releasing the lock.
+    pub(crate) fn clear_owner(&self, state: &mut SingletonState) -> Vec<Waker> {
+        self.invalidate_edges(state.owner_token);
         state.building = false;
         state.owner = None;
         state.owner_attempt = None;
@@ -130,5 +133,13 @@ impl SingletonSlot {
             .iter_mut()
             .filter_map(|(_, waker)| waker.take())
             .collect()
+    }
+
+    /// Notifies synchronous waiters and wakes asynchronous ones.
+    pub(crate) fn wake_all(&self, wakers: Vec<Waker>) {
+        self.condvar.notify_all();
+        for waker in wakers {
+            waker.wake();
+        }
     }
 }

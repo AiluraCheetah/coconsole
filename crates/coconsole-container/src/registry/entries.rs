@@ -59,14 +59,6 @@ impl EntryPayload {
             Self::Binding(entry) => entry.binding,
         }
     }
-
-    /// Cache slot for concrete services; bindings have none.
-    pub(crate) fn service(&self) -> Option<&ErasedInstance> {
-        match self {
-            Self::Service { singleton, .. } => Some(singleton),
-            Self::Binding { .. } => None,
-        }
-    }
 }
 
 impl core::fmt::Debug for Entry {

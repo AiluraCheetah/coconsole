@@ -14,10 +14,10 @@ pub enum DependencyOwnership {
     Owned,
     /// The dependency is consumed as a shared `Arc<T>`.
     Shared,
-    /// Ownership is not recorded by the legacy request.
+    /// Ownership is not recorded.
     Unknown,
 }
-/// Type identity used when a legacy dependency request does not record one.
+/// Type identity used when a request does not record one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct UnknownDependency;
 
@@ -35,57 +35,53 @@ pub struct DependencyRequest {
 }
 
 impl DependencyRequest {
-    /// Declares a required dependency.
-    ///
-    /// This compatibility constructor records only the service identity. Generated
-    /// metadata should use [`Self::required_typed`] so type identity and
-    /// ownership remain explicit.
+    /// Declares a required dependency with unrecorded type/ownership; prefer [`Self::required_typed`].
     pub const fn required(identity: ServiceIdentityRef) -> Self {
-        Self {
+        Self::new(
             identity,
-            kind: DependencyKind::Required,
-            type_id: TypeId::of::<UnknownDependency>(),
-            ownership: DependencyOwnership::Unknown,
-        }
+            DependencyKind::Required,
+            TypeId::of::<UnknownDependency>(),
+            DependencyOwnership::Unknown,
+        )
     }
 
-    /// Declares an optional dependency.
-    ///
-    /// This compatibility constructor records only the service identity. Generated
-    /// metadata should use [`Self::optional_typed`] so type identity and
-    /// ownership remain explicit.
+    /// Declares an optional dependency with unrecorded type/ownership; prefer [`Self::optional_typed`].
     pub const fn optional(identity: ServiceIdentityRef) -> Self {
-        Self {
+        Self::new(
             identity,
-            kind: DependencyKind::Optional,
-            type_id: TypeId::of::<UnknownDependency>(),
-            ownership: DependencyOwnership::Unknown,
-        }
+            DependencyKind::Optional,
+            TypeId::of::<UnknownDependency>(),
+            DependencyOwnership::Unknown,
+        )
     }
 
-    /// Narrow typed construction path for generated dependency metadata.
+    /// Declares a required typed dependency.
     pub const fn required_typed(
         identity: ServiceIdentityRef,
         type_id: TypeId,
         ownership: DependencyOwnership,
     ) -> Self {
-        Self {
-            identity,
-            kind: DependencyKind::Required,
-            type_id,
-            ownership,
-        }
+        Self::new(identity, DependencyKind::Required, type_id, ownership)
     }
 
-    /// Narrow typed construction path for generated dependency metadata.
+    /// Declares an optional typed dependency.
     pub const fn optional_typed(
         identity: ServiceIdentityRef,
         type_id: TypeId,
         ownership: DependencyOwnership,
     ) -> Self {
+        Self::new(identity, DependencyKind::Optional, type_id, ownership)
+    }
+
+    const fn new(
+        identity: ServiceIdentityRef,
+        kind: DependencyKind,
+        type_id: TypeId,
+        ownership: DependencyOwnership,
+    ) -> Self {
         Self {
             identity,
-            kind: DependencyKind::Optional,
+            kind,
             type_id,
             ownership,
         }

@@ -9,28 +9,13 @@ use crate::FrozenServices;
 
 /// Erased synchronous invocation emitted by a service declaration.
 ///
-/// The generated invoker boxes the constructed value on success. On failure
-/// it reports [`ErasedInvokeError::Constructor`] for the constructor's own
-/// error or [`ErasedInvokeError::Dependency`] for a failed dependency
-/// resolution. The payload keeps the failure's source where its type
-/// supports it (see [`ErasedConstructorError`]) and its `Display` message
-/// otherwise, so erased consumers keep both without naming the concrete
-/// error type in the resolution signature. It lets consumers resolve a
-/// service without naming the descriptor's invocation shape, which encodes
-/// whether the constructor declares dependencies or tolerates fallibility.
+/// Boxes the constructed value; failures carry the source where the error
+/// type supports it (see [`ErasedConstructorError`]).
 #[doc(hidden)]
 pub type ErasedServiceInvoker = fn(&FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError>;
 
-/// Erased asynchronous invocation emitted by an async service declaration.
-///
-/// The generated invoker returns a future that resolves the declared
-/// dependencies through the frozen registry and then runs the async
-/// constructor, boxing its value. Polling that future is the executor's job;
-/// resolution adds no blocking wait for async singleton coordination and
-/// drives no hidden runtime; synchronous constructors still run inline on
-/// the polling thread and may block it. Failure modes mirror
-/// [`ErasedServiceInvoker`].
-/// Boxed future returned by an erased asynchronous invoker.
+/// Boxed future returned by an erased asynchronous invoker. Polling it is
+/// the executor's job; sync constructors inside may block the polling thread.
 #[doc(hidden)]
 pub type ErasedAsyncFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Box<dyn Any>, ErasedInvokeError>> + Send + 'a>>;
@@ -62,5 +47,26 @@ impl core::fmt::Debug for ErasedInvokeError {
             Self::Dependency(_) => write!(formatter, "Dependency(..)"),
             Self::Constructor(_) => write!(formatter, "Constructor(..)"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn erased_invoke_error_debug_names_every_variant() {
+        assert_eq!(
+            format!("{:?}", ErasedInvokeError::Unsupported),
+            "Unsupported"
+        );
+        assert_eq!(
+            format!("{:?}", ErasedInvokeError::Dependency(Box::new(1u32))),
+            "Dependency(..)"
+        );
+        assert_eq!(
+            format!("{:?}", ErasedInvokeError::Constructor(Box::new(1u32))),
+            "Constructor(..)"
+        );
     }
 }

@@ -3,6 +3,7 @@
 
 use std::any::TypeId;
 
+use crate::ResolveError;
 use crate::{
     DependencyGraph, DependencyGraphError, DependencyNode, EntryKind, EntryPayload, FrozenServices,
 };
@@ -32,18 +33,37 @@ impl FrozenServices {
     }
 }
 
+/// Name-indexed view of the projected nodes, in declaration order.
+fn node_map(nodes: &[DependencyNode]) -> std::collections::BTreeMap<&'static str, &DependencyNode> {
+    nodes.iter().map(|node| (node.name, node)).collect()
+}
+
+/// Registered successors of `node`: declared dependency targets in order,
+/// then the concrete binding target, if any.
+fn successors<'a>(
+    node: &'a DependencyNode,
+    nodes: &std::collections::BTreeMap<&'static str, &'a DependencyNode>,
+) -> Vec<&'a DependencyNode> {
+    let mut out = Vec::new();
+    for dep in node.dependencies {
+        if let Some(target) = nodes.get(dep.identity().name()).copied() {
+            out.push(target);
+        }
+    }
+    if let Some(target) = node
+        .binding_target
+        .and_then(|name| nodes.get(name).copied())
+    {
+        out.push(target);
+    }
+    out
+}
+
 impl DependencyGraph {
     /// Validates the declared graph without constructing services.
     pub fn validate(&self) -> Result<(), DependencyGraphError> {
-        // The code maps each node name to its node.
-        use std::collections::BTreeMap;
-        let mut nodes: BTreeMap<&'static str, &DependencyNode> = BTreeMap::new();
-        for node in &self.nodes {
-            nodes.insert(node.name, node);
-        }
+        let nodes = node_map(&self.nodes);
 
-        // This section checks that required targets exist and that type and
-        // ownership are compatible.
         for node in &self.nodes {
             for dep in node.dependencies {
                 let target_name = dep.identity().name();
@@ -68,33 +88,24 @@ impl DependencyGraph {
                     });
                 }
 
-                match dep.ownership() {
-                    crate::DependencyOwnership::Shared => {
-                        if target.lifetime != crate::ServiceLifetime::Singleton {
-                            return Err(DependencyGraphError::OwnershipMismatch {
-                                service: node.name,
-                                dependency: target_name,
-                                requested: dep.ownership(),
-                                found: target.lifetime,
-                            });
-                        }
-                    }
-                    crate::DependencyOwnership::Owned => {
-                        if target.lifetime != crate::ServiceLifetime::Transient {
-                            return Err(DependencyGraphError::OwnershipMismatch {
-                                service: node.name,
-                                dependency: target_name,
-                                requested: dep.ownership(),
-                                found: target.lifetime,
-                            });
-                        }
-                    }
-                    crate::DependencyOwnership::Unknown => {}
+                let expected = match dep.ownership() {
+                    crate::DependencyOwnership::Shared => Some(crate::ServiceLifetime::Singleton),
+                    crate::DependencyOwnership::Owned => Some(crate::ServiceLifetime::Transient),
+                    crate::DependencyOwnership::Unknown => None,
+                };
+                if let Some(expected) = expected
+                    && target.lifetime != expected
+                {
+                    return Err(DependencyGraphError::OwnershipMismatch {
+                        service: node.name,
+                        dependency: target_name,
+                        requested: dep.ownership(),
+                        found: target.lifetime,
+                    });
                 }
             }
         }
 
-        // This section checks for transitive sync-to-async incompatibility.
         for root in &self.nodes {
             if root.constructor_mode != crate::ConstructorMode::Sync {
                 continue;
@@ -104,7 +115,6 @@ impl DependencyGraph {
             }
         }
 
-        // This section checks for declared dependency cycles.
         if let Some(path) = declared_cycle_path(&nodes) {
             return Err(DependencyGraphError::Cycle { path });
         }
@@ -126,11 +136,7 @@ impl DependencyGraph {
         handler: &'static str,
         roots: &[&'static str],
     ) -> Result<(), DependencyGraphError> {
-        use std::collections::BTreeMap;
-        let mut nodes: BTreeMap<&'static str, &DependencyNode> = BTreeMap::new();
-        for node in &self.nodes {
-            nodes.insert(node.name, node);
-        }
+        let nodes = node_map(&self.nodes);
 
         for root_name in roots {
             let Some(root) = nodes.get(root_name).copied() else {
@@ -168,26 +174,7 @@ fn sync_async_path(
         if !visited.insert(current.name) {
             return false;
         }
-        for dep in current.dependencies {
-            let Some(target) = nodes.get(dep.identity().name()).copied() else {
-                continue;
-            };
-            if target.constructor_mode == crate::ConstructorMode::Async {
-                path.push(target.name);
-                return true;
-            }
-            if target.constructor_mode == crate::ConstructorMode::Sync {
-                path.push(target.name);
-                if dfs(target, nodes, visited, path) {
-                    return true;
-                }
-                path.pop();
-            }
-        }
-        // The traversal follows declared alias (binding) edges as well.
-        if let Some(target_name) = current.binding_target
-            && let Some(target) = nodes.get(target_name).copied()
-        {
+        for target in successors(current, nodes) {
             if target.constructor_mode == crate::ConstructorMode::Async {
                 path.push(target.name);
                 return true;
@@ -213,6 +200,12 @@ fn sync_async_path(
 }
 
 impl crate::FrozenServices {
+    /// Validates the declared graph, mapping failure to [`ResolveError::Graph`].
+    pub(crate) fn validate_graph<E>(&self) -> Result<(), ResolveError<E>> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })
+    }
+
     /// Validates the declared dependency graph without constructing services.
     ///
     /// The graph is immutable after freeze, so the result is memoized on
@@ -245,7 +238,7 @@ fn declared_cycle_path(
     nodes: &std::collections::BTreeMap<&'static str, &DependencyNode>,
 ) -> Option<Vec<&'static str>> {
     use std::collections::BTreeMap;
-    // The color codes are 0 for unvisited, 1 for visiting, and 2 for done.
+    // 0 = unvisited, 1 = visiting, 2 = done.
     let mut color: BTreeMap<&'static str, u8> = BTreeMap::new();
     let mut stack: Vec<&'static str> = Vec::new();
 
@@ -258,31 +251,8 @@ fn declared_cycle_path(
         color.insert(current, 1);
         stack.push(current);
         if let Some(node) = nodes.get(current).copied() {
-            // The traversal follows declared dependency edges.
-            for dep in node.dependencies {
-                let target = dep.identity().name();
-                if !nodes.contains_key(target) {
-                    continue;
-                }
-                match color.get(target).copied().unwrap_or(0) {
-                    0 => {
-                        if let Some(cycle) = dfs(target, nodes, color, stack) {
-                            return Some(cycle);
-                        }
-                    }
-                    1 => {
-                        let idx = stack.iter().position(|&n| n == target).unwrap_or(0);
-                        let mut cycle = stack[idx..].to_vec();
-                        cycle.push(target);
-                        return Some(cycle);
-                    }
-                    _ => {}
-                }
-            }
-            // The traversal follows declared alias (binding) edges.
-            if let Some(target) = node.binding_target
-                && nodes.contains_key(target)
-            {
+            for target_node in successors(node, nodes) {
+                let target = target_node.name;
                 match color.get(target).copied().unwrap_or(0) {
                     0 => {
                         if let Some(cycle) = dfs(target, nodes, color, stack) {
@@ -338,15 +308,14 @@ mod tests {
     }
 
     #[test]
-    fn declared_cycle_through_binding_edges_is_reported() {
+    fn declared_cycles_through_both_edge_kinds_are_reported() {
+        // Binding edges.
         let a = node("a", &[], Some("b"));
         let b = node("b", &[], Some("a"));
         let nodes = BTreeMap::from([("a", &a), ("b", &b)]);
         assert_eq!(declared_cycle_path(&nodes), Some(vec!["a", "b", "a"]));
-    }
 
-    #[test]
-    fn declared_cycle_through_dependency_edges_is_reported() {
+        // Declared dependency edges.
         const A_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
             crate::ServiceIdentityRef::new("b"),
             TypeId::of::<u32>(),

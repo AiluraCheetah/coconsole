@@ -12,16 +12,23 @@ pub enum ResolveError<E> {
     TypeMismatch { name: &'static str },
     /// The service lifetime does not match the requested resolution.
     LifetimeMismatch {
+        /// Service whose lifetime mismatched.
         name: &'static str,
+        /// Lifetime found on the registered descriptor.
         found: ServiceLifetime,
     },
     /// The service constructor mode does not match the requested invocation.
     ModeMismatch {
+        /// Service whose constructor mode mismatched.
         name: &'static str,
+        /// Constructor mode found on the registered descriptor.
         found: ConstructorMode,
     },
     /// The declared dependency graph is invalid.
-    Graph { error: graph::DependencyGraphError },
+    Graph {
+        /// The declared-graph validation failure.
+        error: graph::DependencyGraphError,
+    },
     /// A dependency of the requested service failed to resolve.
     Dependency(E),
     /// The constructor ran and returned an error; no fallback instance exists.
@@ -94,14 +101,26 @@ impl<E: std::error::Error + 'static> std::error::Error for ResolveError<E> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceRegistrationError {
     /// The descriptor was created manually instead of by a service attribute.
-    NotGenerated { name: &'static str },
+    NotGenerated {
+        /// Rejected declaration name.
+        name: &'static str,
+    },
     /// A declaration with the same key is already registered.
-    Duplicate { name: &'static str },
+    Duplicate {
+        /// Already-registered declaration name.
+        name: &'static str,
+    },
     /// An explicit replacement targeted a key that is not registered.
-    Missing { name: &'static str },
+    Missing {
+        /// Unregistered replacement target name.
+        name: &'static str,
+    },
     /// An explicit replacement targeted a generated trait binding rather
     /// than the concrete service that owns it.
-    Binding { name: &'static str },
+    Binding {
+        /// Binding key that was targeted instead of its concrete service.
+        name: &'static str,
+    },
 }
 
 impl ServiceRegistrationError {
@@ -134,3 +153,23 @@ impl std::error::Error for ServiceRegistrationError {}
 
 /// Alias for the registration/replacement error type.
 pub type ServiceReplacementError = ServiceRegistrationError;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The waiter-cancellation variant has no synchronous trigger yet; pin
+    // its rendered contract here for the async plumbing to inherit.
+    #[test]
+    fn cancelled_display_names_the_service_and_has_no_source() {
+        use std::error::Error as _;
+
+        let waiter: ResolveError<crate::ErasedConstructorError> =
+            ResolveError::Cancelled { name: "cache" };
+        assert_eq!(
+            format!("{waiter}"),
+            "service 'cache' resolution was cancelled while waiting for initialization"
+        );
+        assert!(waiter.source().is_none());
+    }
+}

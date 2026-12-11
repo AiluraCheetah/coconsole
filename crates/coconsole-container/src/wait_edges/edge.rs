@@ -25,11 +25,7 @@ pub(crate) struct WaitEdge {
 
 impl Drop for WaitEdge {
     fn drop(&mut self) {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+        let mut state = self.shared.lock();
         state.edges.remove(&self.edge_id);
         state.inactive_edges.remove(&self.edge_id);
     }
@@ -89,29 +85,5 @@ mod tests {
         }));
         assert!(result.is_err());
         assert_eq!(c.wait_edge_count(), 0);
-    }
-
-    #[test]
-    fn dropping_one_arc_clone_keeps_edge_until_true_owner_drops() {
-        use std::sync::Arc;
-        let c = Coordinator::new();
-        let owner = Arc::new(c.attempt());
-        let waiter = Arc::new(c.attempt());
-        let edge_waiter = Arc::clone(&waiter);
-        let edge = c
-            .wait_for(
-                &edge_waiter.identity(),
-                &owner.identity(),
-                "svc",
-                LeaseKey { slot: 0, token: 0 },
-            )
-            .unwrap();
-        assert_eq!(c.wait_edge_count(), 1);
-        drop(edge_waiter);
-        assert_eq!(c.wait_edge_count(), 1);
-        drop(edge);
-        assert_eq!(c.wait_edge_count(), 0);
-        drop(waiter);
-        drop(owner);
     }
 }

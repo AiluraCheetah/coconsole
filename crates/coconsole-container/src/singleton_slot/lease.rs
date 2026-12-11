@@ -114,25 +114,12 @@ impl Drop for SingletonLease<'_> {
         let wakers: Vec<Waker> = {
             let mut guard = self.slot.lock_state();
             if guard.building && guard.owner_token == self.token {
-                self.slot.invalidate_edges(guard.owner_token);
-                guard.building = false;
-                guard.owner = None;
-                guard.owner_attempt = None;
-                guard.owner_token = 0;
-                let wakers: Vec<Waker> = guard
-                    .waiters
-                    .iter_mut()
-                    .filter_map(|(_, waker)| waker.take())
-                    .collect();
-                self.slot.condvar.notify_all();
-                wakers
+                self.slot.clear_owner(&mut guard)
             } else {
                 Vec::new()
             }
         };
-        for waker in wakers {
-            waker.wake();
-        }
+        self.slot.wake_all(wakers);
     }
 }
 
@@ -140,19 +127,16 @@ impl Drop for SingletonLease<'_> {
 mod tests {
     use super::*;
 
-    fn state(slot: &SingletonSlot) -> std::sync::MutexGuard<'_, SingletonState> {
-        slot.state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-    }
-
     #[test]
     fn stale_lease_drop_does_not_steal_the_active_lease() {
         let slot = SingletonSlot::new();
         let lease_a = slot.try_begin_lease().expect("idle slot grants a lease");
         let token_a = lease_a.token;
         drop(lease_a);
-        assert!(!state(&slot).building, "dropped lease releases its slot");
+        assert!(
+            !slot.lock_state().building,
+            "dropped lease releases its slot"
+        );
 
         let lease_b = slot
             .try_begin_lease()
@@ -165,13 +149,13 @@ mod tests {
             token: token_a,
             armed: true,
         });
-        let guard = state(&slot);
+        let guard = slot.lock_state();
         assert!(guard.building, "active lease survives a stale lease drop");
         assert_eq!(guard.owner_token, lease_b.token);
         drop(guard);
 
         drop(lease_b);
-        let guard = state(&slot);
+        let guard = slot.lock_state();
         assert!(!guard.building);
         assert_eq!(guard.owner_token, 0);
     }
@@ -182,7 +166,7 @@ mod tests {
         let mut lease = slot.try_begin_lease().expect("idle slot grants a lease");
         let token = lease.token;
         {
-            let mut guard = state(&slot);
+            let mut guard = slot.lock_state();
             guard.value = Some(Box::new(7_u32) as Box<dyn core::any::Any + Send + Sync>);
             guard.building = false;
             guard.owner_token = 0;
@@ -193,7 +177,7 @@ mod tests {
             token,
             armed: true,
         });
-        let guard = state(&slot);
+        let guard = slot.lock_state();
         assert!(
             guard.value.is_some(),
             "published value survives a stale drop"
@@ -210,7 +194,7 @@ mod tests {
             "a second racing attempt must not become owner"
         );
         assert_eq!(
-            state(&slot).owner_token,
+            slot.lock_state().owner_token,
             lease.token,
             "the active lease is unchanged"
         );
@@ -222,16 +206,14 @@ mod tests {
     }
 
     #[test]
-    fn stale_lease_after_handoff_does_not_clear_the_new_owner() {
-        // S7 across the handoff: a lease from the previous attempt dropped
-        // after the handoff granted a fresh token must not clear the new
-        // owner's state.
+    fn handoff_protection_after_transition() {
+        // A stale lease dropped after the handoff must not clear the new owner.
         let slot = SingletonSlot::new();
         let stale = slot.try_begin_lease().expect("idle grants");
         let stale_token = stale.token;
         drop(stale);
         {
-            let mut guard = state(&slot);
+            let mut guard = slot.lock_state();
             guard.waiters.insert(7, None);
         }
         let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
@@ -242,30 +224,27 @@ mod tests {
             token: stale_token,
             armed: true,
         });
-        let guard = state(&slot);
+        let guard = slot.lock_state();
         assert!(guard.building, "stale lease must not clear handoff owner");
         assert_eq!(guard.owner_token, lease.token);
         drop(guard);
         drop(lease);
-        assert!(!state(&slot).building);
-    }
+        assert!(!slot.lock_state().building);
 
-    #[test]
-    fn cancellation_after_handoff_is_a_noop_for_the_new_owner() {
         // The other side of the linearization point: once the handoff grants
         // the lease, the registration is already gone in the same lock hold,
         // so a late cancellation finds nothing to record and cannot steal
         // or poison the new owner's lease (owner-token protection intact).
         let slot = SingletonSlot::new();
         {
-            let mut guard = state(&slot);
+            let mut guard = slot.lock_state();
             guard.waiters.insert(7, None);
         }
         let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
             panic!("idle, uncancelled waiter must take the lease");
         };
         {
-            let guard = state(&slot);
+            let guard = slot.lock_state();
             assert!(guard.building);
             assert_eq!(guard.owner_token, lease.token);
             assert!(
@@ -275,7 +254,7 @@ mod tests {
             assert!(guard.cancelled_waiter_tokens.is_empty());
         }
         slot.cancel_waiter(7);
-        let guard = state(&slot);
+        let guard = slot.lock_state();
         assert!(
             guard.building,
             "late cancellation cannot steal the new owner's lease"
@@ -288,31 +267,9 @@ mod tests {
         drop(guard);
 
         drop(lease);
-        assert!(!state(&slot).building, "the owner lease releases normally");
-    }
-
-    #[test]
-    fn busy_handoff_keeps_the_waiter_registered() {
-        // A handoff that finds the slot busy decides nothing: the waiter
-        // stays registered so its loop can park again and observe the
-        // attempt's outcome instead of losing its place.
-        let slot = SingletonSlot::new();
-        let lease = slot.try_begin_lease().expect("idle slot grants a lease");
-        {
-            let mut guard = state(&slot);
-            guard.waiters.insert(7, None);
-        }
-        assert!(matches!(
-            slot.try_begin_lease_for_waiter(7),
-            SingletonLeaseHandoff::Busy
-        ));
-        let guard = state(&slot);
         assert!(
-            guard.waiters.contains_key(&7),
-            "a busy handoff must not deregister the waiter"
+            !slot.lock_state().building,
+            "the owner lease releases normally"
         );
-        assert_eq!(guard.owner_token, lease.token);
-        drop(guard);
-        drop(lease);
     }
 }

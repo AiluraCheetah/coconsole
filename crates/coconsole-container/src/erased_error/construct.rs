@@ -28,58 +28,31 @@ impl ErasedConstructorError {
         if let Some(message) = payload.downcast_ref::<&'static str>() {
             return Self::from_message((*message).to_owned());
         }
-        if payload.downcast_ref::<Self>().is_some() {
-            return match payload.downcast::<Self>() {
-                Ok(erased) => *erased,
-                Err(_) => Self::generic(),
-            };
-        }
-        if payload.downcast_ref::<ErasedDependencyFailure>().is_some() {
-            return match payload.downcast::<ErasedDependencyFailure>() {
-                Ok(wrapper) => {
-                    let message = format!("{wrapper}");
-                    let source: Arc<dyn std::error::Error + Send + Sync> =
-                        Arc::from(Box::new(*wrapper) as Box<dyn std::error::Error + Send + Sync>);
-                    let source_messages = source_chain_messages(&Some(Arc::clone(&source)));
-                    Self {
-                        message,
-                        source: Some(source),
-                        source_messages,
-                    }
-                }
-                Err(_) => Self::generic(),
-            };
-        }
-        if payload
-            .downcast_ref::<binding::failure::ConstructorFailure>()
-            .is_some()
-        {
-            return match payload.downcast::<binding::failure::ConstructorFailure>() {
-                Ok(failure) => Self::from_constructor_failure(*failure),
-                Err(_) => Self::generic(),
-            };
-        }
-        if payload
-            .downcast_ref::<Box<dyn std::error::Error + Send + Sync>>()
-            .is_some()
-        {
-            return match payload.downcast::<Box<dyn std::error::Error + Send + Sync>>() {
-                Ok(error) => Self::from_source(*error),
-                Err(_) => Self::generic(),
-            };
-        }
-        if payload
-            .downcast_ref::<Box<Box<dyn std::error::Error + Send + Sync>>>()
-            .is_some()
-        {
-            // A constructor may itself return `Box<dyn Error + Send + Sync>`
-            // as its error type; the erased invoker boxes that value once
-            // more, so unwrap both layers to reach the error.
-            return match payload.downcast::<Box<Box<dyn std::error::Error + Send + Sync>>>() {
-                Ok(error) => Self::from_source(**error),
-                Err(_) => Self::generic(),
-            };
-        }
+        // Sequential downcasts: each `Err` returns the payload for the next
+        // candidate, in the original priority order.
+        let payload = match payload.downcast::<Self>() {
+            Ok(erased) => return *erased,
+            Err(payload) => payload,
+        };
+        let payload = match payload.downcast::<ErasedDependencyFailure>() {
+            Ok(wrapper) => return Self::from_source(Box::new(*wrapper)),
+            Err(payload) => payload,
+        };
+        let payload = match payload.downcast::<binding::failure::ConstructorFailure>() {
+            Ok(failure) => return Self::from_constructor_failure(*failure),
+            Err(payload) => payload,
+        };
+        let payload = match payload.downcast::<Box<dyn std::error::Error + Send + Sync>>() {
+            Ok(error) => return Self::from_source(*error),
+            Err(payload) => payload,
+        };
+        // A constructor may itself return `Box<dyn Error + Send + Sync>` as
+        // its error type; the erased invoker boxes that value once more,
+        // so unwrap both layers to reach the error.
+        let payload = match payload.downcast::<Box<Box<dyn std::error::Error + Send + Sync>>>() {
+            Ok(error) => return Self::from_source(**error),
+            Err(payload) => payload,
+        };
         if let Some(error) = payload.downcast_ref::<Box<dyn std::error::Error>>() {
             return Self::from_message(format!("{error}"));
         }
@@ -89,12 +62,12 @@ impl ErasedConstructorError {
         Self::generic()
     }
 
-    /// Message-only erased error (no retained source).
     /// Generic fallback when a payload carries no usable message.
     fn generic() -> Self {
         Self::from_message("constructor returned an error".to_owned())
     }
 
+    /// Message-only erased error (no retained source).
     pub(crate) fn from_message(message: String) -> Self {
         Self {
             message,
@@ -119,15 +92,7 @@ impl ErasedConstructorError {
     pub(crate) fn from_constructor_failure(failure: binding::failure::ConstructorFailure) -> Self {
         let message = format!("{failure}");
         match failure.into_send_sync_box() {
-            Some(source) => {
-                let source: Arc<dyn std::error::Error + Send + Sync> = Arc::from(source);
-                let source_messages = source_chain_messages(&Some(Arc::clone(&source)));
-                Self {
-                    message,
-                    source: Some(source),
-                    source_messages,
-                }
-            }
+            Some(source) => Self::from_source(source),
             // The retained error is not `Send + Sync`, so it cannot cross
             // the erased boundary as a source; keep only its message.
             None => Self::from_message(message),

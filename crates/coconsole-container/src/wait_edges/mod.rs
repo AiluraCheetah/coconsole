@@ -1,10 +1,6 @@
-//! Owned runtime wait-edge protocol for dependency resolution.
-//!
-//! One resolution chain owns one attempt identity, reused by nested resolution
-//! on the same thread. A chain waiting on an in-progress singleton registers at
-//! most one outbound wait edge at a time (it is blocked while the edge is
-//! live), so inserting the edge before parking and walking the wait-for graph
-//! from the owner detects cross-task cycles before they can deadlock.
+//! Owned runtime wait-edge protocol for dependency resolution: one
+//! outbound wait edge per blocked chain, so walking the wait-for graph
+//! detects cross-task cycles before they can deadlock.
 
 mod depth_guard;
 

@@ -8,19 +8,14 @@ use crate::registry::ResolveError;
 
 /// Constructor failure with its original error retained behind a trait object.
 ///
-/// Generated binding resolvers capture the error through
-/// [`ConstructorFailureValue`]: an error that converts into
-/// `Box<dyn Error + Send + Sync>` (including `&'static str` and `String`
-/// errors) is stored in that form so it can cross the erased and command
-/// boundaries as a source, while any other error that converts into
-/// `Box<dyn Error>` is retained as-is. Both forms keep the original
-/// error inspectable through [`source`](Error::source) at this level;
-/// only the `Send + Sync` form can remain a source after erasure, the
-/// rest take the erased error's documented message-only fallback.
+/// `Send + Sync` captures stay inspectable as a source after erasure;
+/// other forms keep only their message (see [`ErasedConstructorError`]).
 pub struct ConstructorFailure(ConstructorFailureInner);
 
 enum ConstructorFailureInner {
+    /// `Send + Sync` box: remains a source after erasure.
     SendSync(Box<dyn Error + Send + Sync>),
+    /// Plain box: message only after erasure.
     Plain(Box<dyn Error>),
 }
 
@@ -52,36 +47,30 @@ impl ConstructorFailure {
     }
 }
 
+impl ConstructorFailure {
+    fn as_error(&self) -> &(dyn Error + 'static) {
+        match &self.0 {
+            ConstructorFailureInner::SendSync(error) => error.as_ref(),
+            ConstructorFailureInner::Plain(error) => error.as_ref(),
+        }
+    }
+}
+
 impl fmt::Debug for ConstructorFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            ConstructorFailureInner::SendSync(error) => {
-                write!(formatter, "ConstructorFailure({error:?})")
-            }
-            ConstructorFailureInner::Plain(error) => {
-                write!(formatter, "ConstructorFailure({error:?})")
-            }
-        }
+        write!(formatter, "ConstructorFailure({:?})", self.as_error())
     }
 }
 
 impl fmt::Display for ConstructorFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            ConstructorFailureInner::SendSync(error) => error.fmt(formatter),
-            ConstructorFailureInner::Plain(error) => error.fmt(formatter),
-        }
+        fmt::Display::fmt(self.as_error(), formatter)
     }
 }
 
 impl Error for ConstructorFailure {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match &self.0 {
-            ConstructorFailureInner::SendSync(error) => {
-                Some(error.as_ref() as &(dyn Error + 'static))
-            }
-            ConstructorFailureInner::Plain(error) => Some(error.as_ref() as &(dyn Error + 'static)),
-        }
+        Some(self.as_error())
     }
 }
 
@@ -94,8 +83,8 @@ impl Error for ConstructorFailure {
 /// `Box<dyn Error + Send + Sync>` in that form, and the inherent method
 /// below stores any other error that converts into `Box<dyn Error>`
 /// as-is, so trait bindings keep accepting every error type they
-/// accepted before. Errors converting into neither form do not compile
-/// at the binding declaration, as before.
+/// accepted. Errors converting into neither form do not compile
+/// at the binding declaration.
 #[doc(hidden)]
 pub struct ConstructorFailureValue<E>(Cell<Option<E>>);
 

@@ -12,7 +12,7 @@ use std::{
     io::{self, Write},
     pin::Pin,
     sync::{Arc, Condvar, Mutex},
-    task::{Context, Poll, Waker},
+    task::{Context, Poll, Wake, Waker},
     time::{Duration, Instant},
 };
 
@@ -359,4 +359,96 @@ pub fn record_call(value: impl Into<String>) {
 /// Drains the shared call log.
 pub fn take_calls() -> Vec<String> {
     core::mem::take(&mut *CALLS.lock().unwrap())
+}
+
+/// A gate whose future never blocks the polling thread: waiters park on a
+/// stored waker until [`open`](Self::open) wakes them.
+pub struct AsyncGate {
+    open: Mutex<bool>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl Default for AsyncGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AsyncGate {
+    /// Creates a closed gate.
+    pub const fn new() -> Self {
+        Self {
+            open: Mutex::new(false),
+            waker: Mutex::new(None),
+        }
+    }
+
+    /// Future resolving once the gate is opened.
+    pub fn wait(&self) -> impl Future<Output = ()> + '_ {
+        std::future::poll_fn(|cx| {
+            if *self.open.lock().unwrap() {
+                Poll::Ready(())
+            } else {
+                *self.waker.lock().unwrap() = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        })
+    }
+
+    /// Opens the gate and wakes the current waiter, if any.
+    pub fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        if let Some(waker) = self.waker.lock().unwrap().take() {
+            waker.wake();
+        }
+    }
+
+    /// Closes the gate again; the stored waker is dropped.
+    pub fn reset(&self) {
+        *self.open.lock().unwrap() = false;
+        *self.waker.lock().unwrap() = None;
+    }
+}
+
+/// Waker that counts how many times it was woken.
+#[derive(Debug, Default)]
+pub struct CountingWaker(Mutex<usize>);
+
+impl Wake for CountingWaker {
+    fn wake(self: Arc<Self>) {
+        *self.0.lock().unwrap() += 1;
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        *self.0.lock().unwrap() += 1;
+    }
+}
+
+impl CountingWaker {
+    /// Number of wakeups observed so far.
+    pub fn count(&self) -> usize {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// Creates a counting waker and its counter handle.
+pub fn counting_waker() -> (Arc<CountingWaker>, Waker) {
+    let counter = Arc::new(CountingWaker::default());
+    let waker = Waker::from(counter.clone());
+    (counter, waker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn complete_within_times_out_on_blocked_work() {
+        let result = complete_within(Duration::from_millis(50), || {
+            loop {
+                std::thread::park();
+            }
+        });
+        assert!(result.is_none());
+    }
 }

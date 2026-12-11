@@ -8,6 +8,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod common;
+
 use coconsole_container::{
     ConstructorMode, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
 };
@@ -19,7 +21,6 @@ struct Cache {
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
 static BUILDS: AtomicUsize = AtomicUsize::new(0);
-static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn build_cache() -> Cache {
     BUILDS.fetch_add(1, Ordering::SeqCst);
@@ -35,9 +36,7 @@ fn reset() {
 
 #[test]
 fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset();
 
     const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
@@ -92,13 +91,15 @@ fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
             found: ServiceLifetime::Singleton,
         }
     );
+    assert_eq!(
+        format!("{err}"),
+        "service 'cache' has lifetime Singleton, which does not match the requested resolution"
+    );
 }
 
 #[test]
 fn resolving_transient_as_singleton_fails_clearly() {
-    let _guard = TEST_LOCK
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    let _guard = common::lock_tests();
     reset();
 
     const LOCAL_ID: ServiceIdentity<Cache> = ServiceIdentity::new("local");
@@ -123,6 +124,10 @@ fn resolving_transient_as_singleton_fails_clearly() {
             name: "local",
             found: ServiceLifetime::Transient,
         }
+    );
+    assert_eq!(
+        format!("{err}"),
+        "service 'local' has lifetime Transient, which does not match the requested resolution"
     );
     assert_eq!(BUILDS.load(Ordering::SeqCst), 0);
 }

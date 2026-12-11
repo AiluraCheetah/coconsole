@@ -8,13 +8,8 @@ use crate::{
     SyncTransientConstructor,
 };
 
-/// Failure of a generated typed service invocation.
-///
-/// A generated dependent constructor resolves its declared dependencies
-/// before the constructor runs. A failed resolution is
-/// [`Dependency`](Self::Dependency), kept distinct from the constructor's
-/// own [`Constructor`](Self::Constructor) error so typed resolution mirrors
-/// the erased path's failure semantics instead of panicking.
+/// Failure of a generated typed service invocation: dependency resolution
+/// kept distinct from the constructor's own error, mirroring erased semantics.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TypedInvokeError<E> {
     /// A declared dependency failed to resolve. The key names the failing
@@ -45,14 +40,8 @@ impl<E: std::error::Error + 'static> std::error::Error for TypedInvokeError<E> {
     }
 }
 
-/// Erases a trait dependency resolution failure's constructor errors.
-///
-/// Keeps the requested service's own error concrete while the carried
-/// dependency failure matches erased invocation: a `Send + Sync`-captured
-/// [`ConstructorFailure`](crate::ConstructorFailure) becomes the erased
-/// error's source, otherwise only its message survives. Already-erased
-/// dependency failures pass through unchanged, so no `Display` bound is
-/// imposed on dependency error types.
+/// Erases a trait dependency failure's constructor errors, keeping the
+/// requested service's own error concrete (see [`ErasedConstructorError`]).
 #[doc(hidden)]
 pub fn erase_trait_resolution_error(
     error: ResolveError<crate::ConstructorFailure>,
@@ -68,6 +57,19 @@ pub fn erase_trait_resolution_error(
 /// counterpart of [`crate::ErasedServiceInvoker`]: it lets consumers resolve a
 /// dependent service while keeping the constructor's concrete error type.
 #[doc(hidden)]
+/// Maps a typed invocation failure to the resolution error shape both
+/// trait implementations report.
+fn typed_into_resolve_error<E>(error: TypedInvokeError<E>) -> ResolveError<TypedInvokeError<E>> {
+    match error {
+        TypedInvokeError::Dependency(name, error) => {
+            ResolveError::Dependency(TypedInvokeError::Dependency(name, error))
+        }
+        TypedInvokeError::Constructor(error) => {
+            ResolveError::Constructor(TypedInvokeError::Constructor(error))
+        }
+    }
+}
+
 pub struct TypedServiceInvoker<T, E>(pub fn(&FrozenServices) -> Result<T, TypedInvokeError<E>>);
 
 // Manual `Clone`/`Copy`/`PartialEq`/`Eq`: the wrapped function pointer has
@@ -123,10 +125,6 @@ pub struct TypedAsyncServiceInvoker<T, E>(
     pub for<'a> fn(&'a FrozenServices) -> TypedAsyncFuture<'a, T, E>,
 );
 
-// Manual `Clone`/`Copy`/`PartialEq`/`Eq`: the wrapped function pointer has
-// these traits without bounds on `T` or `E`, and descriptors inherit the
-// conditional implementations from the invocation type. Deriving would
-// impose `T`/`E` bounds the fn-pointer contract never had.
 invoker_fn_traits!(TypedAsyncServiceInvoker);
 
 impl<T, E> core::fmt::Debug for TypedAsyncServiceInvoker<T, E> {
@@ -143,14 +141,7 @@ impl<T, E> AsyncTransientConstructor<T> for TypedAsyncServiceInvoker<T, E> {
     }
 
     fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
-        match error {
-            TypedInvokeError::Dependency(name, error) => {
-                ResolveError::Dependency(TypedInvokeError::Dependency(name, error))
-            }
-            TypedInvokeError::Constructor(error) => {
-                ResolveError::Constructor(TypedInvokeError::Constructor(error))
-            }
-        }
+        typed_into_resolve_error(error)
     }
 }
 
@@ -162,13 +153,69 @@ impl<T, E> SyncTransientConstructor<T> for TypedServiceInvoker<T, E> {
     }
 
     fn into_resolve_error(error: Self::Error) -> ResolveError<Self::Error> {
-        match error {
-            TypedInvokeError::Dependency(name, error) => {
-                ResolveError::Dependency(TypedInvokeError::Dependency(name, error))
-            }
-            TypedInvokeError::Constructor(error) => {
-                ResolveError::Constructor(TypedInvokeError::Constructor(error))
-            }
+        typed_into_resolve_error(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+    use std::future::Future;
+    use std::pin::Pin;
+
+    use crate::ResolveError;
+
+    use super::*;
+
+    fn invoke_one(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
+        Ok(1)
+    }
+
+    fn invoke_two(_services: &FrozenServices) -> Result<u32, TypedInvokeError<std::io::Error>> {
+        Ok(2)
+    }
+
+    #[test]
+    fn typed_invoke_error_display_and_source() {
+        let constructor = TypedInvokeError::Constructor(std::io::Error::other("boom"));
+        assert_eq!(format!("{constructor}"), "boom");
+        let source = constructor.source().expect("constructor source");
+        assert_eq!(format!("{source}"), "boom");
+
+        let dependency = TypedInvokeError::<std::io::Error>::Dependency(
+            "dep",
+            ResolveError::Missing { name: "dep" },
+        );
+        assert!(format!("{dependency}").contains("dep"));
+        assert!(dependency.source().is_some());
+    }
+
+    #[test]
+    fn typed_invokers_compare_by_function_identity_and_debug() {
+        let a = TypedServiceInvoker::<u32, std::io::Error>(invoke_one);
+        let a2 = TypedServiceInvoker::<u32, std::io::Error>(invoke_one);
+        let b = TypedServiceInvoker::<u32, std::io::Error>(invoke_two);
+        assert_eq!(a, a2);
+        assert_ne!(a, b);
+        assert!(format!("{a:?}").contains("TypedServiceInvoker"), "{a:?}");
+
+        fn invoke_async_one<'a>(
+            _services: &'a FrozenServices,
+        ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
+        {
+            Box::pin(async move { Ok(1) })
         }
+        fn invoke_async_two<'a>(
+            _services: &'a FrozenServices,
+        ) -> Pin<Box<dyn Future<Output = Result<u32, TypedInvokeError<std::io::Error>>> + Send + 'a>>
+        {
+            Box::pin(async move { Ok(2) })
+        }
+        let x = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_one);
+        let x2 = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_one);
+        let y = TypedAsyncServiceInvoker::<u32, std::io::Error>(invoke_async_two);
+        assert_eq!(x, x2);
+        assert_ne!(x, y);
+        assert!(format!("{x:?}").contains("TypedAsyncServiceInvoker"));
     }
 }

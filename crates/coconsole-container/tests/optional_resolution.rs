@@ -9,6 +9,8 @@ use std::{
     sync::Arc,
 };
 
+mod common;
+
 use coconsole_container::{
     ConstructorMode, DependencyRequest, ErasedAsyncFuture, ErasedAsyncServiceInvoker,
     ErasedInvokeError, FrozenServices, GeneratedBinding, ResolveError, ServiceDescriptor,
@@ -17,6 +19,7 @@ use coconsole_container::{
     generated_binding_with_async,
 };
 use coconsole_test_support::complete;
+use common::{Impl, Reader, build_impl, invoke_impl_async};
 
 #[derive(Debug)]
 struct Local(Arc<()>);
@@ -174,53 +177,77 @@ fn registered_incompatible_requests_are_not_absence() {
     }
     let registry = services.freeze();
 
+    let err = registry
+        .resolve_optional_transient::<_, Build>(SHARED)
+        .unwrap_err();
     assert_eq!(
-        registry
-            .resolve_optional_transient::<_, Build>(SHARED)
-            .unwrap_err(),
+        err,
         ResolveError::LifetimeMismatch {
             name: "shared",
             found: ServiceLifetime::Singleton
         }
     );
     assert_eq!(
-        registry
-            .resolve_optional_singleton::<_, Build>(OWNED)
-            .unwrap_err(),
+        format!("{err}"),
+        "service 'shared' has lifetime Singleton, which does not match the requested resolution"
+    );
+    let err = registry
+        .resolve_optional_singleton::<_, Build>(OWNED)
+        .unwrap_err();
+    assert_eq!(
+        err,
         ResolveError::LifetimeMismatch {
             name: "owned",
             found: ServiceLifetime::Transient
         }
     );
     assert_eq!(
-        registry
-            .resolve_optional_transient::<_, Build>(async_owned)
-            .unwrap_err(),
+        format!("{err}"),
+        "service 'owned' has lifetime Transient, which does not match the requested resolution"
+    );
+    let err = registry
+        .resolve_optional_transient::<_, Build>(async_owned)
+        .unwrap_err();
+    assert_eq!(
+        err,
         ResolveError::ModeMismatch {
             name: "async-owned",
             found: ConstructorMode::Async
         }
     );
     assert_eq!(
-        registry
-            .resolve_optional_singleton::<_, Build>(async_shared)
-            .unwrap_err(),
+        format!("{err}"),
+        "service 'async-owned' has constructor mode Async, which does not match the requested invocation"
+    );
+    let err = registry
+        .resolve_optional_singleton::<_, Build>(async_shared)
+        .unwrap_err();
+    assert_eq!(
+        err,
         ResolveError::ModeMismatch {
             name: "async-shared",
             found: ConstructorMode::Async
         }
     );
     assert_eq!(
-        registry
-            .resolve_optional_transient::<_, fn() -> String>(ServiceIdentity::new("owned"))
-            .unwrap_err(),
-        ResolveError::TypeMismatch { name: "owned" }
+        format!("{err}"),
+        "service 'async-shared' has constructor mode Async, which does not match the requested invocation"
     );
+    let err = registry
+        .resolve_optional_transient::<_, fn() -> String>(ServiceIdentity::new("owned"))
+        .unwrap_err();
+    assert_eq!(err, ResolveError::TypeMismatch { name: "owned" });
     assert_eq!(
-        registry
-            .resolve_optional_singleton::<_, fn() -> String>(ServiceIdentity::new("shared"))
-            .unwrap_err(),
-        ResolveError::TypeMismatch { name: "shared" }
+        format!("{err}"),
+        "service 'owned' does not match the requested type"
+    );
+    let err = registry
+        .resolve_optional_singleton::<_, fn() -> String>(ServiceIdentity::new("shared"))
+        .unwrap_err();
+    assert_eq!(err, ResolveError::TypeMismatch { name: "shared" });
+    assert_eq!(
+        format!("{err}"),
+        "service 'shared' does not match the requested type"
     );
 }
 
@@ -236,30 +263,6 @@ fn invoke_u32_async<'a>(
     Box<dyn Future<Output = Result<u32, TypedInvokeError<std::convert::Infallible>>> + Send + 'a>,
 > {
     Box::pin(async move { Ok(1) })
-}
-
-trait Reader: Send + Sync {
-    fn value(&self) -> u32;
-}
-
-struct Impl(u32);
-
-impl Reader for Impl {
-    fn value(&self) -> u32 {
-        self.0
-    }
-}
-
-fn build_impl() -> Impl {
-    Impl(7)
-}
-
-fn invoke_impl_async<'a>(
-    _services: &'a FrozenServices,
-) -> Pin<
-    Box<dyn Future<Output = Result<Impl, TypedInvokeError<std::convert::Infallible>>> + Send + 'a>,
-> {
-    Box::pin(async move { Ok(Impl(9)) })
 }
 
 const IMPL_ID: ServiceIdentity<Impl> = ServiceIdentity::new("implsvc");

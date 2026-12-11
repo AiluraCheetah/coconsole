@@ -260,10 +260,15 @@ fn a_binding_key_is_not_a_replacement_target() {
         &[],
         build_two as fn() -> Cache,
     );
+    let err = services.replace(by_binding).unwrap_err();
     assert_eq!(
-        services.replace(by_binding),
-        Err(ServiceRegistrationError::Binding { name: "reader" }),
+        err,
+        ServiceRegistrationError::Binding { name: "reader" },
         "replace the concrete key, not its trait view"
+    );
+    assert_eq!(
+        format!("{err}"),
+        "service 'reader' is a generated trait binding, not a concrete service"
     );
     assert_eq!(services.len(), 2);
     assert!(services.contains("cache"));

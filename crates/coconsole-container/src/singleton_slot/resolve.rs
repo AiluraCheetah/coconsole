@@ -62,10 +62,7 @@ where
                 return Err(error);
             }
             if waiter.is_none() {
-                guard.next_waiter_token += 1;
-                let token = guard.next_waiter_token;
-                guard.waiters.insert(token, None);
-                waiter = Some(SingletonWaiter { slot: cache, token });
+                waiter = Some(cache.register_waiter(&mut guard));
             }
             // Register the wait edge while the slot lock is still held: the
             // owner needs that same lock to publish or release, so it cannot
@@ -137,11 +134,8 @@ where
             Box::new(Arc::clone(&arc)) as Box<dyn core::any::Any + Send + Sync>,
         );
         lease.disarm();
-        cache.condvar.notify_all();
         drop(guard);
-        for waker in wakers {
-            waker.wake();
-        }
+        cache.wake_all(wakers);
         return Ok(arc);
     }
 }

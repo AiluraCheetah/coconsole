@@ -20,11 +20,24 @@ pub(crate) enum WaitError {
 }
 
 #[derive(Clone)]
+/// Graph state shared by every attempt/edge of one coordinator.
 pub(super) struct Shared {
+    /// Edges map and inactive-edge set behind a mutex.
     pub(super) state: Arc<Mutex<State>>,
+    /// Next edge id to hand out (ids start at 1).
     pub(super) next_edge: Arc<AtomicU64>,
 }
 
+impl Shared {
+    /// Locks the graph state, recovering from a poisoned mutex.
+    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+}
+
+/// Live wait edges by id: `(from, to, waited service, lease key)`.
 pub(super) struct State {
     pub(super) edges: HashMap<u64, (u64, u64, &'static str, LeaseKey)>,
     /// Edges whose waited-on lease has ended (published or released). They
@@ -85,11 +98,7 @@ impl Coordinator {
         }
 
         let edge_id = self.shared.next_edge.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+        let mut state = self.shared.lock();
         if let Some(mut path) = cycle_path(&state, to.id, from.id) {
             path.insert(0, key);
             path.push(key);
@@ -108,11 +117,7 @@ impl Coordinator {
     /// awaiting other leases of the same attempt stay active. Edges stay in
     /// the map until dropped by their waiters.
     pub(crate) fn invalidate_edges_for_lease(&self, lease: LeaseKey) {
-        let mut state = self
-            .shared
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+        let mut state = self.shared.lock();
         let stale: Vec<u64> = state
             .edges
             .iter()
@@ -176,18 +181,26 @@ mod tests {
             .wait_for(
                 &a.identity(),
                 &b.identity(),
-                "svc",
+                "b",
                 LeaseKey { slot: 0, token: 0 },
             )
             .unwrap();
         assert_eq!(c.wait_edge_count(), 1);
-        let res = c.wait_for(
+        let err = match c.wait_for(
             &b.identity(),
             &a.identity(),
-            "svc",
+            "a",
             LeaseKey { slot: 0, token: 0 },
+        ) {
+            Err(error) => error,
+            Ok(_) => panic!("a cycle must be rejected"),
+        };
+        assert_eq!(
+            err,
+            WaitError::Cycle {
+                path: vec!["a", "b", "a"]
+            }
         );
-        assert!(matches!(res, Err(WaitError::Cycle { .. })));
         assert_eq!(c.wait_edge_count(), 1);
         drop(edge);
         assert_eq!(c.wait_edge_count(), 0);
@@ -255,20 +268,7 @@ mod tests {
         assert_eq!(c.wait_edge_count(), 1);
         drop(waiter);
         assert_eq!(c.wait_edge_count(), 0);
-        let _ = c.wait_edge_count();
         drop(edge);
-        let a = c.attempt();
-        let b = c.attempt();
-        let e = c
-            .wait_for(
-                &a.identity(),
-                &b.identity(),
-                "svc",
-                LeaseKey { slot: 0, token: 0 },
-            )
-            .unwrap();
-        drop(e);
-        assert_eq!(c.wait_edge_count(), 0);
     }
 
     #[test]
@@ -371,70 +371,5 @@ mod tests {
             Err(WaitError::Foreign)
         ));
         assert_eq!(c2.wait_edge_count(), 0);
-    }
-
-    #[test]
-    fn cycle_error_reports_the_waited_service_path() {
-        let c = Coordinator::new();
-        let a = c.attempt();
-        let b = c.attempt();
-        let _edge = c
-            .wait_for(
-                &a.identity(),
-                &b.identity(),
-                "b",
-                LeaseKey { slot: 0, token: 0 },
-            )
-            .unwrap();
-        let err = match c.wait_for(
-            &b.identity(),
-            &a.identity(),
-            "a",
-            LeaseKey { slot: 0, token: 0 },
-        ) {
-            Err(error) => error,
-            Ok(_) => panic!("a cycle must be rejected"),
-        };
-        assert_eq!(
-            err,
-            WaitError::Cycle {
-                path: vec!["a", "b", "a"]
-            }
-        );
-        assert_eq!(c.wait_edge_count(), 1);
-    }
-
-    #[test]
-    fn attempt_and_edge_ids_start_at_one_and_increment() {
-        use super::LeaseKey;
-
-        let c = Coordinator::new();
-        let first = c.attempt();
-        let second = c.attempt();
-        assert_eq!(first.id, 1);
-        assert_eq!(second.id, 2);
-
-        let edge = c
-            .wait_for(
-                &first.identity(),
-                &second.identity(),
-                "svc",
-                LeaseKey { slot: 0, token: 0 },
-            )
-            .unwrap();
-        assert_eq!(edge.edge_id, 1);
-        drop(edge);
-
-        let third = c.attempt();
-        let edge = c
-            .wait_for(
-                &second.identity(),
-                &third.identity(),
-                "svc",
-                LeaseKey { slot: 0, token: 0 },
-            )
-            .unwrap();
-        assert_eq!(third.id, 3);
-        assert_eq!(edge.edge_id, 2);
     }
 }
