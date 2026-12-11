@@ -52,7 +52,7 @@ impl ConsoleInput for Failing {
 
 #[test]
 fn read_line_consumes_injected_stdin_line_by_line_until_eof() {
-    let mut console = Console::with_input(Cursor::new(b"first\nsecond\n".to_vec()));
+    let console = Console::with_input(Cursor::new(b"first\nsecond\n".to_vec()));
 
     let mut line = String::new();
     assert_eq!(console.read_line(&mut line).unwrap(), 6);
@@ -69,7 +69,7 @@ fn read_line_consumes_injected_stdin_line_by_line_until_eof() {
 
 #[test]
 fn read_line_appends_to_the_caller_buffer_like_std() {
-    let mut console = Console::with_input(Cursor::new(b"hello\n".to_vec()));
+    let console = Console::with_input(Cursor::new(b"hello\n".to_vec()));
 
     let mut buf = String::from("prefix:");
     assert_eq!(console.read_line(&mut buf).unwrap(), 6);
@@ -78,7 +78,7 @@ fn read_line_appends_to_the_caller_buffer_like_std() {
 
 #[test]
 fn a_custom_console_input_source_needs_no_bufread() {
-    let mut console = Console::with_input(Lines::new(&["alpha", "beta\n"]));
+    let console = Console::with_input(Lines::new(&["alpha", "beta\n"]));
 
     let mut line = String::new();
     assert_eq!(console.read_line(&mut line).unwrap(), 5);
@@ -93,7 +93,7 @@ fn a_custom_console_input_source_needs_no_bufread() {
 
 #[test]
 fn injected_read_failures_propagate_the_io_error_unchanged() {
-    let mut console = Console::with_input(Failing);
+    let console = Console::with_input(Failing);
 
     let mut line = String::new();
     let error = console.read_line(&mut line).unwrap_err();
@@ -103,7 +103,7 @@ fn injected_read_failures_propagate_the_io_error_unchanged() {
 
 #[test]
 fn invalid_utf8_from_an_injected_stream_is_an_io_error() {
-    let mut console = Console::with_input(Cursor::new(vec![0xFF, b'\n']));
+    let console = Console::with_input(Cursor::new(vec![0xFF, b'\n']));
 
     let mut line = String::new();
     let error = console.read_line(&mut line).unwrap_err();
@@ -180,7 +180,7 @@ impl Write for FailingWriter {
 fn injected_streams_keep_the_three_roles_separate() {
     let stdout = SharedBuffer::new();
     let stderr = SharedBuffer::new();
-    let mut console = Console::with_streams(Streams::new(
+    let console = Console::with_streams(Streams::new(
         Cursor::new(b"in\n".to_vec()),
         stdout.clone(),
         stderr.clone(),
@@ -201,7 +201,7 @@ fn injected_streams_keep_the_three_roles_separate() {
 
 #[test]
 fn injected_stdout_write_failures_propagate_the_io_error_unchanged() {
-    let mut console = Console::with_streams(Streams::new(
+    let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
         FailingWriter,
         Vec::new(),
@@ -214,7 +214,7 @@ fn injected_stdout_write_failures_propagate_the_io_error_unchanged() {
 
 #[test]
 fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
-    let mut console = Console::with_streams(Streams::new(
+    let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
         Vec::new(),
         FailingWriter,
@@ -236,7 +236,7 @@ fn process_streams_are_constructible_without_touching_them() {
 #[test]
 fn a_ready_read_completes_within_the_harness_timeout() {
     let line = complete_within(Duration::from_secs(5), || {
-        let mut console = Console::with_input(Cursor::new(b"ready\n".to_vec()));
+        let console = Console::with_input(Cursor::new(b"ready\n".to_vec()));
         let mut buf = String::new();
         console.read_line(&mut buf).unwrap();
         buf
@@ -250,7 +250,7 @@ fn a_blocked_read_does_not_complete_within_the_harness_timeout() {
     // timeout is what bounds the case instead of hanging the suite —
     // the pattern the 06.15 noninteractive cases will use.
     let line = complete_within(Duration::from_millis(250), || {
-        let mut console = Console::with_input(BufReader::new(BlockingReader::new()));
+        let console = Console::with_input(BufReader::new(BlockingReader::new()));
         let mut buf = String::new();
         let _ = console.read_line(&mut buf);
         buf
@@ -299,11 +299,12 @@ fn interleaved_stdout_writes_stay_contiguous_under_the_per_stream_lock() {
     ));
 
     std::thread::scope(|scope| {
-        for tag in [b'A', b'B'] {
+        for &tag in b"AB" {
             let console = console.clone();
             scope.spawn(move || {
+                let chunk = [tag; 64];
                 for _ in 0..10 {
-                    console.write_stdout(&vec![tag; 64]).unwrap();
+                    console.write_stdout(&chunk).unwrap();
                 }
             });
         }

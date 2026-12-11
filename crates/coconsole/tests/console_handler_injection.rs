@@ -4,12 +4,11 @@
 //! handler writes land in the test buffers with no process-global
 //! stream mutation.
 
-use std::io::Cursor;
 use std::sync::OnceLock;
 
 use coconsole::{
     __internal::{SyncOutcome, execute_root},
-    Application, Console, Services, Streams, command, service,
+    Application, Console, Services, command,
 };
 use coconsole_test_support::SharedBuffer;
 
