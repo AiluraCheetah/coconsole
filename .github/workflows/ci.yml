@@ -133,9 +133,8 @@ jobs:
             runner: ubuntu-latest
           - platform: windows
             runner: windows-latest
-          # macOS disabled — GitHub is having problems with it (2026-12-08, #235)
-          # - platform: macos
-          #   runner: macos-latest
+          - platform: macos
+            runner: macos-latest
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
