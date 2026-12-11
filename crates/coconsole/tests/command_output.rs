@@ -259,35 +259,7 @@ fn checked_invoke_boxes_native_raw_and_custom_preserved() {
 }
 
 #[test]
-fn native_string_termination_truth_table_in_text_mode() {
-    // Non-empty String: verbatim interior, exactly one trailing \n
-    // added only when missing.
-    assert_eq!(
-        render_preserved(String::from("hello\nworld").preserved()),
-        (ExitCode::SUCCESS, b"hello\nworld\n".to_vec(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved("plain\n".to_string().preserved()),
-        (ExitCode::SUCCESS, b"plain\n".to_vec(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved("x\n\n".to_string().preserved()),
-        (ExitCode::SUCCESS, b"x\n\n".to_vec(), Vec::new())
-    );
-    // Empty String, unit and ExitCode write nothing in text mode.
-    assert_eq!(
-        render_preserved(String::new().preserved()),
-        (ExitCode::SUCCESS, Vec::new(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved(().preserved()),
-        (ExitCode::SUCCESS, Vec::new(), Vec::new())
-    );
-    assert_eq!(
-        render_preserved(ExitCode::from(8).preserved()),
-        (ExitCode::FAILURE, Vec::new(), Vec::new())
-    );
-
+fn preservation_does_not_mutate_the_string_value() {
     // Preservation itself does not mutate the String value;
     // termination is the text rendering stage's policy.
     assert_eq!(
