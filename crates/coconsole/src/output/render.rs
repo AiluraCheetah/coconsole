@@ -127,7 +127,7 @@ pub(crate) fn render_with_secondary_and_rendering(
         // normalization stage already reduced preserved returns, and
         // reducing again here keeps directly constructed explicit
         // exits on the same rule.
-        CommandOutcome::ExplicitExit(code) => Ok(crate::native_return::binary_exit_code(code)),
+        CommandOutcome::ExplicitExit(code) => Ok(super::native_return::binary_exit_code(code)),
         CommandOutcome::Failure(error) => {
             write_terminated_message(stderr, error.message())?;
             Ok(validated_exit_code(error.exit_code()))

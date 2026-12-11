@@ -87,7 +87,6 @@ mod execution;
 mod hooks;
 mod input;
 mod machine_error;
-mod native_return;
 mod output;
 mod parser;
 

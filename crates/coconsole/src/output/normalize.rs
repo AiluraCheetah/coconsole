@@ -26,7 +26,7 @@ pub(super) fn normalize_sync_outcome(
         // and never reaches machine normalization.
         Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
         Ok(SyncOutcome::Returned(value)) => {
-            let preserved = crate::native_return::preserve_erased_native_return(value);
+            let preserved = super::native_return::preserve_erased_native_return(value);
             match rendering {
                 PipelineRendering::Text => preserved.into_outcome(),
                 PipelineRendering::Machine => preserved.into_machine_outcome(),

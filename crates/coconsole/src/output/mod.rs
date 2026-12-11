@@ -19,7 +19,7 @@
 //! stage, before any stream write: a [`Secret`](crate::Secret) reaching
 //! this stage fails the invocation instead of rendering.
 
-pub use crate::native_return::{
+pub use native_return::{
     MachineCapable, NativeReturn, NativeValue, PreservedNative, invoke_native, invoke_native_async,
     invoke_native_async_erased, invoke_native_async_with_mode, invoke_native_erased,
     invoke_native_with_mode, normalize_command_output, normalize_command_output_preserved,
@@ -28,6 +28,7 @@ pub use crate::native_return::{
 
 mod message;
 mod mode;
+pub(crate) mod native_return;
 mod normalize;
 mod pipeline;
 mod render;

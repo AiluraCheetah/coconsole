@@ -11,7 +11,7 @@ use std::{error::Error, fmt};
 use crate::core_contracts::error::CommandError;
 
 use crate::commands::command_output::CommandOutput;
-use crate::native_return::{NativeValue, PreservedNative};
+use crate::output::native_return::{NativeValue, PreservedNative};
 
 /// The one fixed message of a classified typed-secret failure: a
 /// `general_failure` (exit 1) carrying no secret bytes, spelled
