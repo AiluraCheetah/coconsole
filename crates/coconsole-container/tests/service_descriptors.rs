@@ -189,8 +189,9 @@ fn descriptor_eq_compares_every_field() {
             true,
         )
     );
-    assert_ne!(
-        base,
+
+    // Each variant differs from `base` in exactly one compared field.
+    let variants = [
         descriptor(
             "other",
             ServiceLifetime::Transient,
@@ -198,10 +199,7 @@ fn descriptor_eq_compares_every_field() {
             NO_DEPS,
             build_one,
             true,
-        )
-    );
-    assert_ne!(
-        base,
+        ),
         descriptor(
             "svc",
             ServiceLifetime::Singleton,
@@ -209,10 +207,7 @@ fn descriptor_eq_compares_every_field() {
             NO_DEPS,
             build_one,
             true,
-        )
-    );
-    assert_ne!(
-        base,
+        ),
         descriptor(
             "svc",
             ServiceLifetime::Transient,
@@ -220,10 +215,7 @@ fn descriptor_eq_compares_every_field() {
             NO_DEPS,
             build_one,
             true,
-        )
-    );
-    assert_ne!(
-        base,
+        ),
         descriptor(
             "svc",
             ServiceLifetime::Transient,
@@ -231,10 +223,7 @@ fn descriptor_eq_compares_every_field() {
             ONE_DEP,
             build_one,
             true,
-        )
-    );
-    assert_ne!(
-        base,
+        ),
         descriptor(
             "svc",
             ServiceLifetime::Transient,
@@ -242,10 +231,7 @@ fn descriptor_eq_compares_every_field() {
             NO_DEPS,
             build_two,
             true,
-        )
-    );
-    assert_ne!(
-        base,
+        ),
         descriptor(
             "svc",
             ServiceLifetime::Transient,
@@ -253,8 +239,11 @@ fn descriptor_eq_compares_every_field() {
             NO_DEPS,
             build_one,
             false,
-        )
-    );
+        ),
+    ];
+    for variant in variants {
+        assert_ne!(base, variant);
+    }
 
     let binding = generated_binding("reader", "svc", TypeId::of::<u32>(), erase_binding_none);
     let bindings: &'static [GeneratedBinding] = Box::leak(Box::new([binding]));

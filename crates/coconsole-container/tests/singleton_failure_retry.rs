@@ -354,3 +354,24 @@ fn optional_erased_registered_failure_is_an_error_not_none_and_recovers() {
     assert_eq!(recovered.0, 2);
     assert_eq!(BUILDS.load(Ordering::SeqCst), 2);
 }
+
+#[test]
+fn always_failing_singleton_is_not_cached_and_retries_each_attempt() {
+    let _guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    reset(2);
+    let registry = registry();
+
+    for attempt in 1..=2 {
+        let err = resolve_in(&registry).expect_err("failing constructor must fail");
+        assert!(matches!(err, ResolveError::Constructor("boom")), "{err:?}");
+        assert_eq!(BUILDS.load(Ordering::SeqCst), attempt);
+    }
+
+    // Failures are not cached: once the budget is spent, the next attempt
+    // constructs and succeeds.
+    let recovered = resolve_in(&registry).expect("retry after the budget succeeds");
+    assert_eq!(BUILDS.load(Ordering::SeqCst), 3);
+    assert_eq!(recovered.0, 3);
+}
