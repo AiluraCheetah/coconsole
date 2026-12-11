@@ -70,6 +70,7 @@ dependencies = [
  "coconsole-macros",
  "ctrlc",
  "tokio",
+ "windows-sys",
 ]
 
 [[package]]

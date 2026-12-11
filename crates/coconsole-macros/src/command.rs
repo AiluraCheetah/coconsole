@@ -60,6 +60,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             "a command handler may have only one #[command], #[before], #[after], or #[finally] activation",
         ));
     }
+    let machine_disabled = options.machine_disabled;
     let metadata_type = syn::parse_quote!(#facade::__internal::CommandMetadata<'static>);
     let metadata_inputs = inputs::metadata(&public_inputs, &facade);
     let checks = inputs::check_group_scope(&public_inputs, &facade);
@@ -91,7 +92,8 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
             CommandIdentity::new(CommandName::new(#declared), CommandName::new(#effective), &[]),
             SchemaVersion::new(1),
             INPUTS,
-        ).resolve_names(#annotation, ::core::option::Option::None, ::core::option::Option::Some(ALIASES))
+        ).with_machine_disabled(#machine_disabled)
+        .resolve_names(#annotation, ::core::option::Option::None, ::core::option::Option::Some(ALIASES))
     });
 
     // Keeping the inherent impl beside the handler preserves relative type
@@ -159,6 +161,7 @@ pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result
     }
     let mut reuse = None;
     let mut name = None;
+    let mut machine_disabled = None;
     for option in support::parse_options(args)? {
         let Meta::NameValue(option) = option else {
             return Err(support::unsupported(
@@ -188,10 +191,14 @@ pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result
                 &option.value,
                 "command name must be a string literal",
             )?);
+        } else if option.path.is_ident("machine") && machine_disabled.is_none() {
+            // The reuse form accepts the same option (SPEC-16) and
+            // applies it to this registration only.
+            machine_disabled = Some(parse_machine_disabled(&option.value)?);
         } else {
             return Err(support::unsupported(
                 &option.path,
-                "use exactly one reuse and one name option",
+                "use exactly one reuse and one name option, plus an optional machine option",
             ));
         }
     }
@@ -205,13 +212,18 @@ pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result
     let visibility = &item.vis;
     let facade = support::facade_path(ident.span())?;
     let gates = support::conditional_attrs(&item.attrs)?;
+    // Absent option: the reused handler's own declaration is unchanged.
+    let machine_override = match machine_disabled {
+        Some(disabled) => quote!(::core::option::Option::Some(#disabled)),
+        None => quote!(::core::option::Option::None),
+    };
     Ok(quote! {
         #item
         #(#gates)*
         impl #ident {
             /// The generated registration of an existing command under a different name.
             #visibility const COMMAND: #facade::__internal::CommandDescriptor<#reuse::Declaration> =
-                #facade::__internal::generated_registration(#reuse::COMMAND, #name);
+                #facade::__internal::generated_registration(#reuse::COMMAND, #name, #machine_override);
         }
     })
 }
@@ -220,6 +232,8 @@ pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result
 struct Naming {
     name: Option<LitStr>,
     aliases: Option<Vec<LitStr>>,
+    machine_disabled: bool,
+    machine_seen: bool,
 }
 
 impl Naming {
@@ -227,7 +241,7 @@ impl Naming {
         let options = support::parse_options(args).map_err(|error| {
             Error::new(
                 error.span(),
-                "malformed command options; use name = \"...\" or aliases = [\"...\"]",
+                "malformed command options; use name = \"...\", aliases = [...], or machine = false",
             )
         })?;
         let mut naming = Self::default();
@@ -269,15 +283,47 @@ impl Naming {
                         .map(|expr| string_literal(expr, "command alias must be a string literal"))
                         .collect::<Result<_>>()?,
                 );
+            } else if option.path.is_ident("machine") {
+                if naming.machine_seen {
+                    return Err(support::unsupported(
+                        &option.path,
+                        "duplicate command machine option",
+                    ));
+                }
+                naming.machine_seen = true;
+                naming.machine_disabled = parse_machine_disabled(&option.value)?;
             } else {
                 return Err(support::unsupported(
                     &option,
-                    "unknown command option; use name or aliases",
+                    "unknown command option; use name, aliases, or machine",
                 ));
             }
         }
         Ok(naming)
     }
+}
+
+/// Parses the `machine` command option: only the boolean literal
+/// `false` is accepted (SPEC-16). A command can refuse machine mode but
+/// never force-enable it; `true`, a non-boolean value, and a duplicate
+/// option are compile errors at the declaration.
+fn parse_machine_disabled(value: &Expr) -> Result<bool> {
+    if let Expr::Lit(literal) = value
+        && let Lit::Bool(boolean) = &literal.lit
+    {
+        return if boolean.value {
+            Err(support::unsupported(
+                value,
+                "command machine option only accepts false; a command can disable machine mode but cannot force-enable it",
+            ))
+        } else {
+            Ok(true)
+        };
+    }
+    Err(support::unsupported(
+        value,
+        "command machine option must be the boolean literal false",
+    ))
 }
 
 fn string_literal(expr: &Expr, message: &str) -> Result<LitStr> {

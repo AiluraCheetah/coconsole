@@ -139,7 +139,7 @@ fn secondary_failure_reporting_contract() {
         .hooks(set)
         .root(sync_leaf::COMMAND)
         .unwrap();
-    let (primary, secondary) = execute_root_full(&app, None, ["tool"]);
+    let (primary, secondary, _mode) = execute_root_full(&app, None, None, ["tool"]);
     assert_eq!(
         reported(&secondary),
         [
@@ -175,7 +175,7 @@ fn secondary_failure_reporting_contract() {
         .hooks(set)
         .root(sync_failing_leaf::COMMAND)
         .unwrap();
-    let (primary, secondary) = execute_root_full(&app, None, ["tool"]);
+    let (primary, secondary, _mode) = execute_root_full(&app, None, None, ["tool"]);
     let error = returned_result(primary.unwrap()).unwrap_err();
     assert_eq!(error.message(), "handler failed");
     assert_eq!(error.exit_code(), 2);
@@ -204,7 +204,7 @@ fn secondary_failure_reporting_contract() {
         .hooks(set)
         .root(sync_leaf::COMMAND)
         .unwrap();
-    let (primary, secondary) = execute_root_full(&app, None, ["tool"]);
+    let (primary, secondary, _mode) = execute_root_full(&app, None, None, ["tool"]);
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "before hook failed");
     assert_eq!(error.exit_code(), 1);
@@ -226,7 +226,7 @@ fn secondary_failure_reporting_contract() {
         .hooks(set)
         .root(sync_injected_leaf::COMMAND)
         .unwrap();
-    let (primary, secondary) = execute_root_full(&app, None, ["tool"]);
+    let (primary, secondary, _mode) = execute_root_full(&app, None, None, ["tool"]);
     let error = primary.unwrap_err();
     assert!(
         error.message().contains("no frozen service registry"),
@@ -255,7 +255,7 @@ fn secondary_failure_reporting_contract() {
         .hooks(set)
         .root(async_leaf::COMMAND)
         .unwrap();
-    let (primary, secondary) = complete(execute_root_async_full(&app, None, ["tool"]));
+    let (primary, secondary, _mode) = complete(execute_root_async_full(&app, None, None, ["tool"]));
     assert_eq!(
         reported(&secondary),
         [
@@ -285,12 +285,13 @@ fn secondary_failure_reporting_contract() {
         hooks.register(hooks::failing_finally_two::HOOK);
     })
     .unwrap();
-    let (primary, secondary) = execute_nested_full(
+    let (primary, secondary, _mode) = execute_nested_full(
         "tool",
         &commands,
         &[],
         None,
         Some(&set),
+        None,
         None,
         ["tool", "sync-leaf"],
     );
@@ -314,7 +315,8 @@ fn secondary_failure_reporting_contract() {
         .hooks(set)
         .root(sync_leaf::COMMAND)
         .unwrap();
-    let (primary, secondary) = execute_root_full(&app, Some("1.0"), ["tool", "--help"]);
+    let (primary, secondary, _mode) =
+        execute_root_full(&app, Some("1.0"), None, ["tool", "--help"]);
     assert!(matches!(primary.unwrap(), SyncOutcome::Display(_)));
     assert!(secondary.is_empty());
     assert_eq!(take_calls(), Vec::<String>::new());

@@ -973,6 +973,32 @@ before/after the subcommand and on a standalone root, per-call forcing
 in both directions on process and captured paths, command disable
 outranking both, help/version unchanged, and the feature-off rows.
 
+**Implementation evidence (06.11, #20).** The shapes above are
+implemented at the execution boundary: the reserved `--json` flag
+projected on every scope with the `json` feature, `OutputMode`
+per-call siblings on both composed application types, and
+`#[command(machine = false)]` (handler and named-reuse forms) feeding
+the metadata `machine_disabled` flag, resolved in the executors
+before before-hooks and carried on the dispatch inputs to the single
+output pipeline. Compile-pass/fail fixtures for the macro grammar
+live beside the existing ones (`machine-mode` /
+`invalid-machine-mode`); the activation and success truth-table
+cases live in `crates/coconsole/tests/machine_output.rs`. Error
+rows initially staged by #20 as text diagnostics were migrated at
+ordered-merge integration to the ADR-28 structured document seam
+(#22): one versioned (`1.0.0`) document as the whole stderr
+payload, folded secondaries/diagnostics, `error: null` when only
+secondaries exist, and no document on success. One interim
+framing remains: success payloads are terminated once (added only
+when missing), consistent with the text path, pending ADR-15
+success framing. The proposal caveat above is unchanged: this
+section governs nothing until a numbered ADR recording this
+activation API is Accepted and the normative text is revised in
+that same change. Verify with
+`cargo test -p coconsole --features json --test machine_output --locked`,
+`cargo test -p coconsole --locked` (no `json`), and
+`python3 crates/coconsole-macros/tests/run-fixtures.py`.
+
 #### SPEC-17
 
 **Results and status.** Support native `()`, `String`, `ExitCode`, and
@@ -1029,7 +1055,13 @@ terminated text on stdout, status 0; empty `String` → no stdout, status
 `Err(CommandError)` → the terminated diagnostic on stderr with its
 classified status; an unsupported erased shape → the unsupported-return
 diagnostic on stderr with general-failure status. Machine-mode payload
-cells for these shapes remain with 06.11/ADR-15. Verify with
+cells for these shapes were implemented by 06.11 (#20) through the
+same pipeline: `()`/empty `String`/`ExitCode` emit no payload, a
+native `String` is verbatim, and a JSON-capable custom value emits
+its JSON payload, each terminated once as interim framing pending
+ADR-15 success framing; error cells emit the ADR-28 structured
+document (#22, migrated at ordered-merge integration; see the
+SPEC-16 implementation note). Verify with
 `cargo test -p coconsole --features json --test command_output --locked`,
 `cargo test -p coconsole --features json --test text_output --locked`,
 and `python3 crates/coconsole-macros/tests/run-fixtures.py`.
@@ -1062,9 +1094,11 @@ on the type before any handler runs (D53), and defaults to `false`.
 `render_json` returns already-serialized JSON text with a `None`
 default, so no serde type appears in the trait signature and a
 text-only type needs no serializer in its dependency graph; consuming
-the payload for machine output stays behind the facade `json` feature
-(06.11) and machine-mode rejection of a text-only type before the
-handler is wired with the mode API (#20), not here. On the text path a
+the payload for machine output is implemented behind the facade
+`json` feature (06.11, #20): the value is captured unstringified at
+the normalization stage (`normalize_command_output_preserved`), and
+machine-mode rejection of a text-only return happens before the
+handler in the generated adapter guard. On the text path a
 custom value enters the single pipeline at its internal
 output-normalization stage, which is also the seam typed-value
 preservation (#17) attaches to; it adds no parallel output API. The

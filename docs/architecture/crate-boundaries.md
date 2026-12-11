@@ -43,13 +43,16 @@ ABI, not a supported extension API.
 
 ## Features and audit
 
-- The facade always includes macros; JSON is default and disableable. The
-  `json` feature enables the optional `serde_core`/`serde_json` serializer
-  behind derived JSON-capable custom output (#19); with the feature off
-  no serializer resolves, and consuming that payload for machine output
-  remains #20. A reserved feature declares a feature name without
-  providing the corresponding behavior and does not make that behavior
-  available.
+- The facade always includes macros. The `json` feature is opt-in
+  only (#19, #20): it is not part of the default feature set (the
+  minimal text-only set), and the architecture guard asserts it is
+  declared with exactly the optional `serde_core`/`serde_json`
+  serializer pair and absent from `default`. Enabling it installs
+  the reserved `--json` machine flag and machine rendering and
+  backs derived JSON-capable custom output; with the feature off no
+  serializer resolves and machine mode is unavailable. A reserved
+  feature declares a feature name without providing the
+  corresponding behavior and does not make that behavior available.
 - Synchronous minimum builds do not require Tokio. Async is optional;
   multithreading is a separate declarative opt-in. Configuration and full
   schema support are optional. No TUI feature exists or is planned.

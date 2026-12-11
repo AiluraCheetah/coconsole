@@ -60,8 +60,8 @@ def declarations(packages):
             if not macros:
                 errors.append("Facade needs a non-optional, untargeted proc-macro dependency")
             features = package["features"]
-            if features.get("default") != ["json"] or "json" not in features:
-                errors.append("JSON must be the sole default facade feature and disableable")
+            if "json" not in features or "json" in features.get("default", []):
+                errors.append("JSON must be opt-in: a facade feature absent from the default set")
             if features.get("json") != ["dep:serde_core", "dep:serde_json"]:
                 errors.append("Facade JSON serializer must be gated behind the optional dep:serde_core and dep:serde_json features")
             if features.get("tokio") != ["dep:tokio"]:

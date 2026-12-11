@@ -545,6 +545,28 @@ fn self_alias_collision_covers_duplicate_and_own_name() {
 }
 
 #[test]
+fn machine_disabled_defaults_false_and_the_json_descriptor_is_a_plain_switch() {
+    let name = CommandName::new("render");
+    let metadata = CommandMetadata::new(CommandIdentity::new(name, name, &[]), SCHEMA_V1, &[]);
+    assert!(!metadata.machine_disabled());
+    assert!(metadata.with_machine_disabled(true).machine_disabled());
+    assert!(!metadata.with_machine_disabled(false).machine_disabled());
+
+    let flag = super::JSON_FLAG_INPUT;
+    assert_eq!(flag.name().as_str(), "json");
+    assert!(matches!(
+        flag.kind(),
+        InputKind::Flag {
+            mode: FlagMode::Switch,
+            short: None,
+            required: false,
+            repeatable: false,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn str_eq_compares_full_byte_strings() {
     assert!(super::str_eq("hello", "hello"));
     assert!(super::str_eq("", ""));

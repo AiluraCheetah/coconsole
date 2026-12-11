@@ -8,12 +8,14 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# JSON serializer for derived JSON-capable custom output (#19): the
-# optional serde/serde_json pair exists only under this feature, so a
-# text-only build resolves no serializer. Consuming the payload for
-# machine output remains later work (#20); this feature only backs
-# the derive's `render_json`.
-default = ["json"]
+# Machine output and JSON serialization are opt-in only (#20 SPEC-16
+# D18, #19): the default feature set is the minimal text-only set.
+# Enabling `json` installs the framework-reserved `--json` global
+# flag and machine rendering, and backs the derive's `render_json`
+# with the optional serde/serde_json pair, so a text-only build
+# resolves no serializer. The output derive stays unconditional and
+# needs no feature.
+default = []
 json = ["dep:serde_core", "dep:serde_json"]
 # Optional Tokio integration (#200): current-thread runtime only. Enabling it
 # adds `run_tokio` without changing the synchronous contract; builds without

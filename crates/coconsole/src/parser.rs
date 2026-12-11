@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, ffi::OsString};
 use clap::{Arg, ArgAction, ArgMatches, Command, error::ErrorKind, parser::ValueSource};
 use coconsole_core::{
     error::CommandError,
-    metadata::{CommandName, FlagMode, InputKind, PublicInput},
+    metadata::{CommandName, FlagMode, InputKind, JSON_FLAG_INPUT, PublicInput},
 };
 
 use crate::{
@@ -126,6 +126,11 @@ pub struct Invocation {
     /// without a value; `Some(values)` holds every supplied value in
     /// invocation order (exactly one for a single-value flag).
     options: BTreeMap<&'static str, Option<Vec<String>>>,
+    /// Whether the framework-reserved `--json` flag was present at any
+    /// scope level (#20). Only ever set with the facade `json` feature;
+    /// the flag is never inserted into `options`, so repeating it is
+    /// idempotent and no bindable-option once-only check applies.
+    json_present: bool,
 }
 
 impl Invocation {
@@ -137,6 +142,11 @@ impl Invocation {
     /// Explicit positional values in metadata order.
     pub fn positionals(&self) -> impl Iterator<Item = &str> {
         self.positionals.iter().map(String::as_str)
+    }
+
+    /// Whether the reserved `--json` global flag was supplied.
+    pub fn json_present(&self) -> bool {
+        self.json_present
     }
 
     /// Explicit option input by canonical name, regardless of argv spelling.
@@ -218,7 +228,12 @@ impl Scope {
                 for spelling in longs {
                     let spelling = spelling.as_str();
                     check_long(spelling)?;
-                    if spelling == "help" || (root && spelling == "version") {
+                    // The reserved `--json` spelling exists only with
+                    // the json feature (#20); with it off, an application
+                    // may declare its own `--json` flag.
+                    let reserved_json =
+                        cfg!(feature = "json") && spelling == JSON_FLAG_INPUT.name().as_str();
+                    if spelling == "help" || (root && spelling == "version") || reserved_json {
                         return Err(self.reserved("option", format_args!("--{spelling}")));
                     }
                 }
@@ -272,6 +287,22 @@ impl Scope {
                     .enumerate()
                     .map(|(index, input)| clap_arg(input, index < self.globals)),
             );
+        // Framework-reserved `--json` (SPEC-16): projected on every
+        // scope like a global, but never declared as an application
+        // input and never bound to a handler. Exists only with the
+        // json feature; `Count` makes same-level repeats idempotent.
+        // The argument id keeps the `--` prefix, like the built-in
+        // `--help`/`--version` args, so a positional input named
+        // `json` never collides with it.
+        #[cfg(feature = "json")]
+        {
+            command = command.arg(
+                Arg::new("--json")
+                    .long(JSON_FLAG_INPUT.name().as_str())
+                    .action(ArgAction::Count)
+                    .help("Emit machine-readable (JSON) output"),
+            );
+        }
         if let Some(children) = &self.children {
             command = command
                 .subcommand_required(true)
@@ -285,6 +316,12 @@ impl Scope {
         matches: &ArgMatches,
         invocation: &mut Invocation,
     ) -> Result<(), CommandError> {
+        // Presence at any scope level selects the global layer; it is
+        // recorded as plain data and never enters the options map.
+        #[cfg(feature = "json")]
+        if matches.value_source("--json") == Some(ValueSource::CommandLine) {
+            invocation.json_present = true;
+        }
         for (index, input) in self.inputs.iter().enumerate() {
             let name = input.name().as_str();
             if matches.value_source(name) != Some(ValueSource::CommandLine) {
@@ -553,6 +590,7 @@ mod tests {
             path: Vec::new(),
             positionals: Vec::new(),
             options: std::collections::BTreeMap::from([("local", Some(vec!["pre".to_string()]))]),
+            json_present: false,
         };
 
         scope
@@ -598,6 +636,51 @@ mod tests {
             !local_help.contains("Required when invoking a command"),
             "{local_help}"
         );
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn scope_reserves_the_json_spelling_by_name_and_alias_when_the_feature_is_on() {
+        const JSON_NAME: &[CommandName<'static>] = &[CommandName::new("json")];
+        const ALIASED: PublicInput<'static> = PublicInput::new(
+            CommandName::new("output"),
+            InputKind::Flag {
+                mode: FlagMode::Switch,
+                repeatable: false,
+                short: None,
+                aliases: JSON_NAME,
+                required: false,
+            },
+            Validation::None,
+        );
+        const BY_NAME: &[PublicInput<'static>] = &[flag("json", false)];
+        const BY_ALIAS: &[PublicInput<'static>] = &[ALIASED];
+        for inputs in [BY_NAME, BY_ALIAS] {
+            let scope = Scope::new("app", &[], &[], inputs, None).expect("scope");
+            let err = scope.validate(true).expect_err("json spelling is reserved");
+            assert!(
+                err.message().contains("reserved option '--json'"),
+                "{}",
+                err.message()
+            );
+            assert_eq!(err.exit_code(), 1);
+        }
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn collect_records_the_reserved_flag_as_presence_without_binding_it() {
+        let scope = Scope::new("app", &[], &[], &[], None).expect("scope");
+        let matches = scope
+            .clap()
+            .try_get_matches_from(["app", "--json", "--json"])
+            .expect("repeated reserved flag parses");
+        let mut invocation = Invocation::default();
+        scope
+            .collect(&matches, &mut invocation)
+            .expect("collect ok");
+        assert!(invocation.json_present());
+        assert!(invocation.option("json").is_none());
     }
 
     #[test]

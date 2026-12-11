@@ -200,3 +200,45 @@ macro-expansion error in an unrelated fixture.
   (compile-time plus runtime-guard rejection). D23: `:101-102`
   (redaction boundary in the 06.02 pipeline).
 - Parent issues: 06.02 (#10, pipeline), 06.08 (#17, typed returns).
+
+## 6. Update — machine-mode activation (#20, 2026-12-11)
+
+Signature moves made under the D38 inventory rule above, in the same
+change as their macro emission:
+
+- `SyncAdapter`/`AsyncAdapter` gain a trailing `OutputMode` parameter
+  (the resolved mode); generated `__invoke_sync`/`__invoke_async`
+  bodies spell it inline and call the new
+  `invoke_native_with_mode`/`invoke_native_async_with_mode` helpers,
+  which reject a text-only return before the handler in machine mode.
+  The previous `invoke_native`/`invoke_native_async` remain as
+  `Text`-mode wrappers (pinned by `internal_contract.rs`).
+- Crate-private `execute_*_full` executors gain one
+  `Option<OutputMode>` per-call layer (`None` from existing entry
+  points) and return the resolved mode as a third tuple element for
+  the rendering stage; the plain doc-hidden `execute_root*` /
+  `execute_nested*` signatures are unchanged.
+- `SyncDispatch`/`AsyncDispatch` gain a resolved `output_mode` field.
+- New `__internal` names: `OutputMode`,
+  `invoke_native_with_mode`, `invoke_native_async_with_mode`,
+  `normalize_command_output_preserved`, `MachineCapable` (the single
+  guard authority: delegates to `CommandOutput::JSON_CAPABLE` for
+  custom types, `true` for natives and `Result` thereof; the
+  `invoke_*_with_mode` helpers bound it directly);
+  `PreservedNative`
+  gains the `Custom { text, json }` variant;
+  `generated_registration` gains the per-registration
+  `machine_disabled: Option<bool>` parameter; core `CommandMetadata`
+  gains `machine_disabled` and the `JSON_FLAG_INPUT` descriptor.
+- Pins: `machine_output` target (activation + truth table, both
+  feature configurations), `internal_contract.rs`
+  (`invoke_native_with_mode*`, `normalize_command_output_preserved`,
+  `OutputMode` default), `machine-mode`/`invalid-machine-mode`
+  macro fixtures.
+- File splits for the code-analysis SLOC gate (no behavior change):
+  inline test modules of `text_output.rs`/`application.rs` moved to
+  `text_output/tests.rs`/`application/tests.rs` (the excluded
+  `tests.rs` pattern dispatch/execution already used), the
+  `CommandApplication` impl moved to `application/command.rs`, and
+  the root executors plus `block_on_tokio` moved to
+  `execution/root.rs` (re-exported from `execution.rs`).

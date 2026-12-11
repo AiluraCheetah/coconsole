@@ -34,8 +34,9 @@ use crate::execution::SyncOutcome;
 use crate::machine_error::{MachineDiagnostic, MachineErrorDocument};
 
 pub use crate::native_return::{
-    NativeReturn, NativeValue, PreservedNative, invoke_native, invoke_native_async,
-    invoke_native_async_erased, invoke_native_erased, normalize_command_output,
+    MachineCapable, NativeReturn, NativeValue, PreservedNative, invoke_native, invoke_native_async,
+    invoke_native_async_erased, invoke_native_async_with_mode, invoke_native_erased,
+    invoke_native_with_mode, normalize_command_output, normalize_command_output_preserved,
     normalize_native_return, preserve_erased_native_return,
 };
 
@@ -142,16 +143,47 @@ pub(crate) fn write_text_message(
     write_terminated_message(stderr, text)
 }
 
+/// Output mode selected for one invocation at the execution boundary
+/// (SPEC-16, #20): text unless a layer selects machine.
+///
+/// Resolution precedence, highest first: the command layer
+/// (`#[command(machine = false)]`), then per-call `OutputMode`, then
+/// the global `--json` flag, then the text default. The type's
+/// default is [`Text`](OutputMode::Text); absence of a per-call
+/// layer is not `Text` -- the existing entry points pass no layer
+/// at all, so the `--json` flag still decides on those paths, while
+/// an explicit sibling call with `Text` overrides the flag back to
+/// text and `Machine` selects machine mode without any flag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OutputMode {
+    /// Human-readable text output (the default).
+    #[default]
+    Text,
+    /// Machine-readable output: success payloads follow the
+    /// return-shape truth table in SPEC-17 (no payload for
+    /// `()`/`ExitCode`, verbatim native `String`, JSON payload for a
+    /// JSON-capable custom [`CommandOutput`](crate::CommandOutput));
+    /// failures emit the one versioned structured error document.
+    Machine,
+}
+
+impl OutputMode {
+    /// Whether this mode selects the machine stage of the pipeline.
+    pub fn is_machine(self) -> bool {
+        matches!(self, Self::Machine)
+    }
+}
+
 /// Which rendering of the single pipeline an invocation selected.
 ///
 /// Text is the default every existing entry point uses. Machine
 /// rendering is the stage the P3 structured-error document (#22,
-/// ADR-28 proposal) attaches to: mode *activation* — resolving text
-/// versus machine for one invocation — is owned by #20, so no entry
-/// point selects `Machine` yet; the pipeline branch exists and is
-/// exercised directly until that wiring lands. Parse failures and
-/// help/version never reach this stage in machine rendering (P3
-/// decision: they stay on the text path).
+/// ADR-28 proposal) attaches to, together with the #20 success
+/// truth table: mode *activation* — resolving text versus machine
+/// for one invocation — is owned by #20 and selects this rendering
+/// at the execution boundary. Parse failures and help/version never
+/// reach this stage in machine rendering (P3 decision: they stay on
+/// the text path).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PipelineRendering {
     /// Human text on stdout/stderr (current behavior, unchanged).
@@ -159,6 +191,15 @@ pub(crate) enum PipelineRendering {
     /// Machine rendering: a failure emits the one versioned structured
     /// error document on stderr; success emits no document.
     Machine,
+}
+
+impl From<OutputMode> for PipelineRendering {
+    fn from(mode: OutputMode) -> Self {
+        match mode {
+            OutputMode::Text => Self::Text,
+            OutputMode::Machine => Self::Machine,
+        }
+    }
 }
 
 /// Writes a native primary outcome plus any secondary after/finally
@@ -278,10 +319,22 @@ pub(crate) fn render_with_secondary_and_rendering(
 /// preserved here before this conversion (06.08); the typed-secret
 /// redaction boundary (06.16) attaches at the same stage, before any
 /// stream write.
-fn normalize_sync_outcome(result: Result<SyncOutcome, CommandError>) -> CommandOutcome<String> {
+fn normalize_sync_outcome(
+    result: Result<SyncOutcome, CommandError>,
+    rendering: PipelineRendering,
+) -> CommandOutcome<String> {
     match result {
+        // Display text (help/version) is the recorded exception: it
+        // stays display text on stdout under every rendering (D17)
+        // and never reaches machine normalization.
         Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
-        Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
+        Ok(SyncOutcome::Returned(value)) => {
+            let preserved = crate::native_return::preserve_erased_native_return(value);
+            match rendering {
+                PipelineRendering::Text => preserved.into_outcome(),
+                PipelineRendering::Machine => preserved.into_machine_outcome(),
+            }
+        }
         Err(error) => CommandOutcome::Failure(error),
     }
 }
@@ -305,7 +358,7 @@ pub(crate) fn run_text_pipeline_with_rendering(
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
     render_with_secondary_and_rendering(
-        normalize_sync_outcome(result),
+        normalize_sync_outcome(result, rendering),
         secondary,
         diagnostics,
         rendering,
@@ -315,18 +368,11 @@ pub(crate) fn run_text_pipeline_with_rendering(
 }
 
 /// Applies the process result policy including secondary after/finally
-/// failures: the primary outcome is rendered first, secondaries follow
-/// on stderr in deterministic order, and the exit status follows the
-/// secondary-failure precedence rule (see [`render_text_with_secondary`]).
-pub(crate) fn write_process_result_full(
-    result: Result<SyncOutcome, CommandError>,
-    secondary: &[SecondaryFailure],
-) -> ExitCode {
-    write_process_result_full_with_rendering(result, secondary, &[], PipelineRendering::Text)
-}
-
-/// [`write_process_result_full`] under an explicit rendering and
-/// folded diagnostics, for the mode activation wiring (#20).
+/// failures under an explicit rendering and folded diagnostics (the
+/// mode activation wiring, #20): the primary outcome is rendered
+/// first, secondaries follow on stderr in deterministic order, and
+/// the exit status follows the secondary-failure precedence rule
+/// (see [`render_text_with_secondary`]).
 pub(crate) fn write_process_result_full_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
@@ -358,25 +404,8 @@ pub(crate) fn write_process_result_full_with_rendering(
 }
 
 /// Renders a process result into captured buffers instead of process
-/// streams, for in-process execution.
-pub(crate) fn render_captured(
-    result: Result<SyncOutcome, CommandError>,
-    secondary: &[SecondaryFailure],
-    stdout: &mut Vec<u8>,
-    stderr: &mut Vec<u8>,
-) -> ExitCode {
-    render_captured_with_rendering(
-        result,
-        secondary,
-        &[],
-        PipelineRendering::Text,
-        stdout,
-        stderr,
-    )
-}
-
-/// [`render_captured`] under an explicit rendering and folded
-/// diagnostics, for the mode activation wiring (#20).
+/// streams, for in-process execution, under an explicit rendering
+/// and folded diagnostics (the mode activation wiring, #20).
 pub(crate) fn render_captured_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
@@ -399,314 +428,4 @@ pub(crate) fn render_captured_with_rendering(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::execution::SyncOutcome;
-    use std::any::Any;
-
-    #[test]
-    fn write_process_result_full_returns_the_native_exit_code() {
-        let returned = SyncOutcome::Returned(Box::new(ExitCode::from(3)) as Box<dyn Any>);
-        assert_eq!(
-            write_process_result_full(Ok(returned), &[]),
-            ExitCode::from(3)
-        );
-
-        let shown = SyncOutcome::Display(String::new());
-        assert_eq!(write_process_result_full(Ok(shown), &[]), ExitCode::SUCCESS);
-    }
-
-    fn secondary(phase: LifecyclePhase, error: CommandError) -> SecondaryFailure {
-        SecondaryFailure::new(phase, error)
-    }
-
-    #[test]
-    fn primary_failure_keeps_its_code_and_secondaries_follow_on_stderr() {
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let secondaries = [
-            secondary(
-                LifecyclePhase::After,
-                CommandError::general("after hook boom"),
-            ),
-            secondary(
-                LifecyclePhase::Finally,
-                CommandError::custom(7, "finally boom"),
-            ),
-        ];
-        let code = render_text_with_secondary(
-            CommandOutcome::Failure(CommandError::invalid_usage("handler failed")),
-            &secondaries,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::from(2));
-        assert!(stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "handler failed\n\
-             after hook failure: after hook boom\n\
-             finally hook failure: finally boom\n"
-        );
-    }
-
-    #[test]
-    fn success_with_secondary_promotes_first_secondary_code() {
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let secondaries = [
-            secondary(
-                LifecyclePhase::After,
-                CommandError::invalid_usage("after boom"),
-            ),
-            secondary(
-                LifecyclePhase::Finally,
-                CommandError::general("finally boom"),
-            ),
-        ];
-        let code = render_text_with_secondary(
-            CommandOutcome::Success("done\n".to_string()),
-            &secondaries,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::from(2));
-        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "after hook failure: after boom\nfinally hook failure: finally boom\n"
-        );
-    }
-
-    #[test]
-    fn explicit_exit_with_secondary_uses_first_secondary_code() {
-        // Decided in #209 (S6): with no primary *failure*, the first
-        // secondary fixes the process status, including over an explicit
-        // exit status.
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let secondaries = [secondary(
-            LifecyclePhase::Finally,
-            CommandError::general("finally boom"),
-        )];
-        let code = render_text_with_secondary(
-            CommandOutcome::ExplicitExit(ExitCode::from(7)),
-            &secondaries,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::FAILURE);
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "finally hook failure: finally boom\n"
-        );
-    }
-
-    #[test]
-    fn out_of_range_primary_still_reports_secondaries_before_error() {
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let secondaries = [secondary(
-            LifecyclePhase::Finally,
-            CommandError::general("finally boom"),
-        )];
-        let error = render_text_with_secondary(
-            CommandOutcome::Failure(CommandError::custom(256, "before failed")),
-            &secondaries,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-        assert!(error.to_string().contains("256"));
-        assert!(stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "before failed\nfinally hook failure: finally boom\n"
-        );
-    }
-
-    #[test]
-    fn secondary_message_ending_in_newline_is_not_doubled() {
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let secondaries = [secondary(
-            LifecyclePhase::Finally,
-            CommandError::general("cleanup failed\n"),
-        )];
-        let code = render_text_with_secondary(
-            CommandOutcome::Success(String::new()),
-            &secondaries,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::FAILURE);
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "finally hook failure: cleanup failed\n"
-        );
-    }
-
-    #[test]
-    fn pipeline_normalizes_display_returned_and_err_through_one_path() {
-        // Display text is already formatted and passes verbatim.
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_text_pipeline_with_rendering(
-            Ok(SyncOutcome::Display("help\n".to_string())),
-            &[],
-            &[],
-            PipelineRendering::Text,
-            &mut out,
-            &mut err,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::SUCCESS);
-        assert_eq!(String::from_utf8(out).unwrap(), "help\n");
-        assert!(err.is_empty());
-
-        // A returned native String is normalized (terminated once) by the
-        // same pipeline before any write.
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let returned = SyncOutcome::Returned(Box::new("value".to_string()) as Box<dyn Any>);
-        let code = run_text_pipeline_with_rendering(
-            Ok(returned),
-            &[],
-            &[],
-            PipelineRendering::Text,
-            &mut out,
-            &mut err,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::SUCCESS);
-        assert_eq!(String::from_utf8(out).unwrap(), "value\n");
-        assert!(err.is_empty());
-
-        // An unsupported returned type fails the invocation inside the
-        // pipeline: nothing reaches stdout, the diagnostic uses stderr.
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let returned = SyncOutcome::Returned(Box::new(17_u16) as Box<dyn Any>);
-        let code = run_text_pipeline_with_rendering(
-            Ok(returned),
-            &[],
-            &[],
-            PipelineRendering::Text,
-            &mut out,
-            &mut err,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::FAILURE);
-        assert!(out.is_empty());
-        assert!(
-            String::from_utf8(err)
-                .unwrap()
-                .contains("unsupported handler return")
-        );
-
-        // A classified Err keeps its message and portable status.
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_text_pipeline_with_rendering(
-            Err(CommandError::invalid_usage("bad argument")),
-            &[],
-            &[],
-            PipelineRendering::Text,
-            &mut out,
-            &mut err,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::from(2));
-        assert!(out.is_empty());
-        assert_eq!(String::from_utf8(err).unwrap(), "bad argument\n");
-    }
-
-    #[test]
-    fn text_messages_route_every_level_to_the_diagnostics_sink_terminated_once() {
-        // The 06.05 routing table, text column: info, warning and
-        // error are all diagnostics, so the helper writes each level
-        // to the diagnostics sink it is handed, terminated exactly
-        // once (added when missing, kept when present).
-        for level in [
-            MessageLevel::Info,
-            MessageLevel::Warning,
-            MessageLevel::Error,
-        ] {
-            let mut stderr: Vec<u8> = Vec::new();
-            write_text_message(&mut stderr, level, "note", false).unwrap();
-            assert_eq!(String::from_utf8(stderr).unwrap(), "note\n", "{level:?}");
-
-            let mut stderr: Vec<u8> = Vec::new();
-            write_text_message(&mut stderr, level, "note\n", false).unwrap();
-            assert_eq!(String::from_utf8(stderr).unwrap(), "note\n", "{level:?}");
-        }
-    }
-
-    #[test]
-    fn styled_messages_wrap_the_level_color_and_reset_before_the_terminator() {
-        for (level, prefix) in [
-            (MessageLevel::Info, "\x1b[36m"),
-            (MessageLevel::Warning, "\x1b[33m"),
-            (MessageLevel::Error, "\x1b[31m"),
-        ] {
-            let mut stderr: Vec<u8> = Vec::new();
-            write_text_message(&mut stderr, level, "note", true).unwrap();
-            assert_eq!(
-                String::from_utf8(stderr).unwrap(),
-                format!("{prefix}note\x1b[0m\n"),
-                "{level:?} unterminated"
-            );
-
-            // An already-terminated message keeps exactly one `\n`,
-            // after the reset, never doubled.
-            let mut stderr: Vec<u8> = Vec::new();
-            write_text_message(&mut stderr, level, "note\n", true).unwrap();
-            assert_eq!(
-                String::from_utf8(stderr).unwrap(),
-                format!("{prefix}note\x1b[0m\n"),
-                "{level:?} terminated"
-            );
-        }
-    }
-
-    #[test]
-    fn styled_empty_messages_emit_no_escape_codes() {
-        // A blank line carries no styling: codes around nothing
-        // would only risk leaking color state into the next line.
-        // A core of only line breaks (any count, CR or LF) is
-        // nothing to style and passes through plain, terminated
-        // exactly as the unstyled path terminates it.
-        for (text, expected) in [("", "\n"), ("\n", "\n"), ("\n\n", "\n\n"), ("\r\n", "\r\n")] {
-            let mut stderr: Vec<u8> = Vec::new();
-            write_text_message(&mut stderr, MessageLevel::Error, text, true).unwrap();
-            assert_eq!(String::from_utf8(stderr).unwrap(), expected, "{text:?}");
-        }
-    }
-
-    #[test]
-    fn no_secondary_keeps_the_existing_rendering() {
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let code = render_text_with_secondary(
-            CommandOutcome::ExplicitExit(ExitCode::from(7)),
-            &[],
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::from(7));
-        assert!(stderr.is_empty());
-
-        let code = render_text_with_secondary(
-            CommandOutcome::Success("done\n".to_string()),
-            &[],
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::SUCCESS);
-        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
-        assert!(stderr.is_empty());
-    }
-}
+mod tests;

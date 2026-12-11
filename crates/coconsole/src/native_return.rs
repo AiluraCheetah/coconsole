@@ -18,6 +18,7 @@ use std::{
 use coconsole_core::{error::CommandError, outcome::CommandOutcome};
 
 use crate::command_output::CommandOutput;
+use crate::text_output::OutputMode;
 
 /// A typed handler value preserved to the output layer (06.08, #17).
 ///
@@ -39,6 +40,16 @@ pub enum PreservedNative {
     Status(ExitCode),
     /// A classified failure.
     Failure(CommandError),
+    /// A custom [`CommandOutput`] payload preserved unstringified
+    /// (#18/#20): the text rendering and, when the type is
+    /// JSON-capable, its serialized JSON payload, captured at the
+    /// normalization stage before any stream write.
+    Custom {
+        /// Text payload, or `None` for a silent text rendering.
+        text: Option<String>,
+        /// Serialized JSON payload for a JSON-capable type, else `None`.
+        json: Option<String>,
+    },
 }
 
 impl PartialEq for PreservedNative {
@@ -47,6 +58,9 @@ impl PartialEq for PreservedNative {
             (Self::Silent, Self::Silent) => true,
             (Self::Text(left), Self::Text(right)) => left == right,
             (Self::Status(left), Self::Status(right)) => left == right,
+            (Self::Custom { text: lt, json: lj }, Self::Custom { text: rt, json: rj }) => {
+                lt == rt && lj == rj
+            }
             (Self::Failure(left), Self::Failure(right)) => {
                 left.kind() == right.kind() && left.message() == right.message()
             }
@@ -67,6 +81,35 @@ impl PreservedNative {
             Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
             Self::Status(code) => CommandOutcome::ExplicitExit(code),
             Self::Failure(error) => CommandOutcome::Failure(error),
+            Self::Custom { text, .. } => match text {
+                Some(text) => CommandOutcome::Success(terminate_once(text)),
+                None => CommandOutcome::Success(String::new()),
+            },
+        }
+    }
+
+    /// Machine-mode outcome for this preserved value (06.11, SPEC-17
+    /// truth table): `()`/`ExitCode` emit no machine payload, a native
+    /// `String` is verbatim, and a JSON-capable custom value emits its
+    /// JSON payload. Payloads are terminated once (added only when
+    /// missing) as interim framing pending ADR-15 machine framing
+    /// (#22); help/version display text never reaches this stage.
+    /// A text-only custom payload that somehow reaches rendering
+    /// (the generated-adapter guard normally rejects it before the
+    /// handler runs) fails as a general failure instead of leaking
+    /// text into a machine stream.
+    #[doc(hidden)]
+    pub fn into_machine_outcome(self) -> CommandOutcome<String> {
+        match self {
+            Self::Silent => CommandOutcome::Success(String::new()),
+            Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
+            Self::Status(code) => CommandOutcome::ExplicitExit(code),
+            Self::Failure(error) => CommandOutcome::Failure(error),
+            Self::Custom { text, json } => match json {
+                Some(json) => CommandOutcome::Success(terminate_once(json)),
+                None if text.is_none() => CommandOutcome::Success(String::new()),
+                None => CommandOutcome::Failure(text_only_output_rejection()),
+            },
         }
     }
 }
@@ -97,6 +140,65 @@ pub fn normalize_command_output<T: CommandOutput>(value: T) -> CommandOutcome<St
         Some(text) => CommandOutcome::Success(terminate_once(text)),
         None => CommandOutcome::Success(String::new()),
     }
+}
+
+/// Preservation stage for a custom [`CommandOutput`] value (#18/#20):
+/// captures both renderings unstringified — the text payload and, only
+/// when the type declares JSON capability, its serialized JSON payload
+/// — so the single pipeline can select per resolved mode at rendering
+/// time. Gating capture on the capability constant means a text-only
+/// type contributes no JSON payload even if its `render_json` were
+/// overridden inconsistently.
+#[doc(hidden)]
+pub fn normalize_command_output_preserved<T: CommandOutput>(value: T) -> PreservedNative {
+    let json = if T::JSON_CAPABLE {
+        value.render_json()
+    } else {
+        None
+    };
+    let text = value.render_text();
+    PreservedNative::Custom { text, json }
+}
+
+/// The classified rejection for a text-only custom output selected in
+/// machine mode (D16): a general failure (exit 1).
+fn text_only_output_rejection() -> CommandError {
+    CommandError::general("custom output has no JSON capability for machine mode")
+}
+
+/// Single machine-capability authority for handler returns (#20):
+/// whether a return type may be selected in machine mode, consultable
+/// on the type before any handler runs. Custom types delegate to
+/// their public [`CommandOutput::JSON_CAPABLE`] declaration — the
+/// same constant payload capture reads, so guard and capture can
+/// never diverge — while the native shapes (`()`, `String`,
+/// `ExitCode`) are always capable (silent or verbatim per the truth
+/// table). This is what lets the generated adapter reject a
+/// text-only return in machine mode pre-handler.
+#[doc(hidden)]
+pub trait MachineCapable {
+    /// Whether machine mode may select this return type.
+    const JSON_CAPABLE: bool;
+}
+
+impl<T: CommandOutput> MachineCapable for T {
+    const JSON_CAPABLE: bool = <T as CommandOutput>::JSON_CAPABLE;
+}
+
+impl MachineCapable for () {
+    const JSON_CAPABLE: bool = true;
+}
+
+impl MachineCapable for String {
+    const JSON_CAPABLE: bool = true;
+}
+
+impl MachineCapable for ExitCode {
+    const JSON_CAPABLE: bool = true;
+}
+
+impl<V: MachineCapable> MachineCapable for Result<V, CommandError> {
+    const JSON_CAPABLE: bool = <V as MachineCapable>::JSON_CAPABLE;
 }
 
 /// A native success value that can be preserved to the output layer.
@@ -201,20 +303,53 @@ pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
 /// seam type boxes its preserved form so the erased pipeline can
 /// render it without knowing the concrete type.
 #[doc(hidden)]
-pub fn invoke_native<T: NativeReturn + 'static>(
+pub fn invoke_native<T: NativeReturn + MachineCapable + 'static>(
     handler: impl FnOnce() -> Result<T, CommandError>,
 ) -> Result<Box<dyn Any>, CommandError> {
+    invoke_native_with_mode(OutputMode::Text, handler)
+}
+
+/// Like [`invoke_native`], but for an invocation whose resolved mode
+/// is machine (#20): a return type without JSON capability is rejected
+/// before the handler closure is evaluated, so the handler never runs
+/// (D16). The capability is the return type's associated constant,
+/// consultable without an instance.
+#[doc(hidden)]
+pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
+    mode: OutputMode,
+    handler: impl FnOnce() -> Result<T, CommandError>,
+) -> Result<Box<dyn Any>, CommandError> {
+    if mode.is_machine() && !<T as MachineCapable>::JSON_CAPABLE {
+        return Err(text_only_output_rejection());
+    }
     handler().map(box_native_return)
 }
 
 /// Asynchronous counterpart of [`invoke_native`].
 #[doc(hidden)]
 pub async fn invoke_native_async<
-    T: NativeReturn + 'static,
+    T: NativeReturn + MachineCapable + 'static,
     F: Future<Output = Result<T, CommandError>>,
 >(
     handler: impl FnOnce() -> F,
 ) -> Result<Box<dyn Any>, CommandError> {
+    invoke_native_async_with_mode(OutputMode::Text, handler).await
+}
+
+/// Asynchronous counterpart of [`invoke_native_with_mode`]; the guard
+/// runs before the handler closure evaluates, so an async text-only
+/// return in machine mode never constructs the handler future.
+#[doc(hidden)]
+pub async fn invoke_native_async_with_mode<
+    T: NativeReturn + MachineCapable + 'static,
+    F: Future<Output = Result<T, CommandError>>,
+>(
+    mode: OutputMode,
+    handler: impl FnOnce() -> F,
+) -> Result<Box<dyn Any>, CommandError> {
+    if mode.is_machine() && !<T as MachineCapable>::JSON_CAPABLE {
+        return Err(text_only_output_rejection());
+    }
     handler().await.map(box_native_return)
 }
 

@@ -205,7 +205,7 @@ def main():
         run_case(
             work / "command-options", work / "target", "renamed_facade", "command-options.rs",
             errors={
-                ("unknown command option; use name or aliases", 4, b'rename = "custom"'),
+                ("unknown command option; use name, aliases, or machine", 4, b'rename = "custom"'),
                 ("use bare #[args] for an explicit argument group", 9, b"#[args(prefix)]"),
             },
         )
@@ -214,7 +214,7 @@ def main():
             errors={
                 ("duplicate #[command] activation; keep only one command attribute", 5, b"#[command]"),
                 ("duplicate #[command] activation; keep only one command attribute", 10, b"#[renamed_facade::command]"),
-                ('malformed command options; use name = "..." or aliases = ["..."]', 14, b'"build"'),
+                ('malformed command options; use name = "...", aliases = [...], or machine = false', 14, b'"build"'),
                 ("malformed flag options; use #[flag(short = 'x')]", 19, b"'j'"),
                 ("use only one input marker per Args field", 25, b"#[flag]"),
             },
@@ -295,11 +295,14 @@ def main():
             work / "invalid-returns", work / "target", "renamed_facade",
             "invalid-returns.rs",
             # The async unsupported shape is covered by the pass-case
-            # async handler and command_output; its duplicate
-            # elaboration diagnostic is not stable across runners.
+            # async handler and command_output. Since #20 the adapter
+            # guard also bounds MachineCapable, so shapes failing both
+            # bounds report each bound once at the same span.
             errors={
                 ("the trait bound `u32: coconsole::__internal::NativeReturn` is not satisfied", 4, b"#[command]"),
+                ("the trait bound `u32: coconsole::__internal::MachineCapable` is not satisfied", 4, b"#[command]"),
                 ("the trait bound `Result<String, String>: coconsole::__internal::NativeReturn` is not satisfied", 9, b"#[command]"),
+                ("the trait bound `Result<String, String>: coconsole::__internal::MachineCapable` is not satisfied", 9, b"#[command]"),
                 ("the trait bound `Result<Result<String, CommandError>, CommandError>: coconsole::__internal::NativeReturn` is not satisfied", 14, b"#[command]"),
             },
         )
@@ -327,6 +330,25 @@ def main():
             work / "removed-command-result", work / "target", "renamed_facade",
             "removed-command-result.rs",
             errors={("unresolved import `renamed_facade::__internal::CommandResult`", 1, b"::renamed_facade::__internal::CommandResult")},
+        )
+        # #20: machine = false on handlers and reuse registrations,
+        # in both feature configurations; only the literal false is
+        # accepted, so force-enable, non-boolean, and duplicate forms
+        # are compile errors.
+        run_case(work / "machine-mode", work / "target", "renamed_facade", "machine-mode.rs")
+        run_case(
+            work / "machine-mode-json", work / "target", "renamed_facade",
+            "machine-mode.rs", features=["json"],
+        )
+        run_case(
+            work / "invalid-machine-mode", work / "target", "renamed_facade",
+            "invalid-machine-mode.rs",
+            errors={
+                ("command machine option only accepts false; a command can disable machine mode but cannot force-enable it", 5, b"true"),
+                ("command machine option must be the boolean literal false", 9, b"1"),
+                ("duplicate command machine option", 13, b"machine"),
+                ("command machine option only accepts false; a command can disable machine mode but cannot force-enable it", 20, b"true"),
+            },
         )
         # #19: unconditional CommandOutput derive. The text-only fixture
         # compiles in both feature combinations (same expansion, no
