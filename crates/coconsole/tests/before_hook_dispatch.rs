@@ -233,7 +233,7 @@ fn before_hook_dispatch_contract() {
 mod regressions {
 
     use coconsole::__internal::execute_root_async;
-    use coconsole::{Application, FrozenServices, Hooks, Services, command};
+    use coconsole::{Application, FrozenServices, Hooks, command};
     use coconsole_test_support::complete;
 
     use crate::common::{record, returned, take_calls};
