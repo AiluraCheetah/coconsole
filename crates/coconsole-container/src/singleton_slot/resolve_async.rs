@@ -239,3 +239,91 @@ where
     };
     resolve_singleton_async_cached_values::<Arc<T>, E, _, _>(coordinator, name, cache, build)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::singleton_slot::SingletonSlot;
+    use crate::wait_edges::Coordinator;
+
+    #[test]
+    fn async_waiter_refreshes_edge_to_replacement_owner() {
+        use super::resolve_singleton_async_cached_values;
+        use crate::wait_edges::{AttemptScope, LeaseKey, WaitError, current_attempt};
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::sync::Arc;
+        use std::task::{Context, Poll, Waker};
+
+        async fn pending_build() -> Result<Arc<u32>, crate::ResolveError<std::convert::Infallible>>
+        {
+            std::future::pending().await
+        }
+
+        fn poll_pending<F: Future>(future: &mut Pin<Box<F>>) {
+            match future
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+            {
+                Poll::Pending => {}
+                Poll::Ready(_) => panic!("gated build must stay pending"),
+            }
+        }
+
+        let coordinator = Coordinator::new();
+        let slot = SingletonSlot::new();
+
+        let (id_a, mut owner_a) = {
+            let _scope = AttemptScope::enter(&coordinator);
+            (
+                current_attempt().expect("attempt a"),
+                Box::pin(resolve_singleton_async_cached_values(
+                    &coordinator,
+                    "svc",
+                    &slot,
+                    pending_build,
+                )),
+            )
+        };
+        poll_pending(&mut owner_a);
+
+        let (id_b, mut waiter_b) = {
+            let _scope = AttemptScope::enter(&coordinator);
+            (
+                current_attempt().expect("attempt b"),
+                Box::pin(resolve_singleton_async_cached_values(
+                    &coordinator,
+                    "svc",
+                    &slot,
+                    pending_build,
+                )),
+            )
+        };
+        poll_pending(&mut waiter_b);
+
+        drop(owner_a);
+
+        let (id_c, mut owner_c) = {
+            let _scope = AttemptScope::enter(&coordinator);
+            (
+                current_attempt().expect("attempt c"),
+                Box::pin(resolve_singleton_async_cached_values(
+                    &coordinator,
+                    "svc",
+                    &slot,
+                    pending_build,
+                )),
+            )
+        };
+        poll_pending(&mut owner_c);
+        drop(id_a);
+
+        poll_pending(&mut waiter_b);
+
+        let res = coordinator.wait_for(&id_c, &id_b, "svc", LeaseKey { slot: 0, token: 0 });
+        assert!(
+            matches!(res, Err(WaitError::Cycle { .. })),
+            "waiter edge must have refreshed to the replacement owner"
+        );
+        drop(owner_c);
+    }
+}

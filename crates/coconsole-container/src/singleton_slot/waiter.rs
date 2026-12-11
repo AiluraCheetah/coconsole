@@ -1,0 +1,451 @@
+//! Waiter registration: a parked caller deregisters only itself and never
+//! touches the owner's lease, on publication, cancellation, or unwinding.
+
+use super::SingletonSlot;
+
+impl SingletonSlot {
+    /// Cancels one registered waiter: it returns without touching the active
+    /// owner's lease, and surviving waiters keep waiting. Cancelling a token
+    /// that is no longer registered (already served or deregistered) is a
+    /// no-op. The synchronous API exposes no cancellation trigger.
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "Retained for asynchronous waiter cancellation")
+    )]
+    pub(crate) fn cancel_waiter(&self, token: u64) {
+        // Staged for the async execution boundary.
+        let waker = {
+            let mut guard = self.lock_state();
+            match guard.waiters.get(&token).cloned() {
+                Some(waker) => {
+                    guard.cancelled_waiter_tokens.insert(token);
+                    self.condvar.notify_all();
+                    waker
+                }
+                None => None,
+            }
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+}
+
+/// Registration of one caller waiting on an in-progress attempt.
+///
+/// Dropping the registration (on publication, cancellation, or unwinding)
+/// removes only this waiter's token; it never touches the owner's lease.
+pub(crate) struct SingletonWaiter<'a> {
+    pub(crate) slot: &'a SingletonSlot,
+    pub(crate) token: u64,
+}
+
+impl Drop for SingletonWaiter<'_> {
+    fn drop(&mut self) {
+        let mut guard = self.slot.lock_state();
+        guard.waiters.remove(&self.token);
+        guard.cancelled_waiter_tokens.remove(&self.token);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::ResolveError;
+    use crate::singleton_slot::{SingletonLeaseHandoff, SingletonState, resolve_singleton_cached};
+    use crate::wait_edges::Coordinator;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    fn state(slot: &SingletonSlot) -> std::sync::MutexGuard<'_, SingletonState> {
+        slot.state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    #[test]
+    fn waiter_guard_drop_deregisters_without_touching_the_lease() {
+        let slot = SingletonSlot::new();
+        let lease = slot.try_begin_lease().expect("idle slot grants a lease");
+        {
+            let mut guard = state(&slot);
+            guard.waiters.insert(41, None);
+        }
+        drop(SingletonWaiter {
+            slot: &slot,
+            token: 41,
+        });
+        let guard = state(&slot);
+        assert!(guard.waiters.is_empty());
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+        assert!(guard.building, "waiter cleanup never touches the lease");
+        assert_eq!(guard.owner_token, lease.token);
+    }
+
+    #[test]
+    fn cancelled_waiter_returns_without_stealing_the_lease_and_survivor_publishes() {
+        let slot = Arc::new(SingletonSlot::new());
+        let builds = Arc::new(AtomicUsize::new(0));
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (results_tx, results_rx) =
+            mpsc::channel::<Result<Arc<u32>, ResolveError<&'static str>>>();
+
+        let owner_slot = Arc::clone(&slot);
+        let owner_builds = Arc::clone(&builds);
+        let owner = std::thread::spawn(move || {
+            let coordinator = Coordinator::new();
+            resolve_singleton_cached(&coordinator, "svc", &owner_slot, move || {
+                entered_tx.send(()).expect("test observes the owner");
+                release_rx.recv().expect("test releases the owner");
+                owner_builds.fetch_add(1, Ordering::SeqCst);
+                Ok::<u32, ResolveError<&'static str>>(9)
+            })
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("owner blocks inside its constructor");
+
+        for _ in 0..2 {
+            let waiter_slot = Arc::clone(&slot);
+            let waiter_tx = results_tx.clone();
+            std::thread::spawn(move || {
+                let coordinator = Coordinator::new();
+                let result = resolve_singleton_cached(&coordinator, "svc", &waiter_slot, || {
+                    panic!("a waiter must not construct while the owner is active")
+                });
+                waiter_tx.send(result).expect("test observes the waiter");
+            });
+        }
+        drop(results_tx);
+
+        // Poll the slot's own registration predicate (not a sleep): both
+        // waiters are parked before the test cancels exactly one of them.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let cancelled_token = loop {
+            let guard = state(&slot);
+            if guard.waiters.len() == 2 {
+                break *guard.waiters.keys().next().expect("two waiters");
+            }
+            drop(guard);
+            assert!(Instant::now() < deadline, "both waiters must park");
+            std::thread::yield_now();
+        };
+        slot.cancel_waiter(cancelled_token);
+
+        // The survivor cannot complete before the owner is released, so the
+        // first result must be the cancelled waiter's.
+        let first = results_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("cancelled waiter returns");
+        assert!(
+            matches!(first, Err(ResolveError::Cancelled { name: "svc" })),
+            "cancelled waiter observes cancellation: {first:?}"
+        );
+        {
+            let guard = state(&slot);
+            assert!(guard.building, "cancelled waiter kept the owner's lease");
+            assert!(guard.value.is_none());
+            assert_eq!(guard.waiters.len(), 1, "only the survivor waits");
+            assert!(guard.cancelled_waiter_tokens.is_empty());
+        }
+
+        release_tx.send(()).expect("release the owner");
+        let second = results_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("surviving waiter completes");
+        let owner_result = owner.join().expect("owner thread finished");
+        let survivor = second.expect("surviving waiter receives the instance");
+        let owner_arc = owner_result.expect("owner publishes");
+        assert!(Arc::ptr_eq(&survivor, &owner_arc));
+        assert_eq!(*survivor, 9);
+        assert_eq!(
+            builds.load(Ordering::SeqCst),
+            1,
+            "only the owner constructed; cancellation built nothing"
+        );
+
+        let guard = state(&slot);
+        assert!(!guard.building);
+        assert!(guard.value.is_some());
+        assert!(guard.waiters.is_empty());
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+        drop(guard);
+
+        // Cancelling a token that is no longer registered is a no-op: the
+        // published value and the idle slot are untouched.
+        slot.cancel_waiter(cancelled_token);
+        let guard = state(&slot);
+        assert!(guard.value.is_some());
+        assert!(guard.waiters.is_empty());
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+    }
+
+    #[test]
+    fn cancelled_waiter_never_becomes_the_owner_after_owner_failure() {
+        // Deterministic white-box schedule: a preset owner holds the lease
+        // with token 7 already cancelled for the next registration; the
+        // waiter parks under that token, then the owner fails (slot idle).
+        // Constructing would steal the retry the cancellation meant to skip.
+        let slot = Arc::new(SingletonSlot::new());
+        {
+            let mut guard = state(&slot);
+            guard.building = true;
+            guard.owner = Some(std::thread::current().id());
+            guard.owner_token = 99;
+            guard.next_waiter_token = 6;
+            guard.cancelled_waiter_tokens.insert(7);
+        }
+        let waiter_slot = Arc::clone(&slot);
+        let (done_tx, done_rx) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            let coordinator = Coordinator::new();
+            let result = resolve_singleton_cached::<u32, &'static str>(
+                &coordinator,
+                "svc",
+                &waiter_slot,
+                || panic!("a cancelled waiter must not construct"),
+            );
+            done_tx.send(result).expect("test observes the waiter");
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if state(&slot).waiters.contains_key(&7) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "waiter must register token 7");
+            std::thread::yield_now();
+        }
+        {
+            // The owner fails without publishing: slot idle, waiters woken.
+            let mut guard = state(&slot);
+            guard.building = false;
+            guard.owner = None;
+            guard.owner_token = 0;
+            slot.condvar.notify_all();
+        }
+        let result = done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("waiter returns after owner failure");
+        waiter.join().expect("waiter thread finished");
+        assert!(
+            matches!(result, Err(ResolveError::Cancelled { name: "svc" })),
+            "{result:?}"
+        );
+        let guard = state(&slot);
+        assert!(!guard.building);
+        assert!(guard.value.is_none());
+        assert!(guard.waiters.is_empty(), "waiter deregistered on return");
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+    }
+
+    #[test]
+    fn waiter_token_is_deregistered_when_the_waiter_becomes_owner() {
+        // Owner1 fails; waiter W transitions to owner. Registration must end
+        // at that transition, so cancelling W's old token during its own
+        // build is a no-op and W publishes normally (verifier probe B1).
+        let slot = Arc::new(SingletonSlot::new());
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let owner_slot = Arc::clone(&slot);
+        let owner1 = std::thread::spawn(move || {
+            let coordinator = Coordinator::new();
+            resolve_singleton_cached::<u32, &'static str>(
+                &coordinator,
+                "svc",
+                &owner_slot,
+                move || {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    Err::<u32, ResolveError<&'static str>>(ResolveError::Constructor("owner1"))
+                },
+            )
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("owner1 in build");
+        let (w_in_tx, w_in_rx) = mpsc::channel::<()>();
+        let (w_rel_tx, w_rel_rx) = mpsc::channel::<()>();
+        let w_slot = Arc::clone(&slot);
+        let w = std::thread::spawn(move || {
+            let coordinator = Coordinator::new();
+            resolve_singleton_cached::<u32, &'static str>(&coordinator, "svc", &w_slot, move || {
+                w_in_tx.send(()).unwrap();
+                w_rel_rx.recv().unwrap();
+                Ok::<u32, ResolveError<&'static str>>(77)
+            })
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let w_token = loop {
+            let guard = state(&slot);
+            if let Some(token) = guard.waiters.keys().next().copied() {
+                break token;
+            }
+            drop(guard);
+            assert!(Instant::now() < deadline, "W must register");
+            std::thread::yield_now();
+        };
+        release_tx.send(()).unwrap();
+        w_in_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("W owns and builds");
+        {
+            let guard = state(&slot);
+            assert!(guard.building);
+            assert!(
+                !guard.waiters.contains_key(&w_token),
+                "waiter registration must end at ownership transition"
+            );
+        }
+        slot.cancel_waiter(w_token);
+        w_rel_tx.send(()).unwrap();
+        assert_eq!(*w.join().expect("W finished").expect("W publishes"), 77);
+        let _ = owner1.join();
+    }
+
+    #[test]
+    fn cancellation_between_observation_and_handoff_wins_without_a_lease() {
+        // Regression scenario, forced deterministically at the
+        // internal handoff boundary: the old code observed "not cancelled"
+        // after taking the lease, released the lock, and only then dropped
+        // the waiter registration — a cancellation landing in between
+        // inserted its marker and the cleanup erased it, so the cancelled
+        // attempt constructed anyway. Here the cancellation lands after the
+        // observation and before the transition, exactly in that window.
+        let slot = SingletonSlot::new();
+        let waiter = SingletonWaiter {
+            slot: &slot,
+            token: 7,
+        };
+        {
+            let mut guard = state(&slot);
+            guard.waiters.insert(7, None);
+        }
+        assert!(
+            !state(&slot).cancelled_waiter_tokens.contains(&7),
+            "the pre-handoff observation sees no cancellation yet"
+        );
+        slot.cancel_waiter(7);
+
+        assert!(
+            matches!(
+                slot.try_begin_lease_for_waiter(7),
+                SingletonLeaseHandoff::Cancelled
+            ),
+            "cancellation before the handoff must win"
+        );
+        // No lease was granted, so the caller cannot reach the constructor:
+        // the slot is untouched and the registration ended at the decision.
+        let guard = state(&slot);
+        assert!(!guard.building);
+        assert_eq!(guard.owner_token, 0);
+        assert!(
+            guard.waiters.is_empty(),
+            "registration ends at the handoff decision"
+        );
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+        drop(guard);
+        // The caller's late guard drop is a harmless no-op removal now.
+        drop(waiter);
+        // The slot is not wedged: a fresh caller can still take the lease.
+        let lease = slot
+            .try_begin_lease()
+            .expect("idle slot grants a lease after a cancelled handoff");
+        drop(lease);
+        assert!(!state(&slot).building);
+    }
+
+    #[test]
+    fn busy_handoff_preserves_cancellation_until_the_slot_is_idle() {
+        // Busy decides nothing on either busy branch (active owner or
+        // published value): registration and cancellation marker survive, so
+        // the loop can still observe the cancellation; once idle, the same
+        // token hands off as Cancelled.
+        let slot = SingletonSlot::new();
+        let lease = slot.try_begin_lease().expect("idle grants");
+        {
+            let mut guard = state(&slot);
+            guard.waiters.insert(7, None);
+        }
+        slot.cancel_waiter(7);
+        assert!(matches!(
+            slot.try_begin_lease_for_waiter(7),
+            SingletonLeaseHandoff::Busy
+        ));
+        {
+            let guard = state(&slot);
+            assert!(guard.waiters.contains_key(&7), "busy keeps registration");
+            assert!(
+                guard.cancelled_waiter_tokens.contains(&7),
+                "busy keeps marker for loop-top"
+            );
+            assert!(guard.building);
+            assert_eq!(guard.owner_token, lease.token);
+        }
+        drop(lease);
+        assert!(matches!(
+            slot.try_begin_lease_for_waiter(7),
+            SingletonLeaseHandoff::Cancelled
+        ));
+        {
+            let guard = state(&slot);
+            assert!(!guard.building);
+            assert_eq!(guard.owner_token, 0);
+            assert!(guard.waiters.is_empty());
+            assert!(guard.cancelled_waiter_tokens.is_empty());
+        }
+        {
+            let mut guard = state(&slot);
+            guard.value = Some(Box::new(1_u32) as Box<dyn core::any::Any + Send + Sync>);
+            guard.waiters.insert(9, None);
+        }
+        slot.cancel_waiter(9);
+        assert!(matches!(
+            slot.try_begin_lease_for_waiter(9),
+            SingletonLeaseHandoff::Busy
+        ));
+        let guard = state(&slot);
+        assert!(guard.waiters.contains_key(&9));
+        assert!(guard.cancelled_waiter_tokens.contains(&9));
+        assert!(guard.value.is_some());
+    }
+
+    #[test]
+    fn duplicate_and_foreign_cancellation_do_not_poison_another_waiter() {
+        // Cancellation is token-scoped: duplicate cancels and a cancel for a
+        // foreign token record nothing for other waiters, whose handoff is
+        // unaffected; the cancelled waiter still hands off as Cancelled once
+        // the slot is idle.
+        let slot = SingletonSlot::new();
+        {
+            let mut guard = state(&slot);
+            guard.waiters.insert(7, None);
+            guard.waiters.insert(8, None);
+        }
+        slot.cancel_waiter(8);
+        slot.cancel_waiter(8);
+        slot.cancel_waiter(999);
+        let SingletonLeaseHandoff::Acquired(lease) = slot.try_begin_lease_for_waiter(7) else {
+            panic!("foreign/duplicate cancel must not poison waiter 7");
+        };
+        {
+            let guard = state(&slot);
+            assert!(guard.building);
+            assert_eq!(guard.owner_token, lease.token);
+            assert!(guard.waiters.contains_key(&8));
+            assert!(guard.cancelled_waiter_tokens.contains(&8));
+            assert!(!guard.cancelled_waiter_tokens.contains(&7));
+        }
+        drop(lease);
+        assert!(matches!(
+            slot.try_begin_lease_for_waiter(8),
+            SingletonLeaseHandoff::Cancelled
+        ));
+        let guard = state(&slot);
+        assert!(!guard.building);
+        assert!(guard.waiters.is_empty());
+        assert!(guard.cancelled_waiter_tokens.is_empty());
+    }
+}
