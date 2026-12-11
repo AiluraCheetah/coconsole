@@ -8,7 +8,6 @@ mod binding;
 mod erased_error;
 mod graph;
 mod invocation;
-mod optional;
 mod singleton_slot;
 mod wait_edges;
 
