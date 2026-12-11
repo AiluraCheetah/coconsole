@@ -213,6 +213,12 @@ struct GateState {
     released: bool,
 }
 
+impl Default for Gate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Gate {
     /// Creates a closed gate.
     pub const fn new() -> Self {
