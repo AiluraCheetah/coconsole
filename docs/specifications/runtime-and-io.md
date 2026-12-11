@@ -484,13 +484,35 @@ implementable by custom sources; `Console::with_input` injects a source so
 per-test streams need no process-global mutation. `Console::read_line`
 mirrors `BufRead::read_line`: it appends to the caller's buffer, returns the
 byte count, and returns `0` at end of input. Reads are synchronous and may
-block (D31); no readiness polling is performed, and the classified
-unavailable outcome for noninteractive or machine-mode reads belongs to
-06.15. I/O failures propagate as `std::io::Error` unchanged at this slice —
-no error classification is invented here. No prompt trait or provider
-exists in Stage 06 (Stage 12 owns prompts); the full composed facade is
-06.04. Verify with
+block (D31); no readiness polling is performed. I/O failures on the
+interactive path propagate as `std::io::Error` unchanged. No prompt
+trait or provider exists in Stage 06 (Stage 12 owns prompts); the full
+composed facade is 06.04. Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
+
+**Noninteractive reads (implemented, #25 / 06.15, caller-flag cell).**
+Caller-supplied interactivity wins (D30): a `Console` composed
+noninteractive through `Console::with_interactive(false)` is
+noninteractive regardless of the injected terminal snapshot — detection
+never decides this — and every facade is interactive by default.
+A noninteractive `read_line` refuses before the source is touched
+with the classified unavailable-input outcome (D44; maintainer decision
+via the stage coordinator, 2026-12-11): an `std::io::Error` of kind
+`Unsupported` carrying the fixed message
+`input unavailable: noninteractive mode`, pinned by the
+`noninteractive` tests. The read keeps its `io::Result` signature; no
+new error type is introduced. Nothing is appended and no input is
+consumed by a refused read, so an interactive derivation over the
+same streams still sees every byte. EOF is not this outcome: on the
+interactive path an at-EOF source still returns `Ok(0)`, exactly as
+06.01 specified. Interactive reads may block (D31); only the shared
+`coconsole-test-support` harness bounds them in tests (D45), with no
+readiness polling in `Console`. Active machine mode making reads
+noninteractive (D44) is the remaining cell: it lands behind the #20
+mode-API seam after #20 merges, by coordinated rebase of this slice —
+this slice stages the caller-flag cell only and invents no parallel
+mode mechanism. Verify with
+`cargo test -p coconsole --features json --test noninteractive --locked`.
 
 **Stream management (implemented, #12 / 06.03).** The facade exposes
 `Streams`, the three roles behind `Console` in SPEC-16 order: stdin for
