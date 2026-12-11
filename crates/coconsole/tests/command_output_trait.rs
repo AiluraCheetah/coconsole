@@ -176,3 +176,19 @@ fn text_mode_runs_the_handler_for_every_capability() {
         assert!(ran.get());
     }
 }
+
+/// Typed secret output (#26): a `Secret` is a text-only
+/// `CommandOutput` whose renderings never emit the wrapped value.
+#[test]
+fn secret_output_renders_nothing_and_is_not_json_capable() {
+    let secret = coconsole::Secret::new("hunter2-secret-value".to_string());
+
+    const {
+        assert!(!<coconsole::Secret<String> as CommandOutput>::JSON_CAPABLE);
+    }
+    assert_eq!(secret.render_text(), None);
+    assert_eq!(secret.render_json(), None);
+    assert_eq!(secret.expose(), "hunter2-secret-value");
+    assert_eq!(format!("{secret}"), "<redacted>");
+    assert_eq!(format!("{secret:?}"), "Secret(<redacted>)");
+}

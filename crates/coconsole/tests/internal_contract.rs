@@ -274,3 +274,54 @@ fn spelling_collision_names_the_shared_spelling() {
 
     validate_command_spellings(&scope[..1]).expect("single declaration is valid");
 }
+
+/// Typed-secret boundary at the invoke seam (#26): secret-carrying
+/// returns run the handler (no pre-handler capability rejection in
+/// either mode) and box the fixed secret failure before rendering.
+#[test]
+fn secret_returns_box_the_fixed_failure_in_both_modes_sync_and_async() {
+    use coconsole::Secret;
+
+    for mode in [OutputMode::Text, OutputMode::Machine] {
+        let ran = Cell::new(false);
+        let boxed = invoke_native_with_mode(mode, || {
+            ran.set(true);
+            Ok(Secret::new("hunter2-secret-value".to_string()))
+        })
+        .expect("secret return reaches normalization");
+        assert!(
+            ran.get(),
+            "handler runs so detection stays at normalization"
+        );
+        assert_eq!(
+            *boxed
+                .downcast::<PreservedNative>()
+                .expect("secret boxes preserved failure"),
+            PreservedNative::Failure(CommandError::general("typed secret reached command output"))
+        );
+
+        let boxed = complete(invoke_native_async_with_mode(mode, || async {
+            Ok::<_, CommandError>(Secret::new("hunter2-secret-value".to_string()))
+        }))
+        .expect("async secret return reaches normalization");
+        assert_eq!(
+            *boxed
+                .downcast::<PreservedNative>()
+                .expect("async secret boxes preserved failure"),
+            PreservedNative::Failure(CommandError::general("typed secret reached command output"))
+        );
+    }
+
+    let boxed = invoke_native(|| {
+        Ok(Ok::<_, CommandError>(Secret::new(
+            "hunter2-secret-value".to_string(),
+        )))
+    })
+    .expect("Ok(Secret) reaches normalization");
+    assert_eq!(
+        *boxed
+            .downcast::<PreservedNative>()
+            .expect("Ok(Secret) boxes preserved failure"),
+        PreservedNative::Failure(CommandError::general("typed secret reached command output"))
+    );
+}
