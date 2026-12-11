@@ -1,10 +1,30 @@
 use ::renamed_facade::CommandOutput;
 
-#[derive(CommandOutput, serde::Serialize)]
+#[derive(CommandOutput)]
 #[coconsole(json)]
 struct Status {
     running: bool,
     version: String,
+}
+
+// The JSON opt-in binds to the type's own `Serialize` implementation;
+// written by hand here so the offline fixture needs only the
+// already-locked `serde_core` crate, not a serde derive dependency.
+impl serde_core::Serialize for Status {
+    fn serialize<S>(
+        &self,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: serde_core::Serializer,
+    {
+        use serde_core::ser::SerializeStruct;
+
+        let mut state = serializer.serialize_struct("Status", 2)?;
+        state.serialize_field("running", &self.running)?;
+        state.serialize_field("version", &self.version)?;
+        state.end()
+    }
 }
 
 impl std::fmt::Display for Status {

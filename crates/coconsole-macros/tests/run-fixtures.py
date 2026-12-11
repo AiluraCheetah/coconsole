@@ -331,8 +331,9 @@ def main():
         # #19: unconditional CommandOutput derive. The text-only fixture
         # compiles in both feature combinations (same expansion, no
         # serde); the JSON fixture needs the facade `json` serializer
-        # and the user's own serde derive, both offline from the lock.
-        serde_dep = 'serde = { version = "1", features = ["derive"] }\n'
+        # plus the user's own `Serialize` impl, written against the
+        # already-locked `serde_core` so offline resolution works.
+        serde_dep = 'serde_core = "1"\n'
         run_case(work / "output-derive", work / "target", "renamed_facade", "output-derive.rs")
         run_case(
             work / "output-derive-json-feature", work / "target", "renamed_facade",
