@@ -18,9 +18,13 @@ use crate::core_contracts::metadata::{
 };
 use coconsole_test_support::complete;
 
+use super::hooks::{run_secondary_hooks_async, run_secondary_hooks_sync};
 use super::*;
 use crate::Commands;
 use crate::commands::generated_command;
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::HookKind;
+use crate::execution::SyncOutcome;
 use crate::execution::{TreeExec, generated_globals, generated_invocation_context};
 use crate::hooks::{Hooks, SyncHookAdapter, generated_hook};
 
