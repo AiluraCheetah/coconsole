@@ -195,6 +195,7 @@ impl Services {
         }
     }
 
+    /// Registered service names in registration order.
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|entry| entry.name).collect()
     }

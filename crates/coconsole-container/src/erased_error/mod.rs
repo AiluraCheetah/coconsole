@@ -20,8 +20,11 @@ use std::sync::Arc;
 /// resolution preserves the concrete error type unchanged.
 #[derive(Clone)]
 pub struct ErasedConstructorError {
+    /// Rendered message, identical to the concrete error's.
     message: String,
+    /// Original error retained when it converted to a `Send + Sync` box.
     source: Option<Arc<dyn std::error::Error + Send + Sync>>,
+    /// Source-chain messages captured at construction (source may be gone).
     source_messages: Vec<String>,
 }
 

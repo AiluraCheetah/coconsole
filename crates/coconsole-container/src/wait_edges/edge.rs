@@ -9,12 +9,16 @@ use super::coordinator::Shared;
 /// on a sibling singleton owned by the same attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct LeaseKey {
+    /// Slot address (`SingletonSlot` pointer) of the waited-on lease.
     pub(crate) slot: usize,
+    /// Owner token of the waited-on lease.
     pub(crate) token: u64,
 }
 
 pub(crate) struct WaitEdge {
+    /// Coordinator-assigned edge id (unique per coordinator).
     pub(super) edge_id: u64,
+    /// Graph state this edge is registered in.
     pub(super) shared: Shared,
 }
 

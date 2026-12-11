@@ -17,14 +17,19 @@ pub(crate) use resolve::resolve_singleton_cached;
 pub(crate) use resolve_async::resolve_singleton_async_cached;
 pub(crate) use waiter::SingletonWaiter;
 
+/// Mutable slot state; accessed only under the state mutex.
 pub(crate) struct SingletonState {
+    /// Published singleton instance, once constructed.
     pub(crate) value: Option<Box<dyn core::any::Any + Send + Sync>>,
+    /// Whether an attempt currently holds the building lease.
     pub(crate) building: bool,
+    /// Thread constructing the in-progress attempt, if any.
     pub(crate) owner: Option<std::thread::ThreadId>,
     /// Resolution attempt holding the lease; wait edges target it.
     pub(crate) owner_attempt: Option<crate::wait_edges::AttemptIdentity>,
     /// Token of the attempt currently holding the building lease; 0 = none.
     pub(crate) owner_token: u64,
+    /// Next owner lease token to hand out.
     pub(crate) next_owner_token: u64,
     /// Callers registered as waiting on the in-progress attempt, keyed by
     /// waiter token. An asynchronous waiter stores its waker so publication,
@@ -33,11 +38,15 @@ pub(crate) struct SingletonState {
     pub(crate) waiters: HashMap<u64, Option<Waker>>,
     /// Registered waiter tokens cancelled before the attempt published.
     pub(crate) cancelled_waiter_tokens: HashSet<u64>,
+    /// Next waiter registration token to hand out.
     pub(crate) next_waiter_token: u64,
 }
 
+/// One service's singleton cache slot and its coordination state.
 pub(crate) struct SingletonSlot {
+    /// Mutex-guarded slot state.
     pub(crate) state: Mutex<SingletonState>,
+    /// Synchronous waiters park here until publication or lease release.
     pub(crate) condvar: std::sync::Condvar,
     /// Wait-graph coordinator this slot's leases belong to, used to retire
     /// wait edges when a lease publishes or ends. Set at freeze time; the
@@ -46,6 +55,7 @@ pub(crate) struct SingletonSlot {
 }
 
 impl SingletonSlot {
+    /// Creates an idle slot with its own coordinator (replaced at freeze).
     pub(crate) fn new() -> Self {
         Self {
             state: Mutex::new(SingletonState {

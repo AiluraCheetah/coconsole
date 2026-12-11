@@ -76,6 +76,7 @@ pub(crate) struct AttemptScope {
 }
 
 impl AttemptScope {
+    /// Enters the ambient attempt scope, reusing any ambient attempt.
     pub(crate) fn enter(coordinator: &Coordinator) -> Self {
         let attempt = CURRENT_ATTEMPT.with(|cell| {
             let mut cell = cell.borrow_mut();
@@ -114,6 +115,7 @@ pub(crate) struct InstalledAttempt {
 }
 
 impl InstalledAttempt {
+    /// Installs `identity` as ambient for this poll; restores on drop.
     pub(crate) fn install(identity: &AttemptIdentity) -> Self {
         let installed = CURRENT_ATTEMPT.with(|cell| {
             let mut cell = cell.borrow_mut();
@@ -158,6 +160,7 @@ thread_local! {
 /// including during unwinding.
 pub(crate) struct ConstructorFrame;
 
+/// Marks this thread as constructing (`slot`, `token`) until the frame drops.
 pub(crate) fn enter_constructor(slot: usize, token: u64) -> ConstructorFrame {
     CONSTRUCTOR_STACK.with(|cell| cell.borrow_mut().push((slot, token)));
     ConstructorFrame

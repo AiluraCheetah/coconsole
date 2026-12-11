@@ -45,14 +45,23 @@ pub enum DependencyKind {
 /// The descriptor is inspectable without executing constructor code. The
 /// invocation contract is opaque and type-checked at the declaration site.
 pub struct ServiceDescriptor<T: ?Sized, I> {
+    /// Declared service identity.
     pub(crate) identity: ServiceIdentity<T>,
+    /// Declared lifetime (transient or singleton).
     pub(crate) lifetime: ServiceLifetime,
+    /// Declared constructor mode (sync or async).
     pub(crate) constructor_mode: ConstructorMode,
+    /// Ordered dependency requests as declared.
     pub(crate) dependencies: &'static [DependencyRequest],
+    /// Opaque invocation contract (not executable through this type).
     pub(crate) invocation: Invocation<I>,
+    /// Whether a service declaration macro produced this descriptor.
     pub(crate) generated: bool,
+    /// Generated trait bindings published by this entry.
     pub(crate) bindings: &'static [GeneratedBinding],
+    /// Erased sync invoker, when the declaration emitted one.
     pub(crate) erased_invoker: Option<ErasedServiceInvoker>,
+    /// Erased async invoker, when the declaration emitted one.
     pub(crate) erased_async_invoker: Option<ErasedAsyncServiceInvoker>,
 }
 

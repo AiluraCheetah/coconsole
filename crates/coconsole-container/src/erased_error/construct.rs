@@ -20,6 +20,7 @@ fn source_chain_messages(source: &Option<Arc<dyn std::error::Error + Send + Sync
 }
 
 impl ErasedConstructorError {
+    /// Builds the erased error from a boxed constructor/dependency payload.
     pub(crate) fn new(payload: Box<dyn core::any::Any>) -> Self {
         if let Some(message) = payload.downcast_ref::<String>() {
             return Self::from_message(message.clone());
@@ -88,6 +89,7 @@ impl ErasedConstructorError {
         Self::from_message("constructor returned an error".to_owned())
     }
 
+    /// Message-only erased error (no retained source).
     pub(crate) fn from_message(message: String) -> Self {
         Self {
             message,
@@ -96,6 +98,7 @@ impl ErasedConstructorError {
         }
     }
 
+    /// Erased error retaining the boxed source and its rendered chain.
     pub(crate) fn from_source(source: Box<dyn std::error::Error + Send + Sync>) -> Self {
         let message = format!("{source}");
         let source: Arc<dyn std::error::Error + Send + Sync> = Arc::from(source);
@@ -107,6 +110,7 @@ impl ErasedConstructorError {
         }
     }
 
+    /// Erased error from a captured constructor failure.
     pub(crate) fn from_constructor_failure(failure: binding::failure::ConstructorFailure) -> Self {
         let message = format!("{failure}");
         match failure.into_send_sync_box() {

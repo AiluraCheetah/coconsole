@@ -9,8 +9,10 @@ use std::sync::Arc;
 use super::failure::TraitResolveError;
 use crate::{BindingEntry, Entry, EntryPayload, FrozenServices};
 
+/// Erased synchronous trait-binding resolver stored by generated bindings.
 pub(crate) type ResolveBinding<T> = fn(&FrozenServices) -> Result<Arc<T>, TraitResolveError>;
 
+/// Erased asynchronous trait-binding resolver stored by generated bindings.
 pub(crate) type AsyncResolveBinding<T> =
     for<'a> fn(
         &'a FrozenServices,
@@ -26,15 +28,22 @@ pub fn erase_binding_none() -> Box<dyn Any + Send + Sync> {
 #[derive(Clone, Copy, Debug)]
 #[doc(hidden)]
 pub struct GeneratedBinding {
+    /// Trait or alias key this binding answers to.
     pub(crate) name: &'static str,
+    /// Concrete service the binding resolves to.
     pub(crate) target: &'static str,
+    /// Type identity of the trait view.
     pub(crate) type_id: TypeId,
+    /// Resolution mode of the targeted concrete service.
     mode: crate::ConstructorMode,
+    /// Runs the stored sync resolver into a boxed payload.
     erase: fn() -> Box<dyn Any + Send + Sync>,
+    /// Runs the stored async resolver into a boxed payload.
     erase_async: fn() -> Box<dyn Any + Send + Sync>,
 }
 
 impl GeneratedBinding {
+    /// Builds the frozen entry for this binding, running its erasures once.
     pub(crate) fn entry(binding: &'static Self) -> Entry {
         Entry {
             name: binding.name,

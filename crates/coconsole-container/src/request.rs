@@ -24,9 +24,13 @@ pub struct UnknownDependency;
 /// One ordered dependency request declared by a service constructor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct DependencyRequest {
+    /// Declared dependency identity.
     identity: ServiceIdentityRef,
+    /// Required or optional.
     kind: DependencyKind,
+    /// Expected service type identity ([`UnknownDependency`] when unrecorded).
     type_id: TypeId,
+    /// Owned value or shared `Arc` cache expectation.
     ownership: DependencyOwnership,
 }
 

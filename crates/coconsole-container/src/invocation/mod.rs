@@ -17,6 +17,7 @@ pub use typed::{
 /// through this contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Invocation<I> {
+    /// The opaque generated invocation value.
     inner: I,
 }
 

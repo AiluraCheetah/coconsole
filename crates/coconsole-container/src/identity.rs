@@ -5,6 +5,7 @@
 /// The type parameter carries the service type at the declaration site. The
 /// name is a stable, parser-neutral identifier for inspection and diagnostics.
 pub struct ServiceIdentity<T: ?Sized> {
+    /// Stable declared name.
     name: &'static str,
     _service: core::marker::PhantomData<fn() -> T>,
 }

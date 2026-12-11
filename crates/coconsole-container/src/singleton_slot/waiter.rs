@@ -36,7 +36,9 @@ impl SingletonSlot {
 /// Dropping the registration (on publication, cancellation, or unwinding)
 /// removes only this waiter's token; it never touches the owner's lease.
 pub(crate) struct SingletonWaiter<'a> {
+    /// Slot this registration parks on.
     pub(crate) slot: &'a SingletonSlot,
+    /// Registration token keying the waiter in slot state.
     pub(crate) token: u64,
 }
 

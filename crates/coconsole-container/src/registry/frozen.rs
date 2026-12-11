@@ -90,6 +90,7 @@ impl FrozenServices {
         metadata.as_any().downcast_ref()
     }
 
+    /// Entry payload by name, or [`ResolveError::Missing`].
     pub(crate) fn lookup<E>(&self, name: &'static str) -> Result<&EntryPayload, ResolveError<E>> {
         self.entries
             .iter()
@@ -245,6 +246,7 @@ impl FrozenServices {
         Ok((metadata, cache))
     }
 
+    /// Registered service names in registration order.
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|entry| entry.name).collect()
     }
@@ -279,6 +281,7 @@ pub(crate) fn depth_guard_or_cycle<E>(
     })
 }
 
+/// Runs the descriptor's erased invoker and downcasts the result to `T`.
 pub(crate) fn invoke_erased_value<T: 'static>(
     metadata: &dyn ServiceDescriptorMetadata,
     services: &FrozenServices,

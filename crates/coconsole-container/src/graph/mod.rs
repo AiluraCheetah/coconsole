@@ -43,6 +43,7 @@ impl Eq for DependencyNode {}
 /// A parser-neutral projection of the frozen declared dependency graph.
 #[derive(Clone, Debug)]
 pub struct DependencyGraph {
+    /// Projected nodes in declaration order.
     nodes: Vec<DependencyNode>,
 }
 

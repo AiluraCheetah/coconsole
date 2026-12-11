@@ -9,6 +9,7 @@ use super::attempt::{Attempt, AttemptIdentity};
 use super::edge::{LeaseKey, WaitEdge};
 
 #[derive(Debug, PartialEq, Eq)]
+/// Wait-graph registration failures.
 pub(crate) enum WaitError {
     /// Inserting this wait would close a cycle; the path names each waited
     /// service in order, starting and ending with the edge's own key.
@@ -32,12 +33,16 @@ pub(super) struct State {
     pub(super) inactive_edges: HashSet<u64>,
 }
 
+/// Shared wait-for graph: edges, inactive edges, and id counters.
 pub(crate) struct Coordinator {
+    /// Graph state shared with every attempt/edge of this registry.
     shared: Shared,
+    /// Next attempt id to hand out (ids start at 1).
     next_attempt: Arc<AtomicU64>,
 }
 
 impl Coordinator {
+    /// Creates an empty coordinator; attempt and edge ids start at 1.
     pub(crate) fn new() -> Self {
         Self {
             shared: Shared {

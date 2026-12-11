@@ -25,10 +25,12 @@ enum ConstructorFailureInner {
 }
 
 impl ConstructorFailure {
+    /// Captures the error in `Send + Sync` form, retaining it as a source.
     pub(crate) fn from_send_sync(error: Box<dyn Error + Send + Sync>) -> Self {
         Self(ConstructorFailureInner::SendSync(error))
     }
 
+    /// Captures a plain (possibly non-`Send`) error; only its message survives erasure.
     pub(crate) fn from_plain(error: Box<dyn Error>) -> Self {
         Self(ConstructorFailureInner::Plain(error))
     }
@@ -42,6 +44,7 @@ impl ConstructorFailure {
         }
     }
 
+    /// A generic constructor failure with no retained error.
     fn generic() -> Self {
         Self::from_plain(Box::new(std::io::Error::other(
             "constructor returned an error",

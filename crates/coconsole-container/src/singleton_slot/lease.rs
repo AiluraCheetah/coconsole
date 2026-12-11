@@ -91,12 +91,16 @@ impl SingletonSlot {
 /// token: a stale lease dropped after a newer attempt took over, or after a
 /// value was published, changes nothing.
 pub(crate) struct SingletonLease<'a> {
+    /// Slot this lease owns.
     pub(crate) slot: &'a SingletonSlot,
+    /// Owner token granted at lease acquisition.
     pub(crate) token: u64,
+    /// Whether dropping must still release the slot.
     pub(crate) armed: bool,
 }
 
 impl SingletonLease<'_> {
+    /// Marks the lease spent so dropping it does not release the slot.
     pub(crate) fn disarm(&mut self) {
         self.armed = false;
     }
