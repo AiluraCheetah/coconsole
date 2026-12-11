@@ -21,7 +21,7 @@ const fn flag(name: &'static str, required: bool) -> PublicInput<'static> {
 }
 
 #[test]
-fn scope_with_help_child_is_reserved() {
+fn scope_with_help_child_or_alias_is_reserved() {
     let child = Scope::new("help", &[], &[], &[], None).expect("child scope");
     let scope = Scope::new("app", &[], &[], &[], Some(vec![child])).expect("root scope");
 
@@ -31,10 +31,7 @@ fn scope_with_help_child_is_reserved() {
         "{}",
         err.message()
     );
-}
 
-#[test]
-fn scope_with_help_alias_child_is_reserved() {
     const HELP_ALIAS: &[CommandName<'static>] = &[CommandName::new("help")];
     let child = Scope::new("build", HELP_ALIAS, &[], &[], None).expect("child scope");
     let scope = Scope::new("app", &[], &[], &[], Some(vec![child])).expect("root scope");

@@ -652,25 +652,17 @@ fn default_mode_is_text_without_any_layer() {
 
 #[cfg(feature = "json")]
 #[test]
-fn global_json_flag_before_subcommand_selects_machine() {
-    let outcome = app().try_run_with_args(["tool", "--json", "json-count-cmd"]);
-    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
-    assert_eq!(outcome.stdout, "{\"count\":3}\n");
-    assert_eq!(outcome.stderr, "");
-}
+fn global_json_flag_position_selects_machine() {
+    for args in [
+        &["tool", "--json", "json-count-cmd"][..],
+        &["tool", "json-count-cmd", "--json"][..],
+    ] {
+        let outcome = app().try_run_with_args(args);
+        assert_eq!(outcome.exit_code, ExitCode::SUCCESS, "{args:?}");
+        assert_eq!(outcome.stdout, "{\"count\":3}\n", "{args:?}");
+        assert_eq!(outcome.stderr, "", "{args:?}");
+    }
 
-#[cfg(feature = "json")]
-#[test]
-fn global_json_flag_after_subcommand_selects_machine() {
-    let outcome = app().try_run_with_args(["tool", "json-count-cmd", "--json"]);
-    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
-    assert_eq!(outcome.stdout, "{\"count\":3}\n");
-    assert_eq!(outcome.stderr, "");
-}
-
-#[cfg(feature = "json")]
-#[test]
-fn global_json_flag_on_standalone_root_selects_machine() {
     let root = App::new("tool").root(json_count_cmd::COMMAND).unwrap();
     let outcome = root.try_run_with_args(["tool", "--json"]);
     assert_eq!(outcome.exit_code, ExitCode::SUCCESS);

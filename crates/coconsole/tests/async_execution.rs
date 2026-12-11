@@ -15,7 +15,7 @@ use coconsole::{
     },
     Application, Commands, Services, command,
 };
-use coconsole_test_support::{complete, complete_immediately, poll};
+use coconsole_test_support::{complete, poll};
 
 #[test]
 fn async_root_completes_through_the_async_path() {
@@ -524,20 +524,5 @@ fn async_handler_receives_opted_in_globals() {
     assert_eq!(
         commands.resolve_path(&["show"]).as_deref(),
         Some(&["show"][..])
-    );
-}
-
-#[test]
-#[should_panic(expected = "future did not complete within the block_on deadline")]
-fn complete_times_out_after_the_deadline() {
-    complete(std::future::pending::<()>());
-}
-
-#[test]
-#[should_panic(expected = "probe future must complete immediately")]
-fn complete_immediately_panics_on_a_pending_future() {
-    complete_immediately(
-        std::future::pending::<()>(),
-        "probe future must complete immediately",
     );
 }

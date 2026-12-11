@@ -443,6 +443,29 @@ mod tests {
     use super::*;
 
     #[test]
+    #[should_panic(expected = "future did not complete within the block_on deadline")]
+    fn complete_times_out_after_the_deadline() {
+        complete(std::future::pending::<()>());
+    }
+
+    #[test]
+    #[should_panic(expected = "probe future must complete immediately")]
+    fn complete_immediately_panics_on_a_pending_future() {
+        complete_immediately(
+            std::future::pending::<()>(),
+            "probe future must complete immediately",
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "panicked or exited without sending")]
+    fn complete_within_panicked_worker_is_not_a_timeout() {
+        // A worker that panics must fail loudly, not surface as the
+        // same `None` a genuine deadline produces.
+        let _ = complete_within(Duration::from_secs(5), || panic!("worker boom"));
+    }
+
+    #[test]
     fn complete_within_times_out_on_blocked_work() {
         let result = complete_within(Duration::from_millis(50), || {
             loop {

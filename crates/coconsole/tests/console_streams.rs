@@ -333,15 +333,6 @@ fn a_blocked_read_does_not_complete_within_the_harness_timeout() {
     assert_eq!(line, None);
 }
 
-#[test]
-#[should_panic(expected = "panicked or exited without sending")]
-fn a_panicked_worker_is_not_mistaken_for_a_timeout() {
-    // A worker that panics on the very call a timeout assertion is
-    // bounding must fail loudly, not surface as the same `None` a
-    // genuine deadline produces.
-    let _ = complete_within(Duration::from_secs(5), || panic!("worker boom"));
-}
-
 /// Builds a `Console` over injected streams and returns the handles
 /// the test keeps to observe the stdout/stderr roles separately.
 fn injected_console() -> (Console, SharedBuffer, SharedBuffer) {
@@ -354,10 +345,6 @@ fn injected_console() -> (Console, SharedBuffer, SharedBuffer) {
     ));
     (console, stdout, stderr)
 }
-
-// Text messages (06.05, #14): every level is a diagnostic, so in text
-// mode info, warning and error all route to stderr — never stdout,
-// which is reserved for primary results — and stdout stays empty.
 
 #[test]
 fn info_messages_route_to_stderr_not_stdout() {
