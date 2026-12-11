@@ -617,7 +617,15 @@ preserved, not stringified: an `ExitCode` success arrives as an explicit
 status, never as text. Compatibility is rejected at compile time at the
 generated adapter and, for erased registrations that bypass that adapter,
 by a runtime guard before the handler runs, so an unsupported shape
-never invokes the handler.
+never invokes the handler. This amendment is a proposal pending
+maintainer acceptance through the ADR change process
+(`docs/decisions/change-process.md` §§2–3); merging the change that
+records it only files the proposal and is not its acceptance. It
+governs nothing until a numbered ADR recording these native-return
+rules is Accepted and the normative text is revised in that same
+change, and until the implementing integration adds its fixtures;
+only an Accepted ADR governs in the interim (see Precedence in this
+directory's README).
 
 Native-return termination belongs to this slice and covers the text path
 only: a non-empty `String` is written verbatim with exactly one trailing
