@@ -60,6 +60,7 @@ impl SingletonSlot {
     /// Registry composition uses [`new_with_coordinator`](Self::new_with_coordinator)
     /// so every slot of one registry shares the registry's coordinator
     /// from the start; standalone slots (tests) keep a private one.
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
         Self::new_with_coordinator(Coordinator::new())
     }
