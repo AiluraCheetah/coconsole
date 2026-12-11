@@ -232,3 +232,10 @@ change as their macro emission:
   (`invoke_native_with_mode*`, `normalize_command_output_preserved`,
   `OutputMode` default), `machine-mode`/`invalid-machine-mode`
   macro fixtures.
+- File splits for the code-analysis SLOC gate (no behavior change):
+  inline test modules of `text_output.rs`/`application.rs` moved to
+  `text_output/tests.rs`/`application/tests.rs` (the excluded
+  `tests.rs` pattern dispatch/execution already used), the
+  `CommandApplication` impl moved to `application/command.rs`, and
+  the root executors plus `block_on_tokio` moved to
+  `execution/root.rs` (re-exported from `execution.rs`).
