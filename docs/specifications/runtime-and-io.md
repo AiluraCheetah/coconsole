@@ -434,6 +434,28 @@ exists in Stage 06 (Stage 12 owns prompts); the full composed facade is
 06.04. Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
 
+**Stream management (implemented, #12 / 06.03).** The facade exposes
+`Streams`, the three roles behind `Console` in SPEC-16 order: stdin for
+input behind `ConsoleInput`, stdout for primary results and stderr for
+diagnostics behind `std::io::Write + Send` sinks. `Streams::process()`
+binds buffered process stdin and the process stdout/stderr handles;
+`Streams::new(input, stdout, stderr)` injects all three roles at once,
+and `Console::with_streams` composes a `Console` from them while
+`Console::with_input` keeps its 06.01 meaning (injected stdin, process
+outputs). Construction performs no I/O. The named consumers are
+`Console::read_line` and the new `Console::write_stdout` /
+`Console::write_stderr`, each writing all bytes and flushing; I/O
+failures propagate as `std::io::Error` unchanged, with no status
+classification invented here (06.17 owns output-failure mapping).
+Injecting the streams at the application composition root for handler
+use remains 06.04; this slice does not change the single pipeline's
+sink binding, so the process entry points keep their locked process
+streams and the captured entry point keeps its buffers. The shared
+test harness lives in the dev-only `coconsole-test-support` crate —
+in-memory stream fixtures and the bounded timeout the noninteractive
+cases will use — and is not public API. Verify with
+`cargo test -p coconsole --features json --test console_streams --locked`.
+
 #### SPEC-17
 
 **Results and status.** Support native `()`, `String`, `ExitCode`, and
@@ -467,9 +489,12 @@ stage and differ only in sink binding and failure surfacing, so no second
 rendering path exists. `__internal::render_text` remains the
 generated-code entry into the rendering stage for an already-normalized
 outcome. This slice adds no public output interface: typed values
-reaching the output layer unchanged (06.08), injectable streams (06.03),
-and the typed-secret redaction boundary (06.16) attach at the
-normalization stage and are not implemented here. Verify with
+reaching the output layer unchanged (06.08) and the typed-secret
+redaction boundary (06.16) attach at the normalization stage and are
+not implemented here. Injectable streams landed separately on the
+`Console` facade in 06.03 without changing this pipeline's sink
+binding; wiring them into the application entry points is 06.04.
+Verify with
 `cargo test -p coconsole --test text_output --locked`.
 
 #### SPEC-23
