@@ -24,6 +24,9 @@ fn take_calls() -> Vec<String> {
     CALLS.with(|calls| core::mem::take(&mut *calls.borrow_mut()))
 }
 
+mod common;
+use common::{exec_root_async, exec_root_sync, returned, returned_result};
+
 mod hooks {
     use coconsole::{CommandError, after, before, finally, service};
 
@@ -119,20 +122,6 @@ fn registry() -> FrozenServices {
     services.freeze()
 }
 
-fn returned(outcome: SyncOutcome) -> String {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected handler result")
-    };
-    *value.downcast::<String>().unwrap()
-}
-
-fn returned_result(outcome: SyncOutcome) -> Result<String, CommandError> {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected handler result")
-    };
-    *value.downcast::<Result<String, CommandError>>().unwrap()
-}
-
 #[test]
 fn interleaved_reverse_order_with_failing_finalizer_in_the_middle() {
     let set = Hooks::compose(|hooks| {
@@ -144,12 +133,8 @@ fn interleaved_reverse_order_with_failing_finalizer_in_the_middle() {
         hooks.register(hooks::fin_b::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(None, set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(
@@ -175,11 +160,7 @@ fn before_failure_finalizes_and_async_finally_is_unpolled() {
         hooks.register(hooks::fin_b::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let error = execute_root(&app, None, ["tool"]).unwrap_err();
+    let error = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap_err();
     assert_eq!(error.message(), "before boom");
     assert_eq!(take_calls(), ["before_fail", "fin_b", "fin_a"]);
 
@@ -192,11 +173,7 @@ fn before_failure_finalizes_and_async_finally_is_unpolled() {
         hooks.register(hooks::fin_b::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let error = execute_root(&app, None, ["tool"]).unwrap_err();
+    let error = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap_err();
     assert!(
         error
             .message()
@@ -240,11 +217,7 @@ fn sync_executor_rejects_async_command_after_finalizing() {
         hooks.register(hooks::async_fin_fail::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(async_leaf::COMMAND)
-        .unwrap();
-    let error = execute_root(&app, None, ["tool"]).unwrap_err();
+    let error = exec_root_sync(None, set, async_leaf::COMMAND).unwrap_err();
     assert!(
         error.message().contains("minimal sync executor"),
         "unexpected error: {}",
@@ -261,11 +234,7 @@ fn async_handler_failure_preserved_across_multiple_finalizer_failures() {
         hooks.register(hooks::async_fin_fail::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(failing_async_leaf::COMMAND)
-        .unwrap();
-    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(exec_root_async(None, set, failing_async_leaf::COMMAND)).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "async handler boom");
     assert_eq!(error.exit_code(), 1);
@@ -283,13 +252,8 @@ fn finalizer_service_resolution_failure_keeps_primary_and_remaining_finalizers()
         hooks.register(hooks::fin_token::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .services(registry())
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(Some(registry()), set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(take_calls(), ["handler", "fin_token:tok", "fin_a"]);
@@ -301,12 +265,8 @@ fn finalizer_service_resolution_failure_keeps_primary_and_remaining_finalizers()
         hooks.register(hooks::fin_token::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(None, set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(take_calls(), ["handler", "fin_a"]);

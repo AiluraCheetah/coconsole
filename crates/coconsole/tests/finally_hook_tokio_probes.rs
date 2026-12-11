@@ -7,20 +7,11 @@
 
 #![cfg(feature = "tokio")]
 
-use std::sync::Mutex;
+mod common;
+use common::{record, returned, take_calls};
 
 use coconsole::__internal::{SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio};
 use coconsole::{Application, Commands, Hooks, command};
-
-static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
 
 mod hooks {
     use coconsole::{CommandError, before, finally};
@@ -62,13 +53,6 @@ async fn async_leaf() -> String {
 fn sync_leaf() -> String {
     record("handler");
     "sync-result".to_string()
-}
-
-fn returned(outcome: SyncOutcome) -> String {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected handler result")
-    };
-    *value.downcast::<String>().unwrap()
 }
 
 #[test]

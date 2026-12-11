@@ -1,5 +1,7 @@
 use coconsole::__internal::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime};
 use coconsole::{ServiceRegistrationError, Services};
+mod common;
+
 use std::{
     error::Error,
     sync::atomic::{AtomicUsize, Ordering},
@@ -147,23 +149,13 @@ fn freeze_preserves_generated_descriptors_without_constructing_services() {
 #[test]
 fn resolves_fallible_generated_transient_and_propagates_constructor_error() {
     mod fallible {
+        use crate::common::BuildError;
         use coconsole::service;
 
         #[derive(Debug)]
         pub struct Thing {
             pub id: u32,
         }
-
-        #[derive(Debug, PartialEq, Eq)]
-        pub struct BuildError(pub &'static str);
-
-        impl core::fmt::Display for BuildError {
-            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                f.write_str(self.0)
-            }
-        }
-
-        impl std::error::Error for BuildError {}
 
         #[service]
         pub fn ok_thing() -> Result<Thing, BuildError> {
@@ -182,22 +174,22 @@ fn resolves_fallible_generated_transient_and_propagates_constructor_error() {
     let registry = services.freeze();
 
     let ok = registry
-        .resolve_transient::<
-            fallible::Thing,
-            fn() -> Result<fallible::Thing, fallible::BuildError>,
-        >(fallible::ok_thing::SERVICE.identity())
+        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, common::BuildError>>(
+            fallible::ok_thing::SERVICE.identity(),
+        )
         .expect("ok_thing resolves");
     assert_eq!(ok.id, 7);
 
-    let Err(err) = registry.resolve_transient::<
-        fallible::Thing,
-        fn() -> Result<fallible::Thing, fallible::BuildError>,
-    >(fallible::broken_thing::SERVICE.identity()) else {
+    let Err(err) = registry
+        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, common::BuildError>>(
+            fallible::broken_thing::SERVICE.identity(),
+        )
+    else {
         panic!("broken_thing must fail");
     };
     assert!(matches!(
         err,
-        coconsole::ResolveError::Constructor(fallible::BuildError("boom"))
+        coconsole::ResolveError::Constructor(common::BuildError("boom"))
     ));
 }
 
@@ -242,22 +234,12 @@ fn resolves_typed_service_whose_error_type_has_no_display() {
 
 mod transitive_failure {
     use super::{AtomicUsize, Ordering};
+    use crate::common::BuildError;
     use coconsole::service;
 
     pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
     pub static MIDDLE_BUILDS: AtomicUsize = AtomicUsize::new(0);
     pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-    #[derive(Debug, PartialEq, Eq)]
-    pub struct BuildError(pub &'static str);
-
-    impl core::fmt::Display for BuildError {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str(self.0)
-        }
-    }
-
-    impl std::error::Error for BuildError {}
 
     #[derive(Debug)]
     pub struct Leaf;
@@ -306,7 +288,7 @@ fn typed_transitive_dependency_failure_propagates_without_panic() {
     let result = registry
         .resolve_transient::<transitive_failure::Top, coconsole::__internal::TypedServiceInvoker<
             transitive_failure::Top,
-            transitive_failure::BuildError,
+            common::BuildError,
         >>(transitive_failure::top::SERVICE.identity());
     assert!(
         matches!(
@@ -339,20 +321,10 @@ fn typed_transitive_dependency_failure_propagates_without_panic() {
 
 mod optional_failure {
     use super::{AtomicUsize, Ordering};
+    use crate::common::BuildError;
     use coconsole::service;
 
     pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-    #[derive(Debug, PartialEq, Eq)]
-    pub struct BuildError(pub &'static str);
-
-    impl core::fmt::Display for BuildError {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str(self.0)
-        }
-    }
-
-    impl std::error::Error for BuildError {}
 
     #[derive(Debug)]
     pub struct Leaf;
@@ -458,20 +430,10 @@ fn typed_absent_optional_dependency_resolves_to_none() {
 
 mod dependent_constructor_error {
     use super::{AtomicUsize, Ordering};
+    use crate::common::BuildError;
     use coconsole::service;
 
     pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-    #[derive(Debug, PartialEq, Eq)]
-    pub struct BuildError(pub &'static str);
-
-    impl core::fmt::Display for BuildError {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str(self.0)
-        }
-    }
-
-    impl std::error::Error for BuildError {}
 
     #[derive(Debug)]
     pub struct Leaf;
@@ -508,16 +470,14 @@ fn typed_dependent_constructor_error_stays_a_constructor_failure() {
         dependent_constructor_error::Top,
         coconsole::__internal::TypedServiceInvoker<
             dependent_constructor_error::Top,
-            dependent_constructor_error::BuildError,
+            common::BuildError,
         >,
     >(dependent_constructor_error::failing_top::SERVICE.identity());
     assert!(
         matches!(
             &result,
             Err(coconsole::ResolveError::Constructor(
-                coconsole::TypedInvokeError::Constructor(dependent_constructor_error::BuildError(
-                    "top boom"
-                ))
+                coconsole::TypedInvokeError::Constructor(common::BuildError("top boom"))
             ))
         ),
         "the dependent constructor's own error stays a constructor failure, got {result:?}"
@@ -530,21 +490,11 @@ fn typed_dependent_constructor_error_stays_a_constructor_failure() {
 
 mod singleton_failure {
     use super::{AtomicUsize, Ordering};
+    use crate::common::BuildError;
     use coconsole::{service, singleton};
 
     pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
     pub static DEPENDENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-    #[derive(Debug, PartialEq, Eq)]
-    pub struct BuildError(pub &'static str);
-
-    impl core::fmt::Display for BuildError {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str(self.0)
-        }
-    }
-
-    impl std::error::Error for BuildError {}
 
     #[derive(Debug)]
     pub struct Leaf;
@@ -715,20 +665,10 @@ fn typed_dependent_accepts_dependency_error_without_display() {
 
 mod two_dependencies {
     use super::{AtomicUsize, Ordering};
+    use crate::common::BuildError;
     use coconsole::service;
 
     pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-    #[derive(Debug, PartialEq, Eq)]
-    pub struct BuildError(pub &'static str);
-
-    impl core::fmt::Display for BuildError {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str(self.0)
-        }
-    }
-
-    impl std::error::Error for BuildError {}
 
     #[derive(Debug)]
     pub struct Leaf;
@@ -805,37 +745,12 @@ fn typed_failure_attributes_the_failing_dependency_key() {
 
 mod source_preservation {
     use super::{AtomicUsize, Ordering};
+    use crate::common::{OuterError, RootError};
     use coconsole::{service, singleton};
 
     pub static LEAF_BUILDS: AtomicUsize = AtomicUsize::new(0);
     pub static MID_BUILDS: AtomicUsize = AtomicUsize::new(0);
     pub static TOP_BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-    #[derive(Debug)]
-    pub struct RootError;
-
-    impl core::fmt::Display for RootError {
-        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            formatter.write_str("root boom")
-        }
-    }
-
-    impl std::error::Error for RootError {}
-
-    #[derive(Debug)]
-    pub struct OuterError(pub RootError);
-
-    impl core::fmt::Display for OuterError {
-        fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            formatter.write_str("outer boom")
-        }
-    }
-
-    impl std::error::Error for OuterError {
-        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-            Some(&self.0)
-        }
-    }
 
     /// Implements `Display` but deliberately not `Error`.
     #[derive(Debug)]
@@ -998,7 +913,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         format!("{direct}"),
         "service constructor failed: outer boom"
     );
-    let outer = find_in_chain::<source_preservation::OuterError>(&direct)
+    let outer = find_in_chain::<common::OuterError>(&direct)
         .expect("direct erased failure must retain the original error as a source");
     assert!(
         outer
@@ -1026,11 +941,11 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         "transitive message must keep the constructor message, got {message}"
     );
     assert!(
-        find_in_chain::<source_preservation::OuterError>(&transitive).is_some(),
+        find_in_chain::<common::OuterError>(&transitive).is_some(),
         "transitive erased failure must retain the leaf error as a source"
     );
     assert!(
-        find_in_chain::<source_preservation::RootError>(&transitive).is_some(),
+        find_in_chain::<common::RootError>(&transitive).is_some(),
         "transitive erased failure must retain the root cause in the chain"
     );
     assert_eq!(source_preservation::MID_BUILDS.load(Ordering::SeqCst), 0);
@@ -1046,7 +961,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         "singleton erased failure must be a constructor failure, got {shared:?}"
     );
     assert!(
-        find_in_chain::<source_preservation::OuterError>(&shared).is_some(),
+        find_in_chain::<common::OuterError>(&shared).is_some(),
         "singleton erased failure must retain the original error"
     );
 
@@ -1060,7 +975,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         "optional erased failure must be a constructor failure, got {optional:?}"
     );
     assert!(
-        find_in_chain::<source_preservation::OuterError>(&optional).is_some(),
+        find_in_chain::<common::OuterError>(&optional).is_some(),
         "optional erased failure must retain the original error"
     );
 
@@ -1071,11 +986,11 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         .unwrap_err();
     assert_eq!(format!("{boxed}"), "service constructor failed: outer boom");
     assert!(
-        find_in_chain::<source_preservation::OuterError>(&boxed).is_some(),
+        find_in_chain::<common::OuterError>(&boxed).is_some(),
         "declared boxed error must retain the original error"
     );
     assert!(
-        find_in_chain::<source_preservation::RootError>(&boxed).is_some(),
+        find_in_chain::<common::RootError>(&boxed).is_some(),
         "declared boxed error must retain the root cause"
     );
 

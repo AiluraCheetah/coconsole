@@ -14,6 +14,13 @@ use coconsole::{
 };
 use coconsole_test_support::complete;
 
+/// Poll a future that is expected to complete without real I/O.
+///
+/// Bounded on purpose: a stalled future fails the test after the deadline
+/// instead of spinning this thread forever. The futures exercised here
+/// are ready immediately, so the sleep only guards a broken future.
+mod common;
+
 #[test]
 fn generated_context_carries_dispatch_metadata_and_mode_capability() {
     let input = Invocation::default();

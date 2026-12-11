@@ -2,21 +2,12 @@
 //! and last positions in reverse execution order, dependency injection into
 //! an awaited async after hook, and help on the asynchronous path.
 
-use std::sync::Mutex;
-
 use coconsole::__internal::{SyncOutcome, execute_root_async};
 use coconsole::{Application, FrozenServices, Hooks, Services, command};
 use coconsole_test_support::complete;
 
-static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-fn take_calls() -> Vec<String> {
-    std::mem::take(&mut *CALLS.lock().unwrap())
-}
+mod common;
+use common::{record, returned, take_calls};
 
 mod hook_fns {
     use super::record;
@@ -56,13 +47,6 @@ fn registry() -> FrozenServices {
     let mut services = Services::new();
     services.register(hook_fns::token::SERVICE).unwrap();
     services.freeze()
-}
-
-fn returned(outcome: SyncOutcome) -> String {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected handler result");
-    };
-    *value.downcast::<String>().unwrap()
 }
 
 #[test]

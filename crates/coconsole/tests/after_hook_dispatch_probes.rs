@@ -3,25 +3,14 @@
 //! parser error (no handler outcome), an async after hook on the sync path,
 //! a synchronous leaf on the async path, and the nested Tokio executor.
 
-use std::sync::Mutex;
-
-use coconsole::__internal::{
-    SyncOutcome, execute_nested, execute_nested_async, execute_root, execute_root_async,
-};
 #[cfg(feature = "tokio")]
 use coconsole::__internal::{TokioFlavor, execute_nested_tokio};
+use coconsole::__internal::{execute_nested, execute_nested_async, execute_root};
 use coconsole::{Application, Commands, Hooks, command};
 use coconsole_test_support::complete;
 
-static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
+mod common;
+use common::{exec_root_async, exec_root_sync, record, returned, take_calls};
 
 mod hooks {
     use coconsole::{CommandError, after, before, finally};
@@ -83,47 +72,28 @@ async fn async_leaf() -> String {
     "async-result".to_string()
 }
 
-fn returned(outcome: SyncOutcome) -> String {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected handler result")
-    };
-    *value.downcast::<String>().unwrap()
-}
-
 #[test]
 fn verifier_after_hook_probes() {
     // A. Empty hook set: handler unchanged.
     let set = Hooks::compose(|_| {}).unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(None, set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(take_calls(), ["handler"]);
 
     // B. Finally-only set: the finally hook runs after the handler (#208).
     let set = Hooks::compose(|hooks| hooks.register(hooks::cleanup::HOOK)).unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(None, set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(take_calls(), ["handler", "finally"]);
 
     // C. Single after hook.
     let set = Hooks::compose(|hooks| hooks.register(hooks::after_a::HOOK)).unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(None, set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(take_calls(), ["handler", "after_a"]);
@@ -138,12 +108,8 @@ fn verifier_after_hook_probes() {
         hooks.register(hooks::pass_b::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(None, set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(
@@ -160,11 +126,7 @@ fn verifier_after_hook_probes() {
         hooks.register(hooks::failing_async::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(async_leaf::COMMAND)
-        .unwrap();
-    let error = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
+    let error = complete(exec_root_async(None, set, async_leaf::COMMAND)).unwrap_err();
     assert_eq!(error.message(), "async before boom");
     assert_eq!(error.exit_code(), 2);
     assert_eq!(take_calls(), ["failing_async_before"]);
@@ -187,12 +149,8 @@ fn verifier_after_hook_probes() {
     // G. Sync path with only an async after hook: it is never polled (its body
     // would record on first poll) and the primary result is preserved.
     let set = Hooks::compose(|hooks| hooks.register(hooks::after_async::HOOK)).unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(execute_root(&app, None, ["tool"]).unwrap()),
+        returned(exec_root_sync(None, set, sync_leaf::COMMAND).unwrap()),
         "sync-result"
     );
     assert_eq!(take_calls(), ["handler"]);
@@ -205,12 +163,8 @@ fn verifier_after_hook_probes() {
         hooks.register(hooks::after_b::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
     assert_eq!(
-        returned(complete(execute_root_async(&app, None, ["tool"])).unwrap()),
+        returned(complete(exec_root_async(None, set, sync_leaf::COMMAND)).unwrap()),
         "sync-result"
     );
     assert_eq!(

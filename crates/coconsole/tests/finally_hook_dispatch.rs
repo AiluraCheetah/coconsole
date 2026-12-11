@@ -6,33 +6,21 @@
 //!
 //! One sequential test owns the recording static so scenarios cannot race.
 
-use std::sync::Mutex;
-
-use coconsole::__internal::{
-    SyncOutcome, execute_nested, execute_nested_async, execute_root, execute_root_async,
-};
-use coconsole::{Application, CommandError, Commands, FrozenServices, Hooks, Services, command};
+use coconsole::__internal::{SyncOutcome, execute_root, execute_root_async};
+use coconsole::{Application, Hooks};
 use coconsole_test_support::complete;
 
-static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
+mod common;
+use common::{
+    async_failing_leaf, async_leaf, exec_nested_async, exec_nested_sync, exec_root_async,
+    exec_root_sync, record, registry, returned, returned_result, sync_failing_leaf,
+    sync_injected_leaf, sync_leaf, take_calls,
+};
 
 mod hooks {
-    use coconsole::{CommandError, after, before, finally, service};
+    use coconsole::{CommandError, after, before, finally};
 
     use super::record;
-
-    #[service]
-    pub fn config() -> String {
-        "ready".to_string()
-    }
 
     #[before]
     pub fn failing_before() -> Result<(), CommandError> {
@@ -107,56 +95,6 @@ mod hooks {
     }
 }
 
-#[command]
-fn sync_leaf() -> String {
-    record("handler");
-    "sync-result".to_string()
-}
-
-#[command]
-async fn async_leaf() -> String {
-    record("handler");
-    "async-result".to_string()
-}
-
-#[command]
-fn sync_failing_leaf() -> Result<String, CommandError> {
-    record("handler");
-    Err(CommandError::invalid_usage("handler failed"))
-}
-
-#[command]
-async fn async_failing_leaf() -> Result<String, CommandError> {
-    record("handler");
-    Err(CommandError::general("async handler failed"))
-}
-
-#[command]
-fn sync_injected_leaf(config: String) -> String {
-    record("handler");
-    config
-}
-
-fn registry() -> FrozenServices {
-    let mut services = Services::new();
-    services.register(hooks::config::SERVICE).unwrap();
-    services.freeze()
-}
-
-fn returned(outcome: SyncOutcome) -> String {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected native handler result")
-    };
-    *value.downcast::<String>().unwrap()
-}
-
-fn returned_result(outcome: SyncOutcome) -> Result<String, CommandError> {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected native handler result")
-    };
-    *value.downcast::<Result<String, CommandError>>().unwrap()
-}
-
 #[test]
 fn finally_hook_dispatch_contract() {
     // A. Sync success: handler first, then finally hooks in reverse
@@ -167,12 +105,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .services(registry())
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let outcome = execute_root(&app, None, ["tool"]).unwrap();
+    let outcome = exec_root_sync(Some(registry()), set, sync_leaf::COMMAND).unwrap();
     assert_eq!(returned(outcome), "sync-result");
     assert_eq!(
         take_calls(),
@@ -186,11 +119,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_failing_leaf::COMMAND)
-        .unwrap();
-    let outcome = execute_root(&app, None, ["tool"]).unwrap();
+    let outcome = exec_root_sync(None, set, sync_failing_leaf::COMMAND).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "handler failed");
     assert_eq!(error.exit_code(), 2);
@@ -205,11 +134,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_injected_leaf::COMMAND)
-        .unwrap();
-    let error = execute_root(&app, None, ["tool"]).unwrap_err();
+    let error = exec_root_sync(None, set, sync_injected_leaf::COMMAND).unwrap_err();
     assert!(
         error.message().contains("no frozen service registry"),
         "unexpected error: {}",
@@ -228,11 +153,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let outcome = execute_root(&app, None, ["tool"]).unwrap();
+    let outcome = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap();
     assert_eq!(returned(outcome), "sync-result");
     assert_eq!(
         take_calls(),
@@ -252,11 +173,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_a::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_failing_leaf::COMMAND)
-        .unwrap();
-    let outcome = execute_root(&app, None, ["tool"]).unwrap();
+    let outcome = exec_root_sync(None, set, sync_failing_leaf::COMMAND).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "handler failed");
     assert_eq!(error.exit_code(), 2);
@@ -271,11 +188,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::async_finally_b::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(async_leaf::COMMAND)
-        .unwrap();
-    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(exec_root_async(None, set, async_leaf::COMMAND)).unwrap();
     assert_eq!(returned(outcome), "async-result");
     assert_eq!(
         take_calls(),
@@ -289,11 +202,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_a::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(async_failing_leaf::COMMAND)
-        .unwrap();
-    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(exec_root_async(None, set, async_failing_leaf::COMMAND)).unwrap();
     let error = returned_result(outcome).unwrap_err();
     assert_eq!(error.message(), "async handler failed");
     assert_eq!(error.exit_code(), 1);
@@ -308,11 +217,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::failing_finally::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(async_leaf::COMMAND)
-        .unwrap();
-    let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
+    let outcome = complete(exec_root_async(None, set, async_leaf::COMMAND)).unwrap();
     assert_eq!(returned(outcome), "async-result");
     assert_eq!(
         take_calls(),
@@ -333,11 +238,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let outcome = execute_root(&app, None, ["tool"]).unwrap();
+    let outcome = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap();
     assert_eq!(returned(outcome), "sync-result");
     assert_eq!(take_calls(), ["handler", "finally_c", "finally_a"]);
 
@@ -351,11 +252,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let error = execute_root(&app, None, ["tool"]).unwrap_err();
+    let error = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap_err();
     assert_eq!(error.message(), "before hook failed");
     assert_eq!(error.exit_code(), 1);
     assert_eq!(take_calls(), ["failing_before", "finally_c", "finally_a"]);
@@ -368,11 +265,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::async_finally_a::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(async_leaf::COMMAND)
-        .unwrap();
-    let error = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
+    let error = complete(exec_root_async(None, set, async_leaf::COMMAND)).unwrap_err();
     assert_eq!(error.message(), "async before hook failed");
     assert_eq!(
         take_calls(),
@@ -387,11 +280,7 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let error = execute_root(&app, None, ["tool"]).unwrap_err();
+    let error = exec_root_sync(None, set, sync_leaf::COMMAND).unwrap_err();
     assert!(
         error
             .message()
@@ -417,27 +306,13 @@ fn finally_hook_dispatch_contract() {
     assert_eq!(take_calls(), Vec::<String>::new());
 
     // N. Nested executors receive the same set and reverse-order contract.
-    let commands = Commands::compose(|commands| {
-        commands.register(sync_leaf::COMMAND);
-        commands.register(async_leaf::COMMAND);
-    })
-    .unwrap();
 
     let set = Hooks::compose(|hooks| {
         hooks.register(hooks::finally_a::HOOK);
         hooks.register(hooks::finally_c::HOOK);
     })
     .unwrap();
-    let outcome = execute_nested(
-        "tool",
-        &commands,
-        &[],
-        None,
-        Some(&set),
-        None,
-        ["tool", "sync-leaf"],
-    )
-    .unwrap();
+    let outcome = exec_nested_sync(None, set, sync_leaf::COMMAND, &["tool", "sync-leaf"]).unwrap();
     assert_eq!(returned(outcome), "sync-result");
     assert_eq!(take_calls(), ["handler", "finally_c", "finally_a"]);
 
@@ -446,14 +321,11 @@ fn finally_hook_dispatch_contract() {
         hooks.register(hooks::finally_a::HOOK);
     })
     .unwrap();
-    let outcome = complete(execute_nested_async(
-        "tool",
-        &commands,
-        &[],
+    let outcome = complete(exec_nested_async(
         None,
-        Some(&set),
-        None,
-        ["tool", "async-leaf"],
+        set,
+        async_leaf::COMMAND,
+        &["tool", "async-leaf"],
     ))
     .unwrap();
     assert_eq!(returned(outcome), "async-result");

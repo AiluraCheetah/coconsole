@@ -22,6 +22,11 @@ use coconsole_test_support::complete;
 #[cfg(feature = "tokio")]
 use coconsole::__internal::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
 
+mod common;
+#[cfg(feature = "tokio")]
+use common::outer_runtime;
+use common::returned;
+
 fn display_text(outcome: SyncOutcome) -> String {
     match outcome {
         SyncOutcome::Display(text) => text,
@@ -29,45 +34,85 @@ fn display_text(outcome: SyncOutcome) -> String {
     }
 }
 
-fn returned_string(outcome: SyncOutcome) -> String {
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected handler result, got {outcome:?}");
-    };
-    *value.downcast::<String>().unwrap()
+/// Shared display-fast-path assertions for the nested executors: help and
+/// version return display text without constructing services or running
+/// the handler, then one ordinary invocation constructs exactly once.
+fn assert_display_fast_path(
+    run: impl Fn(&[&str]) -> SyncOutcome,
+    builds: &AtomicUsize,
+    calls: &AtomicUsize,
+    expected: &str,
+) {
+    assert!(display_text(run(&["tool", "--help"])).contains("Usage: tool"));
+    assert!(display_text(run(&["tool", "show", "--help"])).contains("tool show"));
+    assert_eq!(
+        display_text(run(&["tool", "--version"])).trim(),
+        "tool 1.2.3"
+    );
+    assert_eq!(builds.load(Ordering::SeqCst), 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(returned(run(&["tool", "show"])), expected);
+    assert_eq!(builds.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-#[cfg(feature = "tokio")]
-fn outer_runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap()
+/// One isolated fast-path fixture: a counting service plus a `show`
+/// handler with fresh statics, generated per test so parallel tests
+/// never share counters.
+macro_rules! fast_path_show {
+    (sync, $ty:ident, $svc:ident, $base:expr, $fmt:literal) => {
+        mod declarations {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+
+            use coconsole::service;
+
+            pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+            pub struct $ty(pub u32);
+
+            #[service]
+            pub fn $svc() -> $ty {
+                $ty(BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + $base)
+            }
+        }
+
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        #[command]
+        fn show($svc: declarations::$ty) -> String {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            format!($fmt, $svc.0)
+        }
+    };
+    (async, $ty:ident, $svc:ident, $base:expr, $fmt:literal) => {
+        mod declarations {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+
+            use coconsole::service;
+
+            pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+            pub struct $ty(pub u32);
+
+            #[service]
+            pub async fn $svc() -> $ty {
+                $ty(BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + $base)
+            }
+        }
+
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        #[command]
+        async fn show($svc: declarations::$ty) -> String {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            format!($fmt, $svc.0)
+        }
+    };
 }
 
 #[test]
 fn sync_nested_display_constructs_no_services() {
-    mod declarations {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        use coconsole::service;
-
-        pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-        pub struct Repo(pub u32);
-
-        #[service]
-        pub fn repo() -> Repo {
-            Repo(BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + 1)
-        }
-    }
-
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    #[command]
-    fn show(repo: declarations::Repo) -> String {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        format!("repo:{}", repo.0)
-    }
+    fast_path_show!(sync, Repo, repo, 1, "repo:{}");
 
     let mut services = Services::new();
     services.register(declarations::repo::SERVICE).unwrap();
@@ -90,19 +135,8 @@ fn sync_nested_display_constructs_no_services() {
         .unwrap()
     };
 
-    assert!(display_text(run(&["tool", "--help"])).contains("Usage: tool"));
-    assert!(display_text(run(&["tool", "show", "--help"])).contains("tool show"));
     assert!(display_text(run(&["tool", "help", "show"])).contains("tool show"));
-    assert_eq!(
-        display_text(run(&["tool", "--version"])).trim(),
-        "tool 1.2.3"
-    );
-    assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
-
-    assert_eq!(returned_string(run(&["tool", "show"])), "repo:1");
-    assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 1);
-    assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+    assert_display_fast_path(run, &declarations::BUILDS, &CALLS, "repo:1");
 }
 
 #[test]
@@ -159,7 +193,7 @@ fn async_root_display_constructs_no_services() {
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 
     let outcome = complete(execute_root_async(&app, None, ["tool"])).unwrap();
-    assert_eq!(returned_string(outcome), "42");
+    assert_eq!(returned(outcome), "42");
     assert_eq!(declarations::DEPOT_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(declarations::BASE_BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(CALLS.load(Ordering::SeqCst), 1);
@@ -167,28 +201,7 @@ fn async_root_display_constructs_no_services() {
 
 #[test]
 fn async_nested_display_constructs_no_services() {
-    mod declarations {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        use coconsole::service;
-
-        pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-        pub struct Depot(pub u32);
-
-        #[service]
-        pub async fn depot() -> Depot {
-            Depot(BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + 40)
-        }
-    }
-
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    #[command]
-    async fn show(depot: declarations::Depot) -> String {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        format!("depot:{}", depot.0)
-    }
+    fast_path_show!(async, Depot, depot, 40, "depot:{}");
 
     let mut services = Services::new();
     services.register(declarations::depot::SERVICE).unwrap();
@@ -211,44 +224,12 @@ fn async_nested_display_constructs_no_services() {
         .unwrap()
     };
 
-    assert!(display_text(run(&["tool", "--help"])).contains("Usage: tool"));
-    assert!(display_text(run(&["tool", "show", "--help"])).contains("tool show"));
-    assert_eq!(
-        display_text(run(&["tool", "--version"])).trim(),
-        "tool 1.2.3"
-    );
-    assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
-
-    assert_eq!(returned_string(run(&["tool", "show"])), "depot:40");
-    assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 1);
-    assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+    assert_display_fast_path(run, &declarations::BUILDS, &CALLS, "depot:40");
 }
 
 #[test]
 fn parser_introspection_constructs_no_services() {
-    mod declarations {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        use coconsole::service;
-
-        pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-        pub struct Repo(pub u32);
-
-        #[service]
-        pub fn repo() -> Repo {
-            Repo(BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + 1)
-        }
-    }
-
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    #[command]
-    fn show(repo: declarations::Repo) -> String {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        format!("repo:{}", repo.0)
-    }
+    fast_path_show!(sync, Repo, repo, 1, "repo:{}");
 
     let mut services = Services::new();
     services.register(declarations::repo::SERVICE).unwrap();
@@ -287,7 +268,7 @@ fn parser_introspection_constructs_no_services() {
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 
     let outcome = execute_root(&app, None, ["tool"]).unwrap();
-    assert_eq!(returned_string(outcome), "repo:1");
+    assert_eq!(returned(outcome), "repo:1");
     assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(CALLS.load(Ordering::SeqCst), 1);
 }
@@ -349,7 +330,7 @@ fn tokio_root_display_starts_no_runtime_or_service() {
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 
     let outcome = execute_root_tokio(&app, None, ["tool"]).unwrap();
-    assert_eq!(returned_string(outcome), "40");
+    assert_eq!(returned(outcome), "40");
     assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 1);
     assert_eq!(CALLS.load(Ordering::SeqCst), 1);
 }
@@ -357,28 +338,7 @@ fn tokio_root_display_starts_no_runtime_or_service() {
 #[cfg(feature = "tokio")]
 #[test]
 fn tokio_nested_display_starts_no_runtime_or_service() {
-    mod declarations {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        use coconsole::service;
-
-        pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
-
-        pub struct Depot(pub u32);
-
-        #[service]
-        pub async fn depot() -> Depot {
-            Depot(BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + 40)
-        }
-    }
-
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    #[command]
-    async fn show(depot: declarations::Depot) -> String {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        format!("depot:{}", depot.0)
-    }
+    fast_path_show!(async, Depot, depot, 40, "depot:{}");
 
     let mut services = Services::new();
     services.register(declarations::depot::SERVICE).unwrap();
@@ -402,13 +362,6 @@ fn tokio_nested_display_starts_no_runtime_or_service() {
         .unwrap()
     };
 
-    assert!(display_text(run(&["tool", "--help"])).contains("Usage: tool"));
-    assert!(display_text(run(&["tool", "show", "--help"])).contains("tool show"));
-    assert_eq!(
-        display_text(run(&["tool", "--version"])).trim(),
-        "tool 1.2.3"
-    );
-
     outer_runtime().block_on(async {
         assert!(display_text(run(&["tool", "--help"])).contains("Usage: tool"));
         assert_eq!(
@@ -416,10 +369,5 @@ fn tokio_nested_display_starts_no_runtime_or_service() {
             "tool 1.2.3"
         );
     });
-    assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 0);
-    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
-
-    assert_eq!(returned_string(run(&["tool", "show"])), "depot:40");
-    assert_eq!(declarations::BUILDS.load(Ordering::SeqCst), 1);
-    assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+    assert_display_fast_path(run, &declarations::BUILDS, &CALLS, "depot:40");
 }

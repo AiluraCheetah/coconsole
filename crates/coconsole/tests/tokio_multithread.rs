@@ -5,6 +5,12 @@
 
 #![cfg(feature = "tokio-multithread")]
 
+mod common;
+use common::{
+    assert_help_inside_runtime, assert_nested_runtime_rejected, flavor, greet, plain, returned,
+    show,
+};
+
 use std::{
     process::ExitCode,
     sync::atomic::{AtomicUsize, Ordering},
@@ -14,30 +20,10 @@ use coconsole::{
     __internal::{SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio},
     Application, Commands, command,
 };
-use tokio::runtime::{Handle, RuntimeFlavor};
-
-fn flavor() -> &'static str {
-    match Handle::current().runtime_flavor() {
-        RuntimeFlavor::CurrentThread => "current_thread",
-        RuntimeFlavor::MultiThread => "multi_thread",
-        _ => "other",
-    }
-}
-
-fn outer_runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap()
-}
+use tokio::runtime::Handle;
 
 #[test]
 fn root_opt_in_creates_a_multi_thread_runtime() {
-    #[command]
-    async fn greet(#[arg] name: String) -> String {
-        format!("{name} on {}", flavor())
-    }
-
     let app = Application::new("tool")
         .tokio_multithread()
         .root(greet::COMMAND)
@@ -58,26 +44,13 @@ fn root_opt_in_creates_a_multi_thread_runtime() {
 
 #[test]
 fn root_without_opt_in_stays_on_current_thread() {
-    #[command]
-    async fn show() -> String {
-        flavor().to_owned()
-    }
-
     let app = Application::new("tool").root(show::COMMAND).unwrap();
     let outcome = execute_root_tokio(&app, None, ["tool"]).unwrap();
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected native handler result")
-    };
-    assert_eq!(*value.downcast::<String>().unwrap(), "current_thread");
+    assert_eq!(returned(outcome), "current_thread");
 }
 
 #[test]
 fn nested_opt_in_creates_a_multi_thread_runtime() {
-    #[command]
-    async fn show() -> String {
-        flavor().to_owned()
-    }
-
     let commands = Commands::compose(|commands| {
         commands.register(show::COMMAND);
     })
@@ -94,19 +67,11 @@ fn nested_opt_in_creates_a_multi_thread_runtime() {
         ["tool", "show"],
     )
     .unwrap();
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected native handler result")
-    };
-    assert_eq!(*value.downcast::<String>().unwrap(), "multi_thread");
+    assert_eq!(returned(outcome), "multi_thread");
 }
 
 #[test]
 fn nested_sync_leaf_keeps_the_synchronous_result_on_multi_thread() {
-    #[command]
-    fn plain() -> String {
-        "plain".to_owned()
-    }
-
     let commands = Commands::compose(|commands| {
         commands.register(plain::COMMAND);
     })
@@ -123,10 +88,7 @@ fn nested_sync_leaf_keeps_the_synchronous_result_on_multi_thread() {
         ["tool", "plain"],
     )
     .unwrap();
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected native handler result")
-    };
-    assert_eq!(*value.downcast::<String>().unwrap(), "plain");
+    assert_eq!(returned(outcome), "plain");
 }
 
 #[test]
@@ -143,15 +105,7 @@ fn multithread_entry_rejects_a_nested_runtime_without_polling() {
         .tokio_multithread()
         .root(greet::COMMAND)
         .unwrap();
-    outer_runtime().block_on(async {
-        let outcome = execute_root_tokio(&app, None, ["tool"]);
-        let error = outcome.expect_err("nested runtime must be rejected, not silently created");
-        assert!(
-            error.message().contains("already inside a Tokio runtime"),
-            "{error}"
-        );
-        assert_eq!(error.exit_code(), 1);
-    });
+    assert_nested_runtime_rejected(&app);
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 }
 
@@ -169,10 +123,7 @@ fn help_with_opt_in_inside_a_runtime_starts_no_runtime() {
         .tokio_multithread()
         .root(greet::COMMAND)
         .unwrap();
-    outer_runtime().block_on(async {
-        let outcome = execute_root_tokio(&app, None, ["tool", "--help"]).unwrap();
-        assert!(matches!(outcome, SyncOutcome::Display(text) if text.contains("tool")));
-    });
+    assert_help_inside_runtime(&app);
     assert_eq!(CALLS.load(Ordering::SeqCst), 0);
 }
 

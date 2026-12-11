@@ -5,20 +5,10 @@
 
 #![cfg(feature = "tokio")]
 
-use std::sync::Mutex;
+mod common;
+use common::{exec_root_tokio, record, returned, take_calls};
 
-use coconsole::__internal::{SyncOutcome, execute_root_tokio};
-use coconsole::{Application, Hooks, command};
-
-static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
+use coconsole::{Hooks, command};
 
 mod hooks {
     use coconsole::{CommandError, after};
@@ -57,14 +47,10 @@ fn tokio_path_runs_after_hooks_in_reverse_order_and_preserves_primary() {
         hooks.register(hooks::sync_second::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(leaf::COMMAND)
-        .unwrap();
-    let SyncOutcome::Returned(value) = execute_root_tokio(&app, None, ["tool"]).unwrap() else {
-        panic!("expected handler result")
-    };
-    assert_eq!(*value.downcast::<String>().unwrap(), "tokio-result");
+    assert_eq!(
+        returned(exec_root_tokio(None, set, leaf::COMMAND).unwrap()),
+        "tokio-result"
+    );
     assert_eq!(take_calls(), ["handler", "sync_second", "async_first"]);
 
     // A failing after hook (executed first in reverse order) neither
@@ -74,13 +60,9 @@ fn tokio_path_runs_after_hooks_in_reverse_order_and_preserves_primary() {
         hooks.register(hooks::failing::HOOK);
     })
     .unwrap();
-    let app = Application::new("tool")
-        .hooks(set)
-        .root(leaf::COMMAND)
-        .unwrap();
-    let SyncOutcome::Returned(value) = execute_root_tokio(&app, None, ["tool"]).unwrap() else {
-        panic!("expected handler result")
-    };
-    assert_eq!(*value.downcast::<String>().unwrap(), "tokio-result");
+    assert_eq!(
+        returned(exec_root_tokio(None, set, leaf::COMMAND).unwrap()),
+        "tokio-result"
+    );
     assert_eq!(take_calls(), ["handler", "failing", "sync_second"]);
 }

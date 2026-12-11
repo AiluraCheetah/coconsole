@@ -18,6 +18,7 @@ use std::{
 fn poll<F: Future>(f: &mut Pin<Box<F>>) -> Poll<F::Output> {
     f.as_mut().poll(&mut Context::from_waker(Waker::noop()))
 }
+mod common;
 fn run_string(
     commands: &coconsole::CommandSet,
     registry: Option<&coconsole::FrozenServices>,

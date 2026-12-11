@@ -2,7 +2,8 @@
 //! the registry, registry-only resolution (identity, optional, sync precheck,
 //! trait binding), and ExecutionContext explicitly not injected.
 
-use std::sync::Mutex;
+mod common;
+use common::{record, take_calls};
 
 use coconsole::__internal::ExecutionMode;
 use coconsole::{
@@ -10,16 +11,6 @@ use coconsole::{
     singleton,
 };
 use coconsole_test_support::complete_immediately;
-
-static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
 
 mod modes {
     use super::*;
