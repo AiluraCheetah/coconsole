@@ -275,7 +275,7 @@ output API is tracked here.
 | 06.02 | #10 | partial | Single internal pipeline in `text_output.rs` (#10): one normalization stage shared by the process and captured entry points, rendering delegated to one body; public output interface pending (06.03 streams landed on `Console` only) and typed values (06.08) pending |
 | 06.03 | #12 | implemented | `Streams` (stdin/stdout/stderr roles) behind `Console` with `with_streams` injection and `write_stdout`/`write_stderr`; shared harness (stream fixtures + bounded timeout) in the dev-only `coconsole-test-support` crate; `console_streams` target extended to 13 cases |
 | 06.04 | - | pending | `#[cli]` rename first (see Naming constraint); prompt provider deferred to Stage 12 |
-| 06.05 | - | partial | Text rendering exists; routing table content is this substage's recorded deliverable |
+| 06.05 | #14 | partial | Recording: routing table (level × mode × result) in SPEC-16 (#14). Text mode implemented: `MessageLevel` + `Console::message`/`info`/`warning`/`error` to stderr, terminate-exactly-once behind the `text_output` helper shared with primary/secondary diagnostics; `console_streams` target carries the per-level routing/termination cases. Machine cells recorded (fold into the error document; suppressed on success) and deferred with their tests to 06.13/ADR-15 + P1 mode API |
 | 06.06 | - | pending | SPEC-16 mapping recorded above |
 | 06.07 | - | pending | SPEC-16 mapping recorded above |
 | 06.08 | - | pending | Defect open: typed value erased before rendering (see Current state) |
