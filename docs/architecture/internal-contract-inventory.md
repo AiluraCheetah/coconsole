@@ -22,7 +22,7 @@ re-exported (`:81-126`) plus 11 defined locally (`:128-294`).
 | `lib.rs:87-93` | `AsyncAdapter`, `GlobalFlags`, `SyncAdapter`, `SyncOutcome`, `execute_nested[_async]`, `execute_root[_async]`, `generated_globals`, `generated_invocation_context`, `missing_service_registry`, `resolve_service_error`, `take_globals`, `validate_sync_handler`; tokio-only: `TokioFlavor`, `execute_nested_tokio`, `execute_root_tokio` |
 | `lib.rs:94-98` | `PreparedValueFlag`, `bind_value_flag`, `prepare_value_flag`, `validate_flag_rules`; `AsyncHookAdapter`, `HookDescriptor`, `SyncHookAdapter`, `generated_hook`; `Invocation`, `ParseOutcome`, `Parser` |
 | `lib.rs:99-107` | core command/metadata types and `CommandError` |
-| `lib.rs:109-126` | `invoke_native[_async]`, `normalize_native_return`, `render_text`; 29 container names; capability/lifecycle types; `CommandOutcome`, `CommandResult` |
+| `lib.rs:109-126` | `invoke_native`, `invoke_native_async`, `normalize_native_return`, `render_text`; container (29): `CaptureConstructorFailure`, `ConstructorFailureValue`, `ConstructorMode`, `DependencyKind`, `DependencyOwnership`, `DependencyRequest`, `EraseErrorMessage`, `EraseErrorPayload`, `ErasedAsyncServiceInvoker`, `ErasedErrorValue`, `ErasedInvokeError`, `ErasedServiceInvoker`, `FrozenServices`, `ResolveError`, `ServiceDescriptor`, `ServiceIdentity`, `ServiceIdentityRef`, `ServiceLifetime`, `TypedAsyncServiceInvoker`, `TypedInvokeError`, `TypedServiceInvoker`, `erase_binding`, `erase_binding_async`, `erase_binding_none`, `erase_dependency_error`, `erase_error`, `erase_trait_resolution_error`, `generated_binding`, `generated_binding_with_async`; capability: `Availability`, `Capability`, `CapabilityBoundary`; lifecycle: `AsyncHook`, `CancellationToken`, `ExecutionContext`, `HookDeclaration`, `HookKind`, `HookMetadata`, `LifecyclePhase`, `SecondaryFailure`, `SyncHook`; `CommandOutcome`, `CommandResult` |
 | `lib.rs:128-294` (local) | `ArgumentGroup<T>` (`bind` `:146`, `inputs` `:141`), `generated_args` `:156`, `required_positional` `:164`, `FlagInput` enum `:172`, `flag_switch` `:183`, `required_flag` `:194`, `optional_flag` `:209`, `defaulted_flag` `:226`, `repeatable_flag` `:245`, `optional_repeatable_flag` `:269`, `defaulted_repeatable_flag` `:283` |
 
 ## 2. Macro emission map
@@ -39,7 +39,7 @@ builds the (possibly aliased) absolute facade path. Callers:
 | Handler adapter (`inputs.rs:493-535,607,642-707`) | `ServiceIdentity`, `resolve_service_error`, `erase_trait_resolution_error`, `missing_service_registry`, `take_globals`, `validate_sync_handler`, `Invocation`, `FrozenServices`, `CancellationToken`, `invoke_native` (`:707`), `invoke_native_async` (`:684`). Adapter signatures are spelled inline, **not** via the `SyncAdapter`/`AsyncAdapter` type names |
 | `#[console]` (`console.rs:53`) | `declare_console_globals` |
 | `#[before/after/finally]` (`hook.rs:83-153,220-316,465`) | `HookKind`, `HookMetadata`, `SyncHook`/`AsyncHook`, `HookDeclaration`, `SyncInvoker`/`AsyncInvoker`, `HookDescriptor`, `generated_hook`, `ExecutionMode`, `ServiceIdentity`, `resolve_service_error`, `erase_trait_resolution_error`, `missing_service_registry`, `FrozenServices`, `CancellationToken`, `validate_sync_handler`, `CommandError` |
-| `#[service]`/`#[singleton]` (`service.rs:127-645`) | `DependencyOwnership`, `DependencyRequest`, `ServiceIdentity`, `ConstructorMode`, `erase_trait_resolution_error`, `ErasedInvokeError`, `erase_dependency_error`, `TypedInvokeError`, `ErasedErrorValue`, `Typed[Async]ServiceInvoker`, `Erased[Async]ServiceInvoker`, `CaptureConstructorFailure`, `ConstructorFailureValue`, `erase_binding[_async|_none]`, `ResolveError`, `ServiceDescriptor`, `ServiceLifetime`, `generated_binding[_with_async]`, `EraseErrorMessage/Payload` |
+| `#[service]`/`#[singleton]` (`service.rs:127-645`) | `DependencyOwnership`, `DependencyRequest`, `ServiceIdentity`, `ConstructorMode`, `erase_trait_resolution_error`, `ErasedInvokeError`, `erase_dependency_error`, `TypedInvokeError`, `ErasedErrorValue`, `Typed[Async]ServiceInvoker`, `Erased[Async]ServiceInvoker`, `CaptureConstructorFailure`, `ConstructorFailureValue`, `erase_binding`, `erase_binding_async`, `erase_binding_none`, `ResolveError`, `ServiceDescriptor`, `ServiceLifetime`, `generated_binding[_with_async]`, `EraseErrorMessage/Payload` |
 | `#[services]`/`#[commands]`/`#[hooks]`/`app!`/`compose_*` (`container.rs:132-382`) | **No `__internal` emission** — public facade paths only (`#facade::Services`, `#facade::Commands`, `#facade::Hooks`, `compose_services!`/`compose_hooks!`) |
 
 **Parity:** ~68 of the 113 defined names are emitted by macros (the
@@ -51,8 +51,13 @@ facade-internal ABI used by the facade itself, not by generated code:
 `root_descriptor`, `project_global_options`, `PreparedValueFlag`/
 `prepare_value_flag`/`bind_value_flag`, `validate_command_spellings`,
 `CommandSpellingCollision`, `normalize_native_return`, `render_text`,
-`CommandOutcome`/`CommandResult`, capability and lifecycle types,
-`erase_error`, and related container names. Both sets are pinned
+`CommandOutcome`/`CommandResult`, capability types (`Availability`,
+`Capability`, `CapabilityBoundary`), facade-only lifecycle types
+(`ExecutionContext`, `LifecyclePhase`, `SecondaryFailure`),
+`erase_error`, and related container names. (Other lifecycle types —
+`HookKind`, `HookMetadata`, `HookDeclaration`, `SyncHook`,
+`AsyncHook`, `CancellationToken` — are emitted by the hook macro and
+handler adapters, see §2.) Both sets are pinned
 (§4); the split matters because the facade-internal set may change
 without touching generated code, while the emitted set cannot.
 
@@ -95,14 +100,17 @@ without touching generated code, while the emitted set cannot.
 
 ### Typed-value erasure points (06.08 risk)
 
-1. Adapter return: `SyncAdapter`/`AsyncAdapter` yield
-   `Box<dyn Any>` (`execution.rs:57,72`), wrapped as
+1. Native invocation in the generated adapter body:
+   `invoke_native`/`invoke_native_async`
+   (`inputs.rs:707`/`inputs.rs:684`; `text_output.rs:42,55`) check
+   the pre-handler `TypeId` whitelist `native_return_renderer`
+   (`text_output.rs:66`) — only `()`, `String`, `ExitCode`, and
+   `CommandResult` of those (D27/D28) — and box the value. First
+   type-erasure.
+2. Adapter return: the generated adapter returns that
+   `Box<dyn Any>` (`SyncAdapter`/`AsyncAdapter`,
+   `execution.rs:57,72`); dispatch wraps it as
    `SyncOutcome::Returned` (`execution.rs:248`; `dispatch.rs:377,390`).
-   First type-erasure.
-2. `invoke_native`/`invoke_native_async` (`text_output.rs:42,55`):
-   pre-handler `TypeId` whitelist `native_return_renderer` (`:66`)
-   admits only `()`, `String`, `ExitCode`, and
-   `CommandResult` of those (D27/D28), then boxes the value.
 3. `normalize_native_return(Box<dyn Any>) -> CommandOutcome<String>`
    (`text_output.rs:33`).
 4. `normalize_sync_outcome -> CommandOutcome<String>`
@@ -110,8 +118,9 @@ without touching generated code, while the emitted set cannot.
 5. `render_text_with_secondary(CommandOutcome<String>, …)`
    (`text_output.rs:183`); everything typed is `String` by here.
 
-Highest-risk signatures for 06.08, in order: (1) the adapter types,
-(2) `invoke_native[_async]` + the whitelist, (3)
+Highest-risk signatures for 06.08, in order: (1)
+`invoke_native[_async]` + the whitelist in the generated adapter,
+(2) the adapter types, (3)
 `normalize_sync_outcome` → `render_text_with_secondary`. Runner-up:
 `GlobalFlags.bind -> Box<dyn Any>` + `take_globals` downcast.
 
@@ -120,8 +129,11 @@ Highest-risk signatures for 06.08, in order: (1) the adapter types,
 ### Macro emission (generated call sites)
 
 Harness `crates/coconsole-macros/tests/run-fixtures.py:16-75` builds
-each fixture as a downstream binary under `coconsole`/`renamed`/
-`renamed_facade` aliases (proving `facade_path` aliasing); fail
+fixtures as downstream binaries with per-fixture alias coverage:
+`consumer.rs` under `coconsole` and `renamed`, most others under
+`renamed`, `descriptor.rs` under `renamed_facade` only
+(`run-fixtures.py:81-96`) — not every fixture under every alias.
+Fail
 fixtures pin exact diagnostics `(message, line, span)`.
 Pass: `consumer.rs` (all surfaces), `signature.rs`, `descriptor.rs`,
 `descriptor-hooks.rs`, `hook-adapters.rs`, `command.rs`, `service.rs`,
@@ -165,8 +177,8 @@ These ABI names had **no by-name regression test** (grep-verified);
 | `invoke_native` | supported return boxes; unsupported rejected **before** the handler runs (D28 guard) |
 | `invoke_native_async` | same, async path |
 | `PreparedValueFlag` | type named; `bind` uses decoded default when absent, explicit value wins, repeat rejected |
-| `CommandSpellingCollision` | type named; fields name the shared spelling and both declarations |
-| `generated_globals` | construction pairs inputs with the generated binder |
+| `CommandSpellingCollision` | type named; distinct declared names sharing one spelling pin `spelling`/`first`/`second` |
+| `generated_globals` | signature construction pin only (fields are crate-private; pairing is covered by macro fixtures, not this pin) |
 | `take_globals` | downcast success; `None` and wrong-type errors pinned |
 | `missing_service_registry` | exact general-failure message pinned |
 | `resolve_service_error` | message preserved; resolution error kept as `CommandError` source |

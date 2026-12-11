@@ -52,11 +52,8 @@ fn invoke_native_boxes_supported_return_into_the_erasure_chain() {
 fn invoke_native_async_rejects_unsupported_return_before_handler_future() {
     let ran = Cell::new(false);
     let result = complete(invoke_native_async(|| {
-        let flag = &ran;
-        async move {
-            flag.set(true);
-            Ok(17_u16)
-        }
+        ran.set(true);
+        async move { Ok(17_u16) }
     }));
     let error = result.expect_err("unsupported return must fail");
     assert!(!ran.get());
@@ -120,10 +117,10 @@ fn bind_globals(_input: &Invocation) -> Result<Box<dyn Any>, CommandError> {
 }
 
 #[test]
-fn generated_globals_pairs_inputs_with_the_generated_binder() {
+fn generated_globals_constructs_by_signature() {
     let globals: GlobalFlags = generated_globals(&[], bind_globals);
-    // GlobalFlags is opaque outside the facade; construction with the
-    // generated binder signature is the pin.
+    // Signature pin only: GlobalFlags fields are crate-private, so
+    // pairing cannot be observed from here (macro fixtures cover it).
     let _ = globals;
 }
 
@@ -165,21 +162,24 @@ fn resolve_service_error_preserves_message_and_source() {
 
 #[test]
 fn spelling_collision_names_the_shared_spelling() {
-    // CommandSpellingCollision is pinned by name: validate returns it
-    // and its fields identify the duplicated spelling.
-    let metadata = |name: &'static str| {
+    // CommandSpellingCollision is pinned by name: distinct declared
+    // names sharing one effective spelling identify both declarations.
+    let metadata = |declared: &'static str, effective: &'static str| {
         CommandMetadata::new(
-            CommandIdentity::new(CommandName::new(name), CommandName::new(name), &[]),
+            CommandIdentity::new(CommandName::new(declared), CommandName::new(effective), &[]),
             SchemaVersion::new(1),
             &[],
         )
     };
-    let scope = [metadata("build"), metadata("build")];
+    let scope = [
+        metadata("build-project", "build"),
+        metadata("inspect-project", "build"),
+    ];
     let collision: CommandSpellingCollision<'_> =
         validate_command_spellings(&scope).expect_err("duplicate spelling must fail");
     assert_eq!(collision.spelling.as_str(), "build");
-    assert_eq!(collision.first.as_str(), "build");
-    assert_eq!(collision.second.as_str(), "build");
+    assert_eq!(collision.first.as_str(), "build-project");
+    assert_eq!(collision.second.as_str(), "inspect-project");
 
     validate_command_spellings(&scope[..1]).expect("single declaration is valid");
 }

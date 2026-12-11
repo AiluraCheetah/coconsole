@@ -69,3 +69,10 @@ workspace checks per `docs/quality.md`.
   draft head: Socket pending, policy/triage skipping. Maintainer
   next: set issue `status:ready`, apply the two PR labels, then
   mark PR ready and re-verify checks on that SHA.
+- L9: Review feedback addressed after per-change approval: 7
+  CodeRabbit Minor threads + 1 Kody Bug/medium thread, each
+  independently verified against local code (export listing, table
+  pipe, lifecycle emitted/facade-only split, erasure order, fixture
+  alias coverage, collision fields, globals signature wording,
+  async closure-evaluation pin). One consolidated commit follows
+  this entry; focused tests, clippy, and rumdl re-run before push.
