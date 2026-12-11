@@ -220,3 +220,12 @@ fn a_blocked_read_does_not_complete_within_the_harness_timeout() {
     });
     assert_eq!(line, None);
 }
+
+#[test]
+#[should_panic(expected = "panicked or exited without sending")]
+fn a_panicked_worker_is_not_mistaken_for_a_timeout() {
+    // A worker that panics on the very call a timeout assertion is
+    // bounding must fail loudly, not surface as the same `None` a
+    // genuine deadline produces.
+    let _ = complete_within(Duration::from_secs(5), || panic!("worker boom"));
+}

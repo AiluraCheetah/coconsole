@@ -42,8 +42,14 @@ pub fn complete<F: Future>(future: F) -> F::Output {
 }
 
 /// Runs `work` on a spawned thread and returns its result if it
-/// completes within `timeout`; returns `None` when the deadline
-/// passes (or the worker exits without producing a value).
+/// completes within `timeout`; returns `None` only when the deadline
+/// passes while the worker is still running.
+///
+/// A worker that panics (or otherwise exits without producing a
+/// value) disconnects the channel and makes this function panic
+/// instead of returning `None`: a panicked worker must never be
+/// mistaken for a genuine timeout, or a blocked-read assertion could
+/// pass while the code under test actually failed.
 ///
 /// This is the timeout that bounds blocking stream reads in tests:
 /// a read on an open pipe with no data blocks indefinitely (Stage 06
@@ -59,7 +65,13 @@ pub fn complete_within<T: Send + 'static>(
     std::thread::spawn(move || {
         let _ = sender.send(work());
     });
-    receiver.recv_timeout(timeout).ok()
+    match receiver.recv_timeout(timeout) {
+        Ok(value) => Some(value),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("complete_within worker panicked or exited without sending a result")
+        }
+    }
 }
 
 /// An in-memory output sink whose contents stay observable after it
