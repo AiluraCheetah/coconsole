@@ -1,4 +1,4 @@
-# ADR-28: Noninteractive Console reads
+# ADR-29: Noninteractive Console reads
 
 ## Status
 
