@@ -13,8 +13,8 @@
 //! terminated by the pipeline helper in `text_output`, under the
 //! stderr role's lock like every other facade call. Terminal
 //! detection (06.06) is captured into a snapshot at composition and
-//! carried beside the streams; styling stays with 06.07 behind the
-//! same facade.
+//! carried beside the streams; styling (06.07, #16) decides per
+//! stream from that snapshot under the D34 precedence.
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -137,12 +137,92 @@ pub enum MessageLevel {
     Error,
 }
 
+/// The styling policy a [`Console`] carries, supplied at
+/// composition (SPEC-16, substage 06.07 / #16; decision D34).
+///
+/// This is the facade-local explicit override: where it sits in the
+/// precedence chain is decided here, but the invocation-level mode
+/// API it will eventually be wired into belongs to P1, so
+/// [`ColorChoice::Machine`] is a composition-time staging flag —
+/// it guarantees this facade never styles, exactly as machine mode
+/// requires, without pretending to be the mode API itself.
+///
+/// Precedence, highest first (D34): machine >
+/// `CLICOLOR_FORCE`/`FORCE_COLOR` > explicit override (`Always` /
+/// `Never`) > `NO_COLOR` > `CLICOLOR`/`TERM` > stream capability.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub enum ColorChoice {
+    /// No explicit override: the captured environment and the
+    /// stream's terminal flag decide.
+    #[default]
+    Auto,
+    /// Explicit override on: style whenever nothing above it in the
+    /// precedence chain says otherwise.
+    Always,
+    /// Explicit override off: never style, unless a force variable
+    /// above it in the chain says otherwise.
+    Never,
+    /// Machine mode, facade-local staging (see the type docs):
+    /// never style, whatever the environment says.
+    Machine,
+}
+
+/// Decides, for one output stream, whether the facade styles text
+/// written to it: the D34 precedence over the captured snapshot and
+/// the facade's [`ColorChoice`]. Pure over its inputs — the
+/// environment was read once into the snapshot at composition
+/// (06.06), so nothing here touches process globals.
+///
+/// Within the force slot, `CLICOLOR_FORCE` is consulted first: a
+/// value other than `"0"` forces styling on. `CLICOLOR_FORCE="0"`
+/// forces nothing and falls through; then a present `FORCE_COLOR`
+/// decides the slot outright (`"0"` forces off — above even an
+/// explicit `Always` — any other value, including empty, forces
+/// on). Below the force slot, a present `NO_COLOR` (any value,
+/// including empty) forces off, `CLICOLOR="0"` and `TERM="dumb"`
+/// force off, and everything else falls through to the stream's
+/// terminal flag.
+fn styling_decision(
+    capabilities: &TerminalCapabilities,
+    choice: ColorChoice,
+    stream_is_terminal: bool,
+) -> bool {
+    // Machine mode outranks every other signal, force variables
+    // included: styling must never run in machine mode (D34).
+    if choice == ColorChoice::Machine {
+        return false;
+    }
+    let environment = capabilities.environment();
+    if environment
+        .clicolor_force()
+        .is_some_and(|value| value != "0")
+    {
+        return true;
+    }
+    if let Some(force_color) = environment.force_color() {
+        return force_color != "0";
+    }
+    match choice {
+        ColorChoice::Always => return true,
+        ColorChoice::Never => return false,
+        ColorChoice::Auto | ColorChoice::Machine => {}
+    }
+    if environment.no_color().is_some() {
+        return false;
+    }
+    if environment.clicolor() == Some("0") || environment.term() == Some("dumb") {
+        return false;
+    }
+    stream_is_terminal
+}
+
 /// The environment values styling needs, captured once at
 /// composition: `NO_COLOR`, `TERM`, `CLICOLOR`, `CLICOLOR_FORCE` and
 /// `FORCE_COLOR` (SPEC-16, substage 06.06 / #15).
 ///
 /// Each value is the variable's raw value; precedence over them is
-/// decided by styling (06.07), not here. `None` means the variable
+/// decided by styling (06.07, `styling_decision`), not here.
+/// `None` means the variable
 /// was absent — or, on the process path, was not valid Unicode —
 /// while `Some("")` is a present-but-empty variable and stays
 /// distinct from absent, because presence itself carries meaning
@@ -296,7 +376,7 @@ impl TerminalCapabilities {
 /// Composed console facade: the handler-facing owner of the
 /// framework's terminal streams, capability snapshot and terminal
 /// snapshot (SPEC-16, substage 06.04 / #13; terminal snapshot
-/// 06.06 / #15).
+/// 06.06 / #15; styling 06.07 / #16).
 ///
 /// `Console` is concrete rather than generic over its streams so
 /// handler signatures name one type no matter which sources and
@@ -332,9 +412,10 @@ pub struct Console {
 }
 
 struct ConsoleInner {
-    streams: Streams,
+    streams: Arc<Streams>,
     capabilities: Vec<CapabilityBoundary>,
     terminal_capabilities: TerminalCapabilities,
+    color_choice: ColorChoice,
 }
 
 impl Console {
@@ -403,7 +484,12 @@ impl Console {
         streams: Streams,
         capabilities: Vec<CapabilityBoundary>,
     ) -> Self {
-        Self::compose(streams, capabilities, TerminalCapabilities::default())
+        Self::compose(
+            streams,
+            capabilities,
+            TerminalCapabilities::default(),
+            ColorChoice::Auto,
+        )
     }
 
     /// Creates a `Console` over an injected set of stream roles plus
@@ -418,19 +504,51 @@ impl Console {
         streams: Streams,
         terminal_capabilities: TerminalCapabilities,
     ) -> Self {
-        Self::compose(streams, Vec::new(), terminal_capabilities)
+        Self::compose(
+            streams,
+            Vec::new(),
+            terminal_capabilities,
+            ColorChoice::Auto,
+        )
+    }
+
+    /// Derives a facade sharing this one's streams and snapshots,
+    /// with the given styling policy ([`ColorChoice`]) instead.
+    ///
+    /// This is the explicit-override composition point (06.07):
+    /// the choice takes its D34 precedence slot here — below the
+    /// force variables, above `NO_COLOR` — and
+    /// [`ColorChoice::Machine`] stages machine mode until the P1
+    /// mode API wires invocation-level modes into the facade.
+    /// Streams and snapshots are shared, not rebound; clones of
+    /// the original keep the original choice.
+    #[must_use]
+    pub fn with_color_choice(self, color_choice: ColorChoice) -> Self {
+        if color_choice == self.inner.color_choice {
+            return self;
+        }
+        Self {
+            inner: Arc::new(ConsoleInner {
+                streams: Arc::clone(&self.inner.streams),
+                capabilities: self.inner.capabilities.clone(),
+                terminal_capabilities: self.inner.terminal_capabilities.clone(),
+                color_choice,
+            }),
+        }
     }
 
     fn compose(
         streams: Streams,
         capabilities: Vec<CapabilityBoundary>,
         terminal_capabilities: TerminalCapabilities,
+        color_choice: ColorChoice,
     ) -> Self {
         Self {
             inner: Arc::new(ConsoleInner {
-                streams,
+                streams: Arc::new(streams),
                 capabilities,
                 terminal_capabilities,
+                color_choice,
             }),
         }
     }
@@ -464,6 +582,38 @@ impl Console {
     /// [`with_streams_and_terminal_capabilities`](Console::with_streams_and_terminal_capabilities).
     pub fn terminal_capabilities(&self) -> &TerminalCapabilities {
         &self.inner.terminal_capabilities
+    }
+
+    /// The styling policy this facade was composed with
+    /// ([`ColorChoice::Auto`] unless derived via
+    /// [`with_color_choice`](Console::with_color_choice)).
+    pub fn color_choice(&self) -> ColorChoice {
+        self.inner.color_choice
+    }
+
+    /// Whether the stdout role would be styled under the D34
+    /// precedence: for callers deciding whether to emit their own
+    /// ANSI on [`write_stdout`](Console::write_stdout). The facade
+    /// itself styles no stdout writes — raw writes stay verbatim
+    /// and framed messages go to stderr (see
+    /// [`stderr_styled`](Console::stderr_styled)).
+    pub fn stdout_styled(&self) -> bool {
+        styling_decision(
+            &self.inner.terminal_capabilities,
+            self.inner.color_choice,
+            self.inner.terminal_capabilities.stdout_is_terminal(),
+        )
+    }
+
+    /// Whether text the facade writes to stderr is styled (ANSI
+    /// emitted) under the D34 precedence for the stderr role.
+    /// [`message`](Console::message) consults exactly this.
+    pub fn stderr_styled(&self) -> bool {
+        styling_decision(
+            &self.inner.terminal_capabilities,
+            self.inner.color_choice,
+            self.inner.terminal_capabilities.stderr_is_terminal(),
+        )
     }
 
     /// Reads one line from stdin, appending it to `buf`.
@@ -521,13 +671,22 @@ impl Console {
     /// single blank line. This termination policy covers messages
     /// only; native-return termination is a separate policy.
     ///
+    /// When the stderr role is styled under the D34 precedence
+    /// (06.07, [`stderr_styled`](Console::stderr_styled)), the
+    /// message text is wrapped in the level's ANSI color (info
+    /// cyan, warning yellow, error red) and reset before the
+    /// terminator; otherwise the text passes through plain, exactly
+    /// as before styling. Raw [`write_stderr`](Console::write_stderr)
+    /// is never styled or stripped: it stays verbatim.
+    ///
     /// # Errors
     ///
     /// Propagates the injected stderr sink's `io` error unchanged,
     /// whether it fails while writing or while flushing.
     pub fn message(&self, level: MessageLevel, text: &str) -> io::Result<()> {
+        let styled = self.stderr_styled();
         let mut stderr = lock(&self.inner.streams.stderr);
-        crate::text_output::write_text_message(&mut *stderr, level, text)?;
+        crate::text_output::write_text_message(&mut *stderr, level, text, styled)?;
         stderr.flush()
     }
 
@@ -566,5 +725,108 @@ impl Default for Console {
     /// Equivalent to [`Console::new`]: the process streams.
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn capabilities(
+        terminal: bool,
+        no_color: Option<&str>,
+        term: Option<&str>,
+        clicolor: Option<&str>,
+        clicolor_force: Option<&str>,
+        force_color: Option<&str>,
+    ) -> TerminalCapabilities {
+        TerminalCapabilities::new(
+            terminal,
+            terminal,
+            terminal,
+            TerminalEnvironment::new(
+                no_color.map(str::to_owned),
+                term.map(str::to_owned),
+                clicolor.map(str::to_owned),
+                clicolor_force.map(str::to_owned),
+                force_color.map(str::to_owned),
+            ),
+        )
+    }
+
+    fn decide(capabilities: &TerminalCapabilities, choice: ColorChoice, terminal: bool) -> bool {
+        styling_decision(capabilities, choice, terminal)
+    }
+
+    #[test]
+    fn machine_mode_never_styles_even_with_every_force_variable_set() {
+        let caps = capabilities(
+            true,
+            Some(""),
+            Some("xterm-256color"),
+            Some("1"),
+            Some("1"),
+            Some("3"),
+        );
+        assert!(!decide(&caps, ColorChoice::Machine, true));
+        assert!(!decide(&caps, ColorChoice::Machine, false));
+    }
+
+    #[test]
+    fn force_variables_beat_override_no_color_and_a_pipe() {
+        // CLICOLOR_FORCE non-"0" forces on above Never, NO_COLOR
+        // and a non-terminal stream.
+        let caps = capabilities(false, Some(""), None, None, Some("1"), None);
+        assert!(decide(&caps, ColorChoice::Never, false));
+        // FORCE_COLOR non-"0" likewise.
+        let caps = capabilities(false, Some("1"), None, None, None, Some("2"));
+        assert!(decide(&caps, ColorChoice::Never, false));
+    }
+
+    #[test]
+    fn clicolor_force_zero_falls_through_to_force_color() {
+        // "0" forces nothing from CLICOLOR_FORCE; FORCE_COLOR then
+        // decides the slot.
+        let caps = capabilities(false, None, None, None, Some("0"), Some("1"));
+        assert!(decide(&caps, ColorChoice::Auto, false));
+        let caps = capabilities(false, None, None, None, Some("0"), Some("0"));
+        assert!(!decide(&caps, ColorChoice::Always, false));
+    }
+
+    #[test]
+    fn force_color_zero_forces_off_above_an_explicit_always() {
+        let caps = capabilities(true, None, None, None, None, Some("0"));
+        assert!(!decide(&caps, ColorChoice::Always, true));
+    }
+
+    #[test]
+    fn explicit_override_beats_no_color_clicolor_term_and_pipe_state() {
+        let caps = capabilities(false, Some(""), Some("dumb"), Some("0"), None, None);
+        assert!(decide(&caps, ColorChoice::Always, false));
+        let caps = capabilities(true, None, None, None, None, None);
+        assert!(!decide(&caps, ColorChoice::Never, true));
+    }
+
+    #[test]
+    fn no_color_presence_alone_forces_off() {
+        // Present-but-empty NO_COLOR is still present (06.06).
+        let caps = capabilities(true, Some(""), None, None, None, None);
+        assert!(!decide(&caps, ColorChoice::Auto, true));
+    }
+
+    #[test]
+    fn clicolor_zero_and_term_dumb_force_off_below_no_color() {
+        let caps = capabilities(true, None, None, Some("0"), None, None);
+        assert!(!decide(&caps, ColorChoice::Auto, true));
+        let caps = capabilities(true, None, Some("dumb"), None, None, None);
+        assert!(!decide(&caps, ColorChoice::Auto, true));
+    }
+
+    #[test]
+    fn the_stream_terminal_flag_is_the_last_signal() {
+        let caps = capabilities(true, None, Some("xterm"), Some("1"), None, None);
+        assert!(decide(&caps, ColorChoice::Auto, true));
+        // CLICOLOR="1" does not force onto a pipe: capability wins.
+        assert!(!decide(&caps, ColorChoice::Auto, false));
     }
 }

@@ -185,6 +185,16 @@ fn write_terminated_message(stderr: &mut impl Write, text: &str) -> io::Result<(
     Ok(())
 }
 
+/// SGR color prefix per message level (06.07, #16): the styling
+/// the facade renderer adds when the stderr role is styled.
+fn level_color(level: MessageLevel) -> &'static str {
+    match level {
+        MessageLevel::Info => "\x1b[36m",
+        MessageLevel::Warning => "\x1b[33m",
+        MessageLevel::Error => "\x1b[31m",
+    }
+}
+
 /// Routes one text message by level and writes it, terminated once,
 /// to the diagnostics sink (06.05, SPEC-16 routing table).
 ///
@@ -193,14 +203,29 @@ fn write_terminated_message(stderr: &mut impl Write, text: &str) -> io::Result<(
 /// primary-results sink is never touched. Machine-mode disposition
 /// (folding into the versioned error document) is recorded in the
 /// SPEC-16 table and implemented with 06.13, alongside the mode API
-/// that selects it — there is no mode to switch on yet.
+/// that selects it — the facade-local `Machine` styling choice
+/// (06.07) already guarantees no ANSI is emitted on this path.
+///
+/// When `styled` is set (the facade's D34 decision for the stderr
+/// role), the text is wrapped in the level color and reset before
+/// the single terminator; an empty (or newline-only) message stays
+/// a plain blank line, with no escape codes around nothing.
 pub(crate) fn write_text_message(
     stderr: &mut impl Write,
     level: MessageLevel,
     text: &str,
+    styled: bool,
 ) -> io::Result<()> {
-    match level {
-        MessageLevel::Info | MessageLevel::Warning | MessageLevel::Error => {}
+    if styled {
+        let core = text.strip_suffix('\n').unwrap_or(text);
+        // A core of only line breaks styles nothing: no escape
+        // codes around blank lines (covers "\n\n", "\r\n", ...).
+        if !core.chars().all(|c| c == '\n' || c == '\r') {
+            stderr.write_all(level_color(level).as_bytes())?;
+            stderr.write_all(core.as_bytes())?;
+            stderr.write_all(b"\x1b[0m")?;
+            return stderr.write_all(b"\n");
+        }
     }
     write_terminated_message(stderr, text)
 }
@@ -536,12 +561,53 @@ mod tests {
             MessageLevel::Error,
         ] {
             let mut stderr: Vec<u8> = Vec::new();
-            write_text_message(&mut stderr, level, "note").unwrap();
+            write_text_message(&mut stderr, level, "note", false).unwrap();
             assert_eq!(String::from_utf8(stderr).unwrap(), "note\n", "{level:?}");
 
             let mut stderr: Vec<u8> = Vec::new();
-            write_text_message(&mut stderr, level, "note\n").unwrap();
+            write_text_message(&mut stderr, level, "note\n", false).unwrap();
             assert_eq!(String::from_utf8(stderr).unwrap(), "note\n", "{level:?}");
+        }
+    }
+
+    #[test]
+    fn styled_messages_wrap_the_level_color_and_reset_before_the_terminator() {
+        for (level, prefix) in [
+            (MessageLevel::Info, "\x1b[36m"),
+            (MessageLevel::Warning, "\x1b[33m"),
+            (MessageLevel::Error, "\x1b[31m"),
+        ] {
+            let mut stderr: Vec<u8> = Vec::new();
+            write_text_message(&mut stderr, level, "note", true).unwrap();
+            assert_eq!(
+                String::from_utf8(stderr).unwrap(),
+                format!("{prefix}note\x1b[0m\n"),
+                "{level:?} unterminated"
+            );
+
+            // An already-terminated message keeps exactly one `\n`,
+            // after the reset, never doubled.
+            let mut stderr: Vec<u8> = Vec::new();
+            write_text_message(&mut stderr, level, "note\n", true).unwrap();
+            assert_eq!(
+                String::from_utf8(stderr).unwrap(),
+                format!("{prefix}note\x1b[0m\n"),
+                "{level:?} terminated"
+            );
+        }
+    }
+
+    #[test]
+    fn styled_empty_messages_emit_no_escape_codes() {
+        // A blank line carries no styling: codes around nothing
+        // would only risk leaking color state into the next line.
+        // A core of only line breaks (any count, CR or LF) is
+        // nothing to style and passes through plain, terminated
+        // exactly as the unstyled path terminates it.
+        for (text, expected) in [("", "\n"), ("\n", "\n"), ("\n\n", "\n\n"), ("\r\n", "\r\n")] {
+            let mut stderr: Vec<u8> = Vec::new();
+            write_text_message(&mut stderr, MessageLevel::Error, text, true).unwrap();
+            assert_eq!(String::from_utf8(stderr).unwrap(), expected, "{text:?}");
         }
     }
 
