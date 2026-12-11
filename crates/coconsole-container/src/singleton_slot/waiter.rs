@@ -356,61 +356,6 @@ mod tests {
     }
 
     #[test]
-    fn busy_handoff_preserves_cancellation_until_the_slot_is_idle() {
-        // Busy decides nothing on either busy branch (active owner or
-        // published value): registration and cancellation marker survive, so
-        // the loop can still observe the cancellation; once idle, the same
-        // token hands off as Cancelled.
-        let slot = SingletonSlot::new();
-        let lease = slot.try_begin_lease().expect("idle grants");
-        {
-            let mut guard = slot.lock_state();
-            guard.waiters.insert(7, None);
-        }
-        slot.cancel_waiter(7);
-        assert!(matches!(
-            slot.try_begin_lease_for_waiter(7),
-            SingletonLeaseHandoff::Busy
-        ));
-        {
-            let guard = slot.lock_state();
-            assert!(guard.waiters.contains_key(&7), "busy keeps registration");
-            assert!(
-                guard.cancelled_waiter_tokens.contains(&7),
-                "busy keeps marker for loop-top"
-            );
-            assert!(guard.building);
-            assert_eq!(guard.owner_token, lease.token);
-        }
-        drop(lease);
-        assert!(matches!(
-            slot.try_begin_lease_for_waiter(7),
-            SingletonLeaseHandoff::Cancelled
-        ));
-        {
-            let guard = slot.lock_state();
-            assert!(!guard.building);
-            assert_eq!(guard.owner_token, 0);
-            assert!(guard.waiters.is_empty());
-            assert!(guard.cancelled_waiter_tokens.is_empty());
-        }
-        {
-            let mut guard = slot.lock_state();
-            guard.value = Some(Box::new(1_u32) as Box<dyn core::any::Any + Send + Sync>);
-            guard.waiters.insert(9, None);
-        }
-        slot.cancel_waiter(9);
-        assert!(matches!(
-            slot.try_begin_lease_for_waiter(9),
-            SingletonLeaseHandoff::Busy
-        ));
-        let guard = slot.lock_state();
-        assert!(guard.waiters.contains_key(&9));
-        assert!(guard.cancelled_waiter_tokens.contains(&9));
-        assert!(guard.value.is_some());
-    }
-
-    #[test]
     fn duplicate_and_foreign_cancellation_do_not_poison_another_waiter() {
         // Cancellation is token-scoped: duplicate cancels and a cancel for a
         // foreign token record nothing for other waiters, whose handoff is

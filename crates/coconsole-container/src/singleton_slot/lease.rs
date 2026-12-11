@@ -65,21 +65,23 @@ impl SingletonSlot {
     ) -> SingletonLeaseHandoff<'_> {
         // Linearization point: no lock release until the handoff is decided.
         let mut guard = self.lock_state();
-        if guard.building || guard.value.is_some() {
-            return SingletonLeaseHandoff::Busy;
+        match handoff_decision(&guard, waiter_token) {
+            HandoffDecision::Busy => SingletonLeaseHandoff::Busy,
+            HandoffDecision::Cancelled => {
+                guard.waiters.remove(&waiter_token);
+                guard.cancelled_waiter_tokens.remove(&waiter_token);
+                SingletonLeaseHandoff::Cancelled
+            }
+            HandoffDecision::Acquire => {
+                guard.waiters.remove(&waiter_token);
+                let token = Self::grant_building_lease(&mut guard);
+                SingletonLeaseHandoff::Acquired(SingletonLease {
+                    slot: self,
+                    token,
+                    armed: true,
+                })
+            }
         }
-        if guard.cancelled_waiter_tokens.contains(&waiter_token) {
-            guard.waiters.remove(&waiter_token);
-            guard.cancelled_waiter_tokens.remove(&waiter_token);
-            return SingletonLeaseHandoff::Cancelled;
-        }
-        guard.waiters.remove(&waiter_token);
-        let token = Self::grant_building_lease(&mut guard);
-        SingletonLeaseHandoff::Acquired(SingletonLease {
-            slot: self,
-            token,
-            armed: true,
-        })
     }
 }
 
@@ -97,6 +99,26 @@ pub(crate) struct SingletonLease<'a> {
     pub(crate) token: u64,
     /// Whether dropping must still release the slot.
     pub(crate) armed: bool,
+}
+
+/// Pure handoff decision over one locked slot state: busy (owner or
+/// published value) decides nothing, a recorded cancellation for this
+/// token wins over acquisition, otherwise the waiter acquires.
+#[derive(Debug, PartialEq, Eq)]
+enum HandoffDecision {
+    Acquire,
+    Cancelled,
+    Busy,
+}
+
+fn handoff_decision(state: &SingletonState, waiter_token: u64) -> HandoffDecision {
+    if state.building || state.value.is_some() {
+        HandoffDecision::Busy
+    } else if state.cancelled_waiter_tokens.contains(&waiter_token) {
+        HandoffDecision::Cancelled
+    } else {
+        HandoffDecision::Acquire
+    }
 }
 
 impl SingletonLease<'_> {
@@ -271,5 +293,43 @@ mod tests {
             !slot.lock_state().building,
             "the owner lease releases normally"
         );
+    }
+
+    #[test]
+    fn handoff_decision_table() {
+        use std::collections::{HashMap, HashSet};
+
+        fn state(building: bool, published: bool, cancelled: &[u64]) -> SingletonState {
+            SingletonState {
+                value: published.then(|| Box::new(1_u32) as Box<dyn core::any::Any + Send + Sync>),
+                building,
+                owner: None,
+                owner_attempt: None,
+                owner_token: 0,
+                next_owner_token: 0,
+                waiters: HashMap::new(),
+                cancelled_waiter_tokens: cancelled.iter().copied().collect::<HashSet<_>>(),
+                next_waiter_token: 0,
+            }
+        }
+
+        // (building, published, cancelled tokens, waiter token, expected)
+        let cases: &[(bool, bool, &[u64], u64, HandoffDecision)] = &[
+            (false, false, &[], 7, HandoffDecision::Acquire),
+            (false, false, &[7], 7, HandoffDecision::Cancelled),
+            // Cancellation is token-scoped: another waiter's marker does not block.
+            (false, false, &[8], 7, HandoffDecision::Acquire),
+            // Busy decides nothing, even when this token was cancelled.
+            (true, false, &[7], 7, HandoffDecision::Busy),
+            (false, true, &[7], 7, HandoffDecision::Busy),
+            (true, false, &[], 7, HandoffDecision::Busy),
+        ];
+        for &(building, published, cancelled, token, ref expected) in cases {
+            assert_eq!(
+                handoff_decision(&state(building, published, cancelled), token),
+                *expected,
+                "building={building} published={published} cancelled={cancelled:?} token={token}"
+            );
+        }
     }
 }

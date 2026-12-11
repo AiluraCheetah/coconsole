@@ -298,6 +298,22 @@ fn cycle_registry() -> FrozenServices {
     services.freeze()
 }
 
+/// Asserts at least one cross-task cycle was reported and every reported
+/// path is closed (first == last).
+fn assert_closed_cycle_paths(paths: &[Vec<&'static str>]) {
+    assert!(
+        !paths.is_empty(),
+        "at least one waiter must observe the cross-task cycle"
+    );
+    for path in paths {
+        assert_eq!(
+            path.first(),
+            path.last(),
+            "the cycle path is closed: {path:?}"
+        );
+    }
+}
+
 #[test]
 fn reciprocal_concurrent_cycle_returns_without_deadlock() {
     let _guard = common::lock_tests();
@@ -339,18 +355,7 @@ fn reciprocal_concurrent_cycle_returns_without_deadlock() {
         a.is_err() && b.is_err(),
         "a cycle cannot publish: {a:?} {b:?}"
     );
-    let paths = cross_task_paths();
-    assert!(
-        !paths.is_empty(),
-        "at least one waiter must observe the cross-task cycle"
-    );
-    for path in &paths {
-        assert_eq!(
-            path.first(),
-            path.last(),
-            "the cycle path is closed: {path:?}"
-        );
-    }
+    assert_closed_cycle_paths(&cross_task_paths());
     let _ = recovered;
 }
 
@@ -494,16 +499,5 @@ fn chained_concurrent_cycle_returns_without_deadlock() {
         a.is_err() && b.is_err() && c.is_err(),
         "a cycle cannot publish: {a:?} {b:?} {c:?}"
     );
-    let paths = cross_task_paths();
-    assert!(
-        !paths.is_empty(),
-        "the wait-for walk must close the chain cycle"
-    );
-    for path in &paths {
-        assert_eq!(
-            path.first(),
-            path.last(),
-            "the cycle path is closed: {path:?}"
-        );
-    }
+    assert_closed_cycle_paths(&cross_task_paths());
 }
