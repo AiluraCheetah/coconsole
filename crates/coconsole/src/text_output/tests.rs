@@ -1,8 +1,12 @@
 use super::*;
 use crate::console::MessageLevel;
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::LifecyclePhase;
+use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
 use crate::execution::SyncOutcome;
 use crate::machine_error::MachineDiagnostic;
 use std::any::Any;
+use std::process::ExitCode;
 
 #[test]
 fn write_process_result_full_reduces_nonzero_native_exit_code_to_failure() {
