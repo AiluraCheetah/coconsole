@@ -1,13 +1,18 @@
 //! Declaratively composed root executors: synchronous, caller-polled
 //! asynchronous, and framework-owned Tokio paths for a standalone root.
 
+#[cfg(feature = "tokio")]
+use super::abi::TokioFlavor;
 use super::abi::{SyncOutcome, generated_invocation_context, resolve_output_mode};
+#[cfg(feature = "tokio")]
+use super::fold::unwrap_invoke;
 use super::fold::{ExecOutcome, execute_full, execute_full_async, parse};
 use crate::application::root_descriptor;
 use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
 use crate::core_contracts::command::ExecutionMode;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::output::OutputMode;
+use crate::parser::ParseOutcome;
 use crate::parser::{Invocation, Parser};
 use std::ffi::OsString;
 

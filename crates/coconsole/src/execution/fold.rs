@@ -113,7 +113,7 @@ pub(crate) async fn execute_full_async<'a>(
 /// failure or display text, neither of which may start a runtime or
 /// dispatch) or the invocation to execute.
 #[cfg(feature = "tokio")]
-pub(super) fn unwrap_invoke(
+pub(crate) fn unwrap_invoke(
     result: Result<ParseOutcome, CommandError>,
 ) -> Result<Invocation, ExecOutcome> {
     match result {

@@ -10,6 +10,8 @@ use coconsole_container::FrozenServices;
 use crate::{CommandSet, HookSet};
 
 use super::abi::SyncOutcome;
+#[cfg(feature = "tokio")]
+use super::abi::TokioFlavor;
 use super::fold::plain_result;
 use super::tree::TreeExec;
 
