@@ -276,7 +276,7 @@ output API is tracked here.
 | 06.03 | #12 | implemented | `Streams` (stdin/stdout/stderr roles) behind `Console` with `with_streams` injection and `write_stdout`/`write_stderr`; shared harness (stream fixtures + bounded timeout) in the dev-only `coconsole-test-support` crate; `console_streams` target extended to 13 cases |
 | 06.04 | #13 | implemented | Composed `Console` behind per-stream locks (never held across an await) with capability snapshot; handler injection by value via frozen services; `#[console]` renamed to `#[cli]` with migration diagnostic; prompt provider deferred to Stage 12. Evidence: `console_streams` and `console_handler_injection` targets plus the `cli-migration` macro fixture |
 | 06.05 | - | partial | Text rendering exists; routing table content is this substage's recorded deliverable |
-| 06.06 | - | pending | SPEC-16 mapping recorded above |
+| 06.06 | #15 | implemented | `TerminalCapabilities` snapshot (per-role terminal flags + styling environment) computed once at composition and carried by `Console`; `process()` is the sole process-global reader (D30: caller-supplied wins), tests inject true/false without process globals. Evidence: `console_streams` target extended to 24 cases |
 | 06.07 | - | pending | SPEC-16 mapping recorded above |
 | 06.08 | - | pending | Defect open: typed value erased before rendering (see Current state) |
 | 06.09 | - | pending | Facade trait; `CommandResult` alias removed |

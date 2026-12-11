@@ -174,6 +174,88 @@ fn with_streams_facade_has_an_empty_capability_snapshot() {
     assert_eq!(console.capability(Capability::Async), None);
 }
 
+#[test]
+fn terminal_capabilities_inject_true_and_false_per_stream_role() {
+    use coconsole::TerminalCapabilities;
+
+    let capabilities = TerminalCapabilities::new(true, false, true, Default::default());
+
+    assert!(capabilities.stdin_is_terminal());
+    assert!(!capabilities.stdout_is_terminal());
+    assert!(capabilities.stderr_is_terminal());
+}
+
+#[test]
+fn terminal_environment_values_are_carried_as_supplied() {
+    use coconsole::{TerminalCapabilities, TerminalEnvironment};
+
+    let environment = TerminalEnvironment::new(
+        Some(String::new()),
+        Some("xterm-256color".to_owned()),
+        Some("0".to_owned()),
+        None,
+        Some("2".to_owned()),
+    );
+    let capabilities = TerminalCapabilities::new(false, false, false, environment);
+
+    let environment = capabilities.environment();
+    // An empty NO_COLOR is present, not absent: presence carries meaning.
+    assert_eq!(environment.no_color(), Some(""));
+    assert_eq!(environment.term(), Some("xterm-256color"));
+    assert_eq!(environment.clicolor(), Some("0"));
+    assert_eq!(environment.clicolor_force(), None);
+    assert_eq!(environment.force_color(), Some("2"));
+}
+
+#[test]
+fn console_carries_the_injected_terminal_snapshot() {
+    use coconsole::TerminalCapabilities;
+
+    let snapshot = TerminalCapabilities::new(true, true, false, Default::default());
+    let console = Console::with_streams_and_terminal_capabilities(
+        Streams::new(Cursor::new(Vec::new()), Vec::<u8>::new(), Vec::<u8>::new()),
+        snapshot.clone(),
+    );
+
+    assert_eq!(console.terminal_capabilities(), &snapshot);
+    // Clones share the snapshot owned behind the facade.
+    assert_eq!(console.clone().terminal_capabilities(), &snapshot);
+}
+
+#[test]
+fn with_streams_facade_has_a_nonterminal_default_terminal_snapshot() {
+    use coconsole::TerminalCapabilities;
+
+    let console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        Vec::<u8>::new(),
+        Vec::<u8>::new(),
+    ));
+
+    assert_eq!(
+        console.terminal_capabilities(),
+        &TerminalCapabilities::default()
+    );
+    assert!(!console.terminal_capabilities().stdout_is_terminal());
+}
+
+#[test]
+fn process_terminal_capabilities_are_computed_without_touching_the_streams() {
+    use coconsole::TerminalCapabilities;
+
+    // The values depend on the host terminal and environment, so this
+    // pins only that composition-root detection is constructible and
+    // queryable without reading or writing a stream; injected
+    // true/false is pinned by the cases above.
+    let capabilities = TerminalCapabilities::process();
+    let _ = (
+        capabilities.stdin_is_terminal(),
+        capabilities.stdout_is_terminal(),
+        capabilities.stderr_is_terminal(),
+        capabilities.environment().term(),
+    );
+}
+
 /// Always fails, to pin that injected output errors reach the caller.
 struct FailingWriter;
 
