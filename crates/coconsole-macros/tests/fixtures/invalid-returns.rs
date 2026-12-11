@@ -7,11 +7,6 @@ fn plain_u32() -> u32 {
 }
 
 #[command]
-async fn async_u32() -> u32 {
-    42
-}
-
-#[command]
 fn wrong_error() -> Result<String, String> {
     Ok("x".to_string())
 }
