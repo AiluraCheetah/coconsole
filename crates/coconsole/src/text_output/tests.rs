@@ -3,11 +3,18 @@ use crate::execution::SyncOutcome;
 use std::any::Any;
 
 #[test]
-fn write_process_result_full_returns_the_native_exit_code() {
+fn write_process_result_full_reduces_nonzero_native_exit_code_to_failure() {
+    // D25 (06.14): a native ExitCode return reduces to binary
+    // success/failure in the status mapping; SUCCESS stays SUCCESS.
     let returned = SyncOutcome::Returned(Box::new(ExitCode::from(3)) as Box<dyn Any>);
     assert_eq!(
         write_process_result_full_with_rendering(Ok(returned), &[], &[], PipelineRendering::Text),
-        ExitCode::from(3)
+        ExitCode::FAILURE
+    );
+    let returned = SyncOutcome::Returned(Box::new(ExitCode::SUCCESS) as Box<dyn Any>);
+    assert_eq!(
+        write_process_result_full_with_rendering(Ok(returned), &[], &[], PipelineRendering::Text),
+        ExitCode::SUCCESS
     );
 
     let shown = SyncOutcome::Display(String::new());
@@ -32,7 +39,7 @@ fn primary_failure_keeps_its_code_and_secondaries_follow_on_stderr() {
         ),
         secondary(
             LifecyclePhase::Finally,
-            CommandError::custom(7, "finally boom"),
+            CommandError::custom(7, "finally boom").unwrap(),
         ),
     ];
     let code = render_text_with_secondary(
@@ -107,22 +114,24 @@ fn explicit_exit_with_secondary_uses_first_secondary_code() {
 }
 
 #[test]
-fn out_of_range_primary_still_reports_secondaries_before_error() {
+fn primary_custom_failure_keeps_its_code_and_secondaries_follow() {
+    // 06.14: a validated custom code is the status, reported after
+    // every secondary; out-of-range codes are unrepresentable
+    // through `CommandError::custom` (see `output_failures`).
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
         CommandError::general("finally boom"),
     )];
-    let error = render_text_with_secondary(
-        CommandOutcome::Failure(CommandError::custom(256, "before failed")),
+    let code = render_text_with_secondary(
+        CommandOutcome::Failure(CommandError::custom(7, "before failed").unwrap()),
         &secondaries,
         &mut stdout,
         &mut stderr,
     )
-    .unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-    assert!(error.to_string().contains("256"));
+    .unwrap();
+    assert_eq!(code, ExitCode::from(7));
     assert!(stdout.is_empty());
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
@@ -296,7 +305,9 @@ fn no_secondary_keeps_the_existing_rendering() {
         &mut stderr,
     )
     .unwrap();
-    assert_eq!(code, ExitCode::from(7));
+    // D25: an explicit native ExitCode(7) reduces to FAILURE at
+    // the status mapping; it is not a classified custom failure.
+    assert_eq!(code, ExitCode::FAILURE);
     assert!(stderr.is_empty());
 
     let code = render_text_with_secondary(
@@ -339,7 +350,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
         (
             Box::new(ExitCode::from(7)) as Box<dyn Any>,
             "",
-            ExitCode::from(7),
+            ExitCode::FAILURE,
         ),
     ] {
         let (mut out, mut err) = (Vec::new(), Vec::new());

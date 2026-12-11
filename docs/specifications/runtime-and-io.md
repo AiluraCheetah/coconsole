@@ -1015,8 +1015,10 @@ the core outcome contract. It writes successful or display text unchanged
 to stdout, keeps a unit result and an explicit exit status silent, and ends
 diagnostics on stderr with a newline. The minimum compatible fallible form
 is a plain `Result<T, CommandError>`. Classified errors map
-to 1, 2, or a custom portable status; out-of-range custom statuses are
-rejected rather than silently truncated. The minimal synchronous executor
+to 1, 2, or a validated custom status; custom codes are range-checked
+at construction (see the exit-code paragraph below), so an
+out-of-range or clashing code is rejected there rather than silently
+truncated or collapsed at rendering. The minimal synchronous executor
 rejects unsupported native return types before invoking the selected handler;
 help and version remain display-only. Panics and write failures are not
 ordinary command results. Custom output and machine framing are separate work.
@@ -1047,11 +1049,13 @@ Native-return termination belongs to this slice and covers the text path
 only: a non-empty `String` is written verbatim with exactly one trailing
 `\n` added only when it is missing — interior bytes and an existing
 terminator are unchanged and never doubled. `()` and an empty `String`
-write nothing, and `ExitCode` writes nothing and yields its explicit
-status. The text-mode truth-table inputs recorded for the machine-mode
+write nothing, and `ExitCode` writes nothing and yields the binary
+status of the exit-code paragraph below (06.14, D25), not its
+specific code. The text-mode truth-table inputs recorded for the machine-mode
 table in 06.11 are: `()` → no stdout, status 0; non-empty `String` →
 terminated text on stdout, status 0; empty `String` → no stdout, status
-0; `ExitCode(c)` → no stdout, status `c`; `Ok(T)` → the row for `T`;
+0; `ExitCode(c)` → no stdout, status 0 when `c` is `ExitCode::SUCCESS`
+and status 1 otherwise; `Ok(T)` → the row for `T`;
 `Err(CommandError)` → the terminated diagnostic on stderr with its
 classified status; an unsupported erased shape → the unsupported-return
 diagnostic on stderr with general-failure status. Machine-mode payload
@@ -1065,6 +1069,34 @@ SPEC-16 implementation note). Verify with
 `cargo test -p coconsole --features json --test command_output --locked`,
 `cargo test -p coconsole --features json --test text_output --locked`,
 and `python3 crates/coconsole-macros/tests/run-fixtures.py`.
+
+**Exit-code construction and reduction (implemented, #24 / 06.14;
+D24-D26).** `CommandError::custom(code, message)` is fallible: it
+returns `Result<CommandError, InvalidCustomCode>`, where
+`InvalidCustomCode` carries the rejected code. Valid custom codes are
+`3..=127` on Unix and other non-Windows platforms and `3..=255`
+excluding `141` on Windows; codes `0`, `1`, and `2` (the standard
+success, general-failure, and invalid-usage meanings), the Unix
+signal reserves `128+n`, and Windows `141` are rejected at
+construction on their platform. The standard meanings are unchanged:
+general failure maps to 1 and `invalid_usage` maps to 2, and a
+validated custom code keeps its value as the process status in both
+text and machine rendering — in machine mode the status returned is
+the `exit_code` the single ADR-28 document reports, with no
+post-document collapse and no second stderr line. A native `ExitCode`
+return, by contrast, reduces to binary success/failure in both
+renderings (D25): status 0 for `ExitCode::SUCCESS` and status 1 for
+every non-zero code; this reduction applies to native `ExitCode`
+returns only and never rewrites a classified failure's code.
+Broken-pipe, partial-write, and flush-failure classes remain owned by
+06.17 (#27); the status mapping shared with this paragraph is that a
+general failure maps to 1 in both modes. Verify construction
+pass/fail per platform rule, the standard/custom document rows, and
+the text-mode reduction with
+`cargo test -p coconsole --features json --test output_failures --locked`
+and `cargo test -p coconsole --features json --test machine_output --locked`;
+both platform rules are unit-proven on any host and exercised through
+the public constructor on the host platform in CI (Linux and Windows).
 
 **Single output pipeline (implemented internally, #10 / 06.02).** Every
 framework text write runs through one internal pipeline in the facade's

@@ -30,7 +30,7 @@ fn machine_failure_writes_one_versioned_document_and_keeps_primary_code() {
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
-        CommandError::custom(7, "cleanup failed"),
+        CommandError::custom(7, "cleanup failed").unwrap(),
     )];
     let diagnostics = [MachineDiagnostic::new(MessageLevel::Warning, "heads up")];
     let code = render_with_secondary_and_rendering(
@@ -60,7 +60,7 @@ fn machine_secondaries_without_primary_emit_null_error_and_first_secondary_code(
     let mut stderr: Vec<u8> = Vec::new();
     let secondaries = [secondary(
         LifecyclePhase::Finally,
-        CommandError::custom(3, "cleanup failed"),
+        CommandError::custom(3, "cleanup failed").unwrap(),
     )];
     let code = render_with_secondary_and_rendering(
         CommandOutcome::Success("done\n".to_string()),
@@ -83,19 +83,16 @@ fn machine_secondaries_without_primary_emit_null_error_and_first_secondary_code(
 }
 
 #[test]
-fn machine_out_of_range_custom_code_collapses_to_failure_after_one_document() {
-    // Kodus high finding on PR #48: CommandError::custom accepts
-    // codes above 255 today (range validation is 06.14 work), so
-    // the machine branch must not propagate the portable-code
-    // rejection as an io error — the process caller would render
-    // it as a second plain-text line on stderr, after the one
-    // document. The out-of-range code collapses to general
-    // failure after the document, exactly as the captured path
-    // already resolves an Err to FAILURE.
+fn machine_validated_custom_code_keeps_its_code_after_one_document() {
+    // 06.14: custom codes are validated at construction, so the
+    // code in the one document is the process status — no
+    // post-document collapse and no second stderr line (the #48
+    // interim collapse is removed). Out-of-range codes such as the
+    // former 300 cannot be constructed; see `output_failures`.
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr: Vec<u8> = Vec::new();
     let code = render_with_secondary_and_rendering(
-        CommandOutcome::Failure(CommandError::custom(300, "handler failed")),
+        CommandOutcome::Failure(CommandError::custom(7, "handler failed").unwrap()),
         &[],
         &[],
         PipelineRendering::Machine,
@@ -103,40 +100,13 @@ fn machine_out_of_range_custom_code_collapses_to_failure_after_one_document() {
         &mut stderr,
     )
     .unwrap();
-    assert_eq!(code, ExitCode::FAILURE);
+    assert_eq!(code, ExitCode::from(7));
     assert!(stdout.is_empty());
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"custom\",\
-         \"message\":\"handler failed\",\"exit_code\":300},\
+         \"message\":\"handler failed\",\"exit_code\":7},\
          \"secondary_failures\":[],\"diagnostics\":[]}\n"
-    );
-
-    // The same collapse applies when the first secondary (no
-    // primary failure) carries the out-of-range code.
-    let mut stdout: Vec<u8> = Vec::new();
-    let mut stderr: Vec<u8> = Vec::new();
-    let secondaries = [secondary(
-        LifecyclePhase::Finally,
-        CommandError::custom(300, "cleanup failed"),
-    )];
-    let code = render_with_secondary_and_rendering(
-        CommandOutcome::Success("done\n".to_string()),
-        &secondaries,
-        &[],
-        PipelineRendering::Machine,
-        &mut stdout,
-        &mut stderr,
-    )
-    .unwrap();
-    assert_eq!(code, ExitCode::FAILURE);
-    assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
-    assert_eq!(
-        String::from_utf8(stderr).unwrap(),
-        "{\"version\":\"1.0.0\",\"error\":null,\
-         \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\
-         \"message\":\"cleanup failed\",\"exit_code\":300}],\
-         \"diagnostics\":[]}\n"
     );
 }
 
