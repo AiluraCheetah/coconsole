@@ -16,16 +16,32 @@
 //! carried beside the streams; styling (06.07, #16) decides per
 //! stream from that snapshot under the D34 precedence, and on
 //! Windows activates VT only for composition-owned process
-//! terminals, with save/restore (D35).
+//! terminals, with save/restore (D35). Substage 06.15 (#25) adds the
+//! noninteractive floor: a noninteractive `Console` fails reads closed
+//! with the classified outcome before reading (D30/D44); interactive
+//! reads may block and only test harnesses bound them (D31).
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 
-/// Locks one stream role, recovering the guard if a previous holder
-/// panicked while holding it: a poisoned role must not permanently
-/// disable the facade, and each role recovers independently.
+/// Fixed message of the classified unavailable-input outcome (06.15,
+/// D44; maintainer decision 2026-12-11).
+const INPUT_UNAVAILABLE_MESSAGE: &str = "input unavailable: noninteractive mode";
+
+/// VT guard for a composed facade: only styled, owned handles (D35).
+fn vt_restore_for(inner: &ConsoleInner) -> VtRestore {
+    let styled =
+        |terminal| styling_decision(&inner.terminal_capabilities, inner.color_choice, terminal);
+    VtRestore::enable(
+        inner.streams.is_process_owned(),
+        styled(inner.terminal_capabilities.stdout_is_terminal()),
+        styled(inner.terminal_capabilities.stderr_is_terminal()),
+    )
+}
+
+/// Locks one role, recovering the guard if a holder panicked.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -438,6 +454,7 @@ struct ConsoleInner {
     capabilities: Vec<CapabilityBoundary>,
     terminal_capabilities: TerminalCapabilities,
     color_choice: ColorChoice,
+    interactive: bool,
     // Held only for its Drop: releases this facade's Windows VT
     // registrations; a handle's saved mode restores when its last
     // holder drops (D35).
@@ -553,33 +570,30 @@ impl Console {
         if color_choice == self.inner.color_choice {
             return self;
         }
-        let terminal_capabilities = self.inner.terminal_capabilities.clone();
-        // Register the derived choice's handles with the shared
-        // VT registry (D35): handles the base facade already
-        // activated gain a holder, newly styled handles are
-        // activated now — never skipped just because the base
-        // guard is active on some other handle.
-        let vt_restore = Arc::new(VtRestore::enable(
-            self.inner.streams.is_process_owned(),
-            styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stdout_is_terminal(),
-            ),
-            styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stderr_is_terminal(),
-            ),
-        ));
+        self.derive(|inner| {
+            inner.color_choice = color_choice;
+        })
+    }
+
+    /// Derives a facade sharing streams/snapshots, registering styled
+    /// handles with the VT registry (D35) so they activate now.
+    fn derive(self, change: impl FnOnce(&mut ConsoleInner)) -> Self {
+        let mut inner = ConsoleInner {
+            streams: Arc::clone(&self.inner.streams),
+            capabilities: self.inner.capabilities.clone(),
+            terminal_capabilities: self.inner.terminal_capabilities.clone(),
+            color_choice: self.inner.color_choice,
+            interactive: self.inner.interactive,
+            _vt_restore: Arc::new(VtRestore::enable(
+                self.inner.streams.is_process_owned(),
+                false,
+                false,
+            )),
+        };
+        change(&mut inner);
+        inner._vt_restore = Arc::new(vt_restore_for(&inner));
         Self {
-            inner: Arc::new(ConsoleInner {
-                streams: Arc::clone(&self.inner.streams),
-                capabilities: self.inner.capabilities.clone(),
-                terminal_capabilities,
-                color_choice,
-                _vt_restore: vt_restore,
-            }),
+            inner: Arc::new(inner),
         }
     }
 
@@ -590,21 +604,14 @@ impl Console {
         color_choice: ColorChoice,
     ) -> Self {
         let streams = Arc::new(streams);
-        // VT activates only for a styled, composition-owned
-        // terminal; injected streams never reach the console-mode
-        // mutation (D35). Non-Windows: always a no-op guard.
+        // VT activates only for a styled, composition-owned terminal
+        // (D35); injected streams never mutate console mode.
+        let styled =
+            |terminal: bool| styling_decision(&terminal_capabilities, color_choice, terminal);
         let vt_restore = Arc::new(VtRestore::enable(
             streams.is_process_owned(),
-            styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stdout_is_terminal(),
-            ),
-            styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stderr_is_terminal(),
-            ),
+            styled(terminal_capabilities.stdout_is_terminal()),
+            styled(terminal_capabilities.stderr_is_terminal()),
         ));
         Self {
             inner: Arc::new(ConsoleInner {
@@ -612,6 +619,9 @@ impl Console {
                 capabilities,
                 terminal_capabilities,
                 color_choice,
+                // Interactive by default (D31); the caller opts out
+                // explicitly at composition (D30, 06.15).
+                interactive: true,
                 _vt_restore: vt_restore,
             }),
         }
@@ -655,6 +665,28 @@ impl Console {
         self.inner.color_choice
     }
 
+    /// Derives a facade sharing this one's streams/snapshots with the
+    /// given interactivity instead (06.15). Caller interactivity wins
+    /// over detection (D30); the source facade is unchanged. Machine
+    /// mode forcing reads noninteractive (D44) lands behind the #20
+    /// seam and consumes this derivation — no parallel mechanism.
+    #[must_use]
+    pub fn with_interactive(self, interactive: bool) -> Self {
+        if interactive == self.inner.interactive {
+            return self;
+        }
+        self.derive(|inner| {
+            inner.interactive = interactive;
+        })
+    }
+
+    /// Whether [`read_line`](Console::read_line) attempts reads.
+    /// Interactive by default; the terminal snapshot never decides
+    /// this (D30).
+    pub fn interactive(&self) -> bool {
+        self.inner.interactive
+    }
+
     /// Whether the stdout role would be styled under the D34
     /// precedence: for callers deciding whether to emit their own
     /// ANSI on [`write_stdout`](Console::write_stdout). The facade
@@ -682,15 +714,25 @@ impl Console {
 
     /// Reads one line from stdin, appending it to `buf`.
     ///
-    /// Mirrors `BufRead::read_line` exactly: the line (including its
-    /// terminator, when present) is appended to `buf`, the number of
-    /// bytes appended is returned, and end of input is `Ok(0)` with
-    /// nothing appended. The read is synchronous and may block (D31).
+    /// Mirrors `BufRead::read_line` interactively: appends the line,
+    /// returns bytes appended, `Ok(0)` at EOF. Synchronous, may block
+    /// (D31); no polling; the terminal snapshot never gates it (D30).
+    /// A noninteractive facade refuses before touching the source
+    /// (D44): nothing appended, nothing consumed. EOF is not that
+    /// refusal — interactive at-EOF still returns `Ok(0)`.
     ///
     /// # Errors
     ///
-    /// Propagates the injected source's `io` error unchanged.
+    /// Classified unavailable-input error ([`io::ErrorKind::Unsupported`],
+    /// fixed message `input unavailable: noninteractive mode`) when
+    /// noninteractive; otherwise the source's `io` error unchanged.
     pub fn read_line(&self, buf: &mut String) -> io::Result<usize> {
+        if !self.inner.interactive {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                INPUT_UNAVAILABLE_MESSAGE,
+            ));
+        }
         lock(&self.inner.streams.input).read_line(buf)
     }
 
