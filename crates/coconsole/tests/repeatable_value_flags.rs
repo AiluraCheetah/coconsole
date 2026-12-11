@@ -2,7 +2,7 @@
 
 use coconsole::{
     __internal::{
-        CommandError, CommandName, FlagInput, FlagMode, InputKind, ParseOutcome, Parser,
+        CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, ParseOutcome, Parser,
         PublicInput, SyncOutcome, Validation, execute_root,
     },
     Application, Args, Commands, command,
@@ -86,6 +86,12 @@ fn repeated_occurrences_bind_all_values_in_invocation_order() {
         run_actors(&["tool", "--actors", "ada", "--actors", "grace"]).unwrap(),
         "actors=Some([\"ada\", \"grace\"])"
     );
+    // Duplicates are kept, and an empty occurrence binds as one empty value.
+    assert_eq!(
+        run(&["tool", "--tags", "a", "--tags", "b", "--tags", "a"]).unwrap(),
+        "tags=[\"a\", \"b\", \"a\"]"
+    );
+    assert_eq!(run(&["tool", "--tags", ""]).unwrap(), "tags=[\"\"]");
 }
 
 #[test]
@@ -211,4 +217,143 @@ fn repeatable_global_collects_occurrences_across_levels() {
         invocation.option("tag"),
         Some(FlagInput::Values(values)) if values == ["a", "b"]
     ));
+}
+
+#[command]
+fn bad_default(#[flag(default = "nope")] sizes: Vec<u32>) -> String {
+    format!("sizes={sizes:?}")
+}
+
+#[command]
+fn helped(#[flag(help = "Pick tags")] tags: Vec<String>) -> String {
+    format!("tags={tags:?}")
+}
+
+#[command]
+fn sub(#[flag] tags: Vec<String>) -> String {
+    format!("sub tags={tags:?}")
+}
+
+fn sub_tree() -> coconsole::CommandSet {
+    Commands::compose(|commands| commands.register(sub::COMMAND)).unwrap()
+}
+
+const fn global(
+    name: &'static str,
+    mode: FlagMode,
+    required: bool,
+    repeatable: bool,
+) -> PublicInput<'static> {
+    PublicInput::new(
+        CommandName::new(name),
+        InputKind::Flag {
+            mode,
+            short: None,
+            aliases: &[],
+            required,
+            repeatable,
+        },
+        Validation::None,
+    )
+}
+
+const TAG_REQUIRED: PublicInput<'static> = global("tag", FlagMode::Value, true, true);
+const VERBOSE: PublicInput<'static> = global("verbose", FlagMode::Switch, false, true);
+const TAG_DEFAULT: PublicInput<'static> = PublicInput::new(
+    CommandName::new("tag"),
+    InputKind::Flag {
+        mode: FlagMode::Value,
+        short: None,
+        aliases: &[],
+        required: false,
+        repeatable: true,
+    },
+    Validation::None,
+)
+.with_flag_rules(FlagRules::new(Some("d"), &[], &[]));
+
+#[test]
+fn s2_global_repeatable_default_is_replaced_across_levels() {
+    let commands = sub_tree();
+    let parser = Parser::nested("tool", &commands, &[TAG_DEFAULT]).unwrap();
+    let ParseOutcome::Invoke(absent) = parser.parse(["tool", "sub"]).unwrap() else {
+        panic!("expected invocation");
+    };
+    assert!(absent.option("tag").is_none());
+    let ParseOutcome::Invoke(one) = parser.parse(["tool", "sub", "--tag", "b"]).unwrap() else {
+        panic!("expected invocation");
+    };
+    assert!(matches!(one.option("tag"), Some(FlagInput::Value("b"))));
+    let ParseOutcome::Invoke(both) = parser
+        .parse(["tool", "--tag", "a", "sub", "--tag", "b"])
+        .unwrap()
+    else {
+        panic!("expected invocation");
+    };
+    assert!(matches!(
+        both.option("tag"),
+        Some(FlagInput::Values(values)) if values == ["a", "b"]
+    ));
+}
+
+#[test]
+fn s2_required_repeatable_metadata_demands_an_occurrence() {
+    let commands = sub_tree();
+    let parser = Parser::nested("tool", &commands, &[TAG_REQUIRED]).unwrap();
+    let error = parser.parse(["tool", "sub"]).unwrap_err();
+    assert_eq!(error.exit_code(), 2);
+    assert_eq!(error.message(), "missing option '--tag'");
+    let ParseOutcome::Invoke(invocation) = parser
+        .parse(["tool", "--tag", "a", "sub", "--tag", "b"])
+        .unwrap()
+    else {
+        panic!("expected invocation");
+    };
+    assert!(matches!(
+        invocation.option("tag"),
+        Some(FlagInput::Values(values)) if values == ["a", "b"]
+    ));
+}
+
+fn run_bad_default(args: &[&str]) -> Result<String, CommandError> {
+    let app = Application::new("tool").root(bad_default::COMMAND).unwrap();
+    let outcome = execute_root(&app, None, args)?;
+    let SyncOutcome::Returned(value) = outcome else {
+        panic!("expected native handler result")
+    };
+    Ok(*value.downcast::<String>().unwrap())
+}
+
+#[test]
+fn s2_invalid_repeatable_default_is_a_general_error() {
+    let error = run_bad_default(&["tool"]).unwrap_err();
+    assert_eq!(error.exit_code(), 1);
+    assert_eq!(error.message(), "invalid default for option '--sizes'");
+}
+
+#[test]
+fn s3_declared_help_replaces_repeatable_note() {
+    let app = Application::new("tool").root(helped::COMMAND).unwrap();
+    let help = Parser::root(&app).unwrap().help(&[]).unwrap();
+    assert!(help.contains("Pick tags"), "{help}");
+    assert!(!help.contains("May be repeated"), "{help}");
+}
+
+#[test]
+fn s3_repeatable_global_help_notes_repetition() {
+    let commands = sub_tree();
+    let parser = Parser::nested("tool", &commands, &[TAG_REQUIRED]).unwrap();
+    let help = parser.help(&[]).unwrap();
+    assert!(help.contains("may be repeated"), "{help}");
+}
+
+#[test]
+fn repeatable_switch_metadata_is_rejected() {
+    let commands = sub_tree();
+    let error = match Parser::nested("tool", &commands, &[VERBOSE]) {
+        Err(error) => error,
+        Ok(_) => panic!("expected repeatable switch rejection"),
+    };
+    assert_eq!(error.exit_code(), 1);
+    assert_eq!(error.message(), "switch '--verbose' cannot be repeatable");
 }
