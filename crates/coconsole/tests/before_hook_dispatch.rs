@@ -69,6 +69,7 @@ mod hooks {
 
 #[test]
 fn before_hook_dispatch_contract() {
+    let _guard = common::lock_serial();
     // A. Sync success: registration order, service injection, handler last;
     // the registered after hook runs after the handler (#207) and the
     // registered finally hook finalizes last (#208).
@@ -227,4 +228,105 @@ fn before_hook_dispatch_contract() {
         exec_nested_sync(None, set, sync_leaf::COMMAND, &["tool", "sync-leaf"]).unwrap_err();
     assert_eq!(error.message(), "before hook failed");
     assert_eq!(take_calls(), ["sync_a", "failing"]);
+}
+
+mod regressions {
+
+    use coconsole::__internal::execute_root_async;
+    use coconsole::{Application, FrozenServices, Hooks, Services, command};
+    use coconsole_test_support::complete;
+
+    use crate::common::{record, returned, take_calls};
+
+    mod hook_fns {
+        use super::record;
+        use coconsole::{CommandError, before, service};
+
+        #[service]
+        pub fn token() -> String {
+            "tok".to_string()
+        }
+
+        #[before]
+        pub fn first() -> Result<(), CommandError> {
+            record("first");
+            Ok(())
+        }
+
+        #[before]
+        pub async fn async_first() -> Result<(), CommandError> {
+            record("async_first");
+            Ok(())
+        }
+
+        #[before]
+        pub async fn async_with_token(token: String) -> Result<(), CommandError> {
+            record(format!("async_token:{token}"));
+            Ok(())
+        }
+
+        #[before]
+        pub async fn async_fail() -> Result<(), CommandError> {
+            record("async_fail");
+            Err(CommandError::invalid_usage("async boom"))
+        }
+    }
+
+    #[command]
+    async fn async_leaf() -> String {
+        record("handler");
+        "async-out".to_string()
+    }
+
+    fn registry() -> FrozenServices {
+        let mut services = Services::new();
+        services.register(hook_fns::token::SERVICE).unwrap();
+        services.freeze()
+    }
+
+    #[test]
+    fn async_before_hook_dispatch_regressions() {
+        let _guard = crate::common::lock_serial();
+        // Failure at the first async position: nothing else runs.
+        let set = Hooks::compose(|hooks| {
+            hooks.register(hook_fns::async_fail::HOOK);
+            hooks.register(hook_fns::async_first::HOOK);
+        })
+        .unwrap();
+        let app = Application::new("tool")
+            .hooks(set)
+            .root(async_leaf::COMMAND)
+            .unwrap();
+        let error = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
+        assert_eq!(error.message(), "async boom");
+        assert_eq!(error.exit_code(), 2);
+        assert_eq!(take_calls(), ["async_fail"]);
+
+        // Failure at the last async position: every earlier hook ran.
+        let set = Hooks::compose(|hooks| {
+            hooks.register(hook_fns::async_first::HOOK);
+            hooks.register(hook_fns::first::HOOK);
+            hooks.register(hook_fns::async_fail::HOOK);
+        })
+        .unwrap();
+        let app = Application::new("tool")
+            .hooks(set)
+            .root(async_leaf::COMMAND)
+            .unwrap();
+        complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
+        assert_eq!(take_calls(), ["async_first", "first", "async_fail"]);
+
+        // Injected parameters resolve into an awaited async before hook.
+        let set = Hooks::compose(|hooks| hooks.register(hook_fns::async_with_token::HOOK)).unwrap();
+        let app = Application::new("tool")
+            .services(registry())
+            .hooks(set)
+            .root(async_leaf::COMMAND)
+            .unwrap();
+        assert_eq!(
+            returned(complete(execute_root_async(&app, None, ["tool"])).unwrap()),
+            "async-out"
+        );
+        assert_eq!(take_calls(), ["async_token:tok", "handler"]);
+    }
 }
