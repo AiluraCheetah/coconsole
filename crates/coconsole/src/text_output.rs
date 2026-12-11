@@ -181,9 +181,12 @@ pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
 /// Invokes a generated handler closure under the compile-time bound.
 ///
 /// `T` must implement the internal [`NativeReturn`] seam, so an
-/// unsupported handler return (`()`, `String`, `ExitCode` or
-/// `Result<T, CommandError>` of those are the compatible shapes) is
-/// rejected at compile time at the generated adapter. Native returns
+/// unsupported handler return is rejected at compile time at the
+/// generated adapter. The compatible shapes are `()`, `String`,
+/// `ExitCode`, `Result<T, CommandError>` of those, and any user type
+/// implementing the internal [`NativeValue`] seam (accepted until
+/// #18 replaces the seam with the public `CommandOutput` trait).
+/// Native returns
 /// keep boxing raw (the Stage 05 erasure chain tests pin); a custom
 /// seam type boxes its preserved form so the erased pipeline can
 /// render it without knowing the concrete type.

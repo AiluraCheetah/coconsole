@@ -608,8 +608,10 @@ ordinary command results. Custom output and machine framing are separate work.
 
 **Native returns and line termination (06.08, #17; P2 amendment).** The
 compatible native handler returns are `()`, `String`, `ExitCode`, and
-`Result<T, CommandError>` where `T` is one of those three; no other error
-type is compatible. A type alias behaves exactly like its underlying type
+`Result<T, CommandError>` where `T` is one of those three, plus any user
+type preserving through the internal `NativeValue` seam (accepted until
+06.09 replaces that seam with the public `CommandOutput` trait); no
+other error type is compatible. A type alias behaves exactly like its underlying type
 by Rust type identity. The typed handler value reaches the output layer
 preserved, not stringified: an `ExitCode` success arrives as an explicit
 status, never as text. Compatibility is rejected at compile time at the
