@@ -1,30 +1,34 @@
-//! Slice C machine output (06.11, #20): mixed-mode activation at the
-//! execution boundary (command > per-call > global > text, SPEC-16) and
-//! the return-shape x mode truth table through the single output
-//! pipeline.
+//! Slice C machine output: mixed-mode activation and the success
+//! truth table (#20 / 06.11, SPEC-16), plus the structured machine
+//! error document (#22 / 06.12, decision package P3, ADR-28
+//! proposal): one versioned JSON document (`1.0.0`) as the whole
+//! stderr payload in machine mode, no document on success, and
+//! `error: null` when only secondary failures exist.
 //!
-//! INTERIM STAGING (coordinator-approved, #20): structured machine
-//! error documents are owned by #22/ADR-15 and are not decided here, so
-//! error rows in machine mode assert today's text diagnostic on stderr
-//! with classified exit codes and empty stdout. Those assertions are
-//! explicitly interim: they pin exit/stream invariants, not an error
-//! schema, and are replaced when #22's document seam lands. Success
-//! payloads are terminated once (added only if missing), also interim
-//! framing pending ADR-15.
+//! Success payloads are terminated once (added only if missing),
+//! interim framing pending ADR-15 success framing; the error
+//! document's framing is the P3 decision (one document, terminated
+//! once by the pipeline).
 //!
 //! This target compiles in both feature configurations: with `json`
 //! the global `--json` layer exists; without it, machine mode is
-//! unavailable and the feature-off rows assert that.
+//! unavailable and the feature-off rows assert that. The document
+//! type and its rendering are feature-independent in both.
 
 use std::{
+    error::Error,
+    fmt,
     process::ExitCode,
     sync::atomic::{AtomicUsize, Ordering},
 };
 
 use coconsole::__internal::{NativeValue, PreservedNative, normalize_command_output_preserved};
 use coconsole::{
-    Application as App, CommandError, CommandOutput, Commands as AppCommands, OutputMode, command,
+    Application as App, CommandError, CommandOutput, Commands as AppCommands, LifecyclePhase,
+    MachineDiagnostic, MachineErrorDocument, MessageLevel, OutputMode, SecondaryFailure, command,
 };
+#[cfg(feature = "json")]
+use coconsole::{Hooks, finally};
 
 /// JSON-capable custom output: renders text always, JSON via the
 /// preserved seam the generated adapter boxes.
@@ -152,6 +156,192 @@ fn app() -> coconsole::CommandApplication {
     })
     .unwrap();
     App::new("tool").commands(commands).unwrap()
+}
+
+#[cfg(feature = "json")]
+#[finally]
+fn failing_finally() -> Result<(), CommandError> {
+    Err(CommandError::general("cleanup failed"))
+}
+
+#[cfg(feature = "json")]
+fn app_with_failing_finally() -> coconsole::CommandApplication {
+    let commands = AppCommands::compose(|commands| {
+        commands.register(text_cmd::COMMAND);
+        commands.register(failing_cmd::COMMAND);
+    })
+    .unwrap();
+    let hooks = Hooks::compose(|hooks| hooks.register(failing_finally::HOOK)).unwrap();
+    App::new("tool").hooks(hooks).commands(commands).unwrap()
+}
+
+#[derive(Debug)]
+struct Underlying;
+
+impl fmt::Display for Underlying {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("underlying cause")
+    }
+}
+
+impl Error for Underlying {}
+
+#[test]
+fn version_is_the_decided_semver_string() {
+    assert_eq!(MachineErrorDocument::VERSION, "1.0.0");
+
+    let document = MachineErrorDocument::new(Some(&CommandError::general("boom")), &[], &[]);
+
+    assert_eq!(document.version(), "1.0.0");
+    assert!(
+        document
+            .render_json()
+            .starts_with("{\"version\":\"1.0.0\",")
+    );
+}
+
+#[test]
+fn primary_general_failure_maps_kind_message_and_exit_code() {
+    let document =
+        MachineErrorDocument::new(Some(&CommandError::general("handler failed")), &[], &[]);
+
+    assert_eq!(
+        document.render_json(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"handler failed\",\"exit_code\":1},\
+         \"secondary_failures\":[],\"diagnostics\":[]}"
+    );
+}
+
+#[test]
+fn invalid_usage_maps_to_its_kind_and_exit_code_2() {
+    let document =
+        MachineErrorDocument::new(Some(&CommandError::invalid_usage("bad flag")), &[], &[]);
+
+    assert_eq!(
+        document.render_json(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"invalid_usage\",\
+         \"message\":\"bad flag\",\"exit_code\":2},\
+         \"secondary_failures\":[],\"diagnostics\":[]}"
+    );
+}
+
+#[test]
+fn custom_kind_keeps_its_exit_code_without_a_new_taxonomy_value() {
+    let document =
+        MachineErrorDocument::new(Some(&CommandError::custom(7, "policy rejected")), &[], &[]);
+
+    assert_eq!(
+        document.render_json(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"custom\",\
+         \"message\":\"policy rejected\",\"exit_code\":7},\
+         \"secondary_failures\":[],\"diagnostics\":[]}"
+    );
+}
+
+#[test]
+fn source_is_included_only_when_the_error_carries_one() {
+    let with_source = MachineErrorDocument::new(
+        Some(&CommandError::general("failed").with_source(Underlying)),
+        &[],
+        &[],
+    );
+    let without_source =
+        MachineErrorDocument::new(Some(&CommandError::general("failed")), &[], &[]);
+
+    assert_eq!(
+        with_source.render_json(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"failed\",\"exit_code\":1,\"source\":\"underlying cause\"},\
+         \"secondary_failures\":[],\"diagnostics\":[]}"
+    );
+    assert!(!without_source.render_json().contains("\"source\""));
+}
+
+#[test]
+fn failing_handler_plus_two_failing_finalizers_is_one_folded_document() {
+    let primary = CommandError::general("handler failed");
+    let secondary = [
+        SecondaryFailure::new(
+            LifecyclePhase::Finally,
+            CommandError::custom(7, "cleanup a failed"),
+        ),
+        SecondaryFailure::new(
+            LifecyclePhase::Finally,
+            CommandError::general("cleanup b failed"),
+        ),
+    ];
+
+    let document = MachineErrorDocument::new(Some(&primary), &secondary, &[]);
+    let rendered = document.render_json();
+
+    // One parseable document: exactly one JSON object, no embedded
+    // framing newline, holding the primary and both secondaries in order.
+    assert_eq!(
+        rendered,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"handler failed\",\"exit_code\":1},\
+         \"secondary_failures\":[\
+         {\"phase\":\"finally\",\"kind\":\"custom\",\"message\":\"cleanup a failed\",\"exit_code\":7},\
+         {\"phase\":\"finally\",\"kind\":\"general_failure\",\"message\":\"cleanup b failed\",\"exit_code\":1}],\
+         \"diagnostics\":[]}"
+    );
+    assert!(!rendered.contains('\n'));
+}
+
+#[test]
+fn secondaries_without_a_primary_failure_emit_a_null_error() {
+    let secondary = [SecondaryFailure::new(
+        LifecyclePhase::After,
+        CommandError::custom(3, "after failed"),
+    )];
+
+    let document = MachineErrorDocument::new(None, &secondary, &[]);
+
+    assert_eq!(
+        document.render_json(),
+        "{\"version\":\"1.0.0\",\"error\":null,\
+         \"secondary_failures\":[\
+         {\"phase\":\"after\",\"kind\":\"custom\",\"message\":\"after failed\",\"exit_code\":3}],\
+         \"diagnostics\":[]}"
+    );
+}
+
+#[test]
+fn diagnostics_fold_into_the_document_with_level_and_message() {
+    let diagnostics = [
+        MachineDiagnostic::new(MessageLevel::Warning, "heads up"),
+        MachineDiagnostic::new(MessageLevel::Error, "something else failed"),
+    ];
+
+    let document =
+        MachineErrorDocument::new(Some(&CommandError::general("boom")), &[], &diagnostics);
+
+    assert_eq!(
+        document.render_json(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\"secondary_failures\":[],\
+         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"heads up\"},\
+         {\"level\":\"error\",\"message\":\"something else failed\"}]}"
+    );
+}
+
+#[test]
+fn messages_are_json_escaped() {
+    let document = MachineErrorDocument::new(
+        Some(&CommandError::general(
+            "say \"hi\" \\ path\nnext\ttab\u{1}caf\u{e9}",
+        )),
+        &[],
+        &[],
+    );
+
+    assert_eq!(
+        document.render_json(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"say \\\"hi\\\" \\\\ path\\nnext\\ttab\\u0001caf\u{e9}\",\
+         \"exit_code\":1},\"secondary_failures\":[],\"diagnostics\":[]}"
+    );
 }
 
 #[test]
@@ -404,27 +594,68 @@ fn parse_failure_with_a_json_token_stays_on_the_text_path() {
 
 #[cfg(feature = "json")]
 #[test]
-fn machine_error_rows_keep_the_text_diagnostic_as_interim_staging() {
-    // INTERIM (#20 staging, #22 owns the document): assert only the
-    // invariants that survive the ADR-15 schema — classified exit
-    // code, empty stdout, diagnostic on stderr — with today's text
-    // message. Replaced when the structured-error seam lands.
+fn machine_failure_emits_one_versioned_document_on_stderr() {
     let outcome = app().try_run_with_args(["tool", "--json", "failing-cmd"]);
     assert_eq!(outcome.exit_code, ExitCode::FAILURE);
     assert_eq!(outcome.stdout, "");
-    assert_eq!(outcome.stderr, "boom\n");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\
+         \"secondary_failures\":[],\"diagnostics\":[]}\n"
+    );
 
-    let outcome = app().try_run_with_args(["tool", "--json", "usage-cmd"]);
-    assert_eq!(outcome.exit_code, ExitCode::from(2));
-    assert_eq!(outcome.stdout, "");
-    assert_eq!(outcome.stderr, "bad input\n");
-
-    // Per-call Machine reaches the same interim rows.
+    // Per-call Machine reaches the same document.
     let outcome =
         app().try_run_with_args_and_output_mode(["tool", "failing-cmd"], OutputMode::Machine);
     assert_eq!(outcome.exit_code, ExitCode::FAILURE);
     assert_eq!(outcome.stdout, "");
-    assert_eq!(outcome.stderr, "boom\n");
+    assert!(outcome.stderr.starts_with("{\"version\":\"1.0.0\","));
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_invalid_usage_maps_to_its_kind_in_the_document() {
+    let outcome = app().try_run_with_args(["tool", "--json", "usage-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::from(2));
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"invalid_usage\",\
+         \"message\":\"bad input\",\"exit_code\":2},\
+         \"secondary_failures\":[],\"diagnostics\":[]}\n"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_success_with_only_a_failing_finally_emits_a_null_error_document() {
+    let outcome = app_with_failing_finally()
+        .try_run_with_args_and_output_mode(["tool", "text-cmd"], OutputMode::Machine);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "hello\n");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":null,\
+         \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"general_failure\",\
+         \"message\":\"cleanup failed\",\"exit_code\":1}],\"diagnostics\":[]}\n"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_failure_plus_failing_finally_folds_into_one_document() {
+    let outcome = app_with_failing_finally()
+        .try_run_with_args_and_output_mode(["tool", "failing-cmd"], OutputMode::Machine);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\
+         \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"general_failure\",\
+         \"message\":\"cleanup failed\",\"exit_code\":1}],\"diagnostics\":[]}\n"
+    );
 }
 
 #[cfg(not(feature = "json"))]

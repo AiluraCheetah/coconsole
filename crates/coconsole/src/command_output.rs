@@ -70,3 +70,20 @@ pub trait CommandOutput {
         None
     }
 }
+
+/// Serializes a JSON-capable derived output to its JSON payload.
+///
+/// Generated-code entry for the unconditional `CommandOutput`
+/// derive under `#[coconsole(json)]`: the serializer exists only
+/// under the facade `json` feature, so a JSON-opted type compiled
+/// without that feature fails to compile rather than silently
+/// degrading to text. A serialization failure panics instead of
+/// returning `None`: a JSON-capable type must supply a payload,
+/// and a failing `Serialize` implementation is a bug in that
+/// implementation, not a silent no-payload outcome. Types
+/// serialized through a plain serde derive over standard fields
+/// do not fail.
+#[cfg(feature = "json")]
+pub fn serialize_json<T: serde_core::Serialize>(value: &T) -> Option<String> {
+    Some(serde_json::to_string(value).expect("failed to serialize CommandOutput JSON payload"))
+}

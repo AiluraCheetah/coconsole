@@ -44,11 +44,13 @@ ABI, not a supported extension API.
 ## Features and audit
 
 - The facade always includes macros. The `json` feature is opt-in
-  only: it is not part of the default feature set (the minimal
-  text-only set), and the architecture guard asserts it is declared
-  and absent from `default`; enabling it installs the reserved
-  `--json` machine flag and machine rendering, and it remains
-  disableable `--no-default-features`-style when enabled. A reserved
+  only (#19, #20): it is not part of the default feature set (the
+  minimal text-only set), and the architecture guard asserts it is
+  declared with exactly the optional `serde_core`/`serde_json`
+  serializer pair and absent from `default`. Enabling it installs
+  the reserved `--json` machine flag and machine rendering and
+  backs derived JSON-capable custom output; with the feature off no
+  serializer resolves and machine mode is unavailable. A reserved
   feature declares a feature name without providing the
   corresponding behavior and does not make that behavior available.
 - Synchronous minimum builds do not require Tokio. Async is optional;
@@ -74,6 +76,11 @@ ABI, not a supported extension API.
   depends on `ctrlc`, and the architecture guard asserts that
   minimal/default facade trees and the core tree resolve no `ctrlc` while
   the `signals`-feature tree does.
+- The facade's `json` feature is the serializer for derived
+  JSON-capable output (#19): optional `serde_core` and `serde_json`
+  dependencies of the facade only, core never depends on serde, and the
+  architecture guard asserts that the minimal facade tree resolves no
+  serde package while the `json`-feature tree does.
 - Exact dependency versions and feature wiring are implementation details.
   A declared optional dependency or feature is not proof that it is absent
   from a resolved graph: another selected package can enable it.
@@ -123,5 +130,7 @@ tooling dependencies.
 - #308 — `tokio_multithread(&mut self)` as the symmetric composed-type
   opt-in.
 - #212 — the facade `signals` feature as the signal-to-cancellation bridge.
+- #19 — the facade `json` feature as the optional `serde_core`/`serde_json`
+  serializer behind the unconditional `CommandOutput` derive.
 - #307 and the [ADR-22 amendment](../decisions/ADR-22.md) —
   `coconsole-test-support` as a dev-only leaf.

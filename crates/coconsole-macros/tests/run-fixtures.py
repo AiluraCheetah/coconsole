@@ -13,7 +13,7 @@ ROOT = TESTS.parents[2]
 CARGO = os.environ.get("CARGO", "cargo")
 
 
-def run_case(directory, target, alias, source, *, errors=None, features=None):
+def run_case(directory, target, alias, source, *, errors=None, features=None, extra_deps=""):
     directory.mkdir()
     shutil.copyfile(ROOT / "Cargo.lock", directory / "Cargo.lock")
     (directory / "main.rs").write_bytes((TESTS / "fixtures" / source).read_bytes())
@@ -35,7 +35,7 @@ path = "main.rs"
 [dependencies]
 {alias} = {{ package = "coconsole", path = {json.dumps((ROOT / "crates/coconsole").as_posix())}, default-features = false{features_dep} }}
 coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posix())} }}
-{core_dep}
+{extra_deps}{core_dep}
 """,
         encoding="utf-8",
     )
@@ -348,6 +348,43 @@ def main():
                 ("command machine option must be the boolean literal false", 9, b"1"),
                 ("duplicate command machine option", 13, b"machine"),
                 ("command machine option only accepts false; a command can disable machine mode but cannot force-enable it", 20, b"true"),
+            },
+        )
+        # #19: unconditional CommandOutput derive. The text-only fixture
+        # compiles in both feature combinations (same expansion, no
+        # serde); the JSON fixture needs the facade `json` serializer
+        # plus the user's own `Serialize` impl, written against the
+        # already-locked `serde_core` so offline resolution works.
+        serde_dep = 'serde_core = "1"\n'
+        run_case(work / "output-derive", work / "target", "renamed_facade", "output-derive.rs")
+        run_case(
+            work / "output-derive-json-feature", work / "target", "renamed_facade",
+            "output-derive.rs", features=["json"],
+        )
+        run_case(
+            work / "output-derive-json", work / "target", "renamed_facade",
+            "output-derive-json.rs", features=["json"], extra_deps=serde_dep,
+        )
+        # #19 loud failure: a JSON-opted type without the facade `json`
+        # feature fails to compile instead of degrading to text.
+        run_case(
+            work / "output-derive-json-off", work / "target", "renamed_facade",
+            "output-derive-json.rs", extra_deps=serde_dep,
+            errors={
+                ("cannot find function `serialize_json` in module `::renamed_facade::__internal`", 5, b"Status"),
+            },
+        )
+        run_case(
+            work / "invalid-output-derive", work / "target", "renamed_facade",
+            "invalid-output-derive.rs", features=["json"], extra_deps=serde_dep,
+            errors={
+                ("unknown coconsole option; use `json`", 4, b"bogus"),
+                ("duplicate coconsole option `json`", 14, b"json"),
+                ("coconsole option `json` needs a boolean value; use bare `json` or `json = true`", 24, b'"yes"'),
+                ("coconsole attribute needs an option; use #[coconsole(json)]", 34, b"coconsole()"),
+                ("duplicate #[coconsole] attribute; keep only one", 45, b"coconsole(json)"),
+                ("`NoDisplay` doesn't implement `std::fmt::Display`", 55, b"NoDisplay"),
+                ("the trait bound `JsonWithoutSerialize: serde::Serialize` is not satisfied", 59, b"JsonWithoutSerialize"),
             },
         )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")

@@ -19,8 +19,6 @@
 //! the same normalization stage, before any stream write.
 
 use std::{
-    any::{Any, TypeId},
-    future::Future,
     io::{self, Write},
     process::ExitCode,
 };
@@ -31,435 +29,16 @@ use coconsole_core::{
     outcome::CommandOutcome,
 };
 
-use crate::command_output::CommandOutput;
 use crate::console::MessageLevel;
 use crate::execution::SyncOutcome;
+use crate::machine_error::{MachineDiagnostic, MachineErrorDocument};
 
-/// Output mode selected for one invocation at the execution boundary
-/// (SPEC-16, #20): text unless a layer selects machine.
-///
-/// Resolution precedence, highest first: the command layer
-/// (`#[command(machine = false)]`), then per-call `OutputMode`, then
-/// the global `--json` flag, then the text default. The type's
-/// default is [`Text`](OutputMode::Text); absence of a
-/// per-call layer is not `Text` — the existing entry points pass no
-/// layer at all, so the `--json` flag still decides on those paths,
-/// while an explicit sibling call with `Text` overrides the flag back
-/// to text and `Machine` selects machine mode without any flag.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum OutputMode {
-    /// Human-readable text output (the default).
-    #[default]
-    Text,
-    /// Machine-readable output: success payloads follow the
-    /// return-shape truth table in SPEC-17 (no payload for
-    /// `()`/`ExitCode`, verbatim native `String`, JSON payload for a
-    /// JSON-capable custom [`CommandOutput`]).
-    Machine,
-}
-
-impl OutputMode {
-    /// Whether this mode selects the machine stage of the pipeline.
-    pub fn is_machine(self) -> bool {
-        matches!(self, Self::Machine)
-    }
-}
-
-/// A typed handler value preserved to the output layer (06.08, #17).
-///
-/// Preservation is by Rust type identity, never by stringification: a
-/// successful `ExitCode` stays a status, a `String` stays verbatim
-/// text (termination is the text rendering stage's policy, applied by
-/// [`PreservedNative::into_outcome`]), and `()` and an empty `String`
-/// stay silent. This is the internal seam the generated adapters
-/// compile-check against; the public `CommandOutput` trait (#18)
-/// normalizes custom values through [`normalize_command_output`].
-#[doc(hidden)]
-#[derive(Debug)]
-pub enum PreservedNative {
-    /// Nothing to write: `()` or an empty `String`.
-    Silent,
-    /// Successful text, verbatim and unterminated at this stage.
-    Text(String),
-    /// An explicit process status from an `ExitCode` return.
-    Status(ExitCode),
-    /// A classified failure.
-    Failure(CommandError),
-    /// A custom [`CommandOutput`] payload preserved unstringified
-    /// (#18/#20): the text rendering and, when the type is
-    /// JSON-capable, its serialized JSON payload, captured at the
-    /// normalization stage before any stream write.
-    Custom {
-        /// Text payload, or `None` for a silent text rendering.
-        text: Option<String>,
-        /// Serialized JSON payload for a JSON-capable type, else `None`.
-        json: Option<String>,
-    },
-}
-
-impl PartialEq for PreservedNative {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Silent, Self::Silent) => true,
-            (Self::Text(left), Self::Text(right)) => left == right,
-            (Self::Status(left), Self::Status(right)) => left == right,
-            (Self::Custom { text: lt, json: lj }, Self::Custom { text: rt, json: rj }) => {
-                lt == rt && lj == rj
-            }
-            (Self::Failure(left), Self::Failure(right)) => {
-                left.kind() == right.kind() && left.message() == right.message()
-            }
-            _ => false,
-        }
-    }
-}
-
-impl PreservedNative {
-    /// Text-mode outcome for this preserved value (06.08 termination,
-    /// owned here): a non-empty text is written verbatim with exactly
-    /// one trailing `\n` added only when missing; silent values write
-    /// nothing; a status writes nothing and becomes the exit status.
-    #[doc(hidden)]
-    pub fn into_outcome(self) -> CommandOutcome<String> {
-        match self {
-            Self::Silent => CommandOutcome::Success(String::new()),
-            Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
-            Self::Status(code) => CommandOutcome::ExplicitExit(code),
-            Self::Failure(error) => CommandOutcome::Failure(error),
-            Self::Custom { text, .. } => match text {
-                Some(text) => CommandOutcome::Success(terminate_once(text)),
-                None => CommandOutcome::Success(String::new()),
-            },
-        }
-    }
-
-    /// Machine-mode outcome for this preserved value (06.11, SPEC-17
-    /// truth table): `()`/`ExitCode` emit no machine payload, a native
-    /// `String` is verbatim, and a JSON-capable custom value emits its
-    /// JSON payload. Payloads are terminated once (added only when
-    /// missing) as interim framing pending ADR-15 machine framing
-    /// (#22); help/version display text never reaches this stage.
-    /// A text-only custom payload that somehow reaches rendering
-    /// (the generated-adapter guard normally rejects it before the
-    /// handler runs) fails as a general failure instead of leaking
-    /// text into a machine stream.
-    #[doc(hidden)]
-    pub fn into_machine_outcome(self) -> CommandOutcome<String> {
-        match self {
-            Self::Silent => CommandOutcome::Success(String::new()),
-            Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
-            Self::Status(code) => CommandOutcome::ExplicitExit(code),
-            Self::Failure(error) => CommandOutcome::Failure(error),
-            Self::Custom { text, json } => match json {
-                Some(json) => CommandOutcome::Success(terminate_once(json)),
-                None if text.is_none() => CommandOutcome::Success(String::new()),
-                None => CommandOutcome::Failure(text_only_output_rejection()),
-            },
-        }
-    }
-}
-
-/// Terminates native/custom text payloads exactly once: one trailing
-/// `\n` is added when missing, an existing terminator is never doubled,
-/// and an empty payload stays empty (silent, like `()`).
-fn terminate_once(mut text: String) -> String {
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text
-}
-
-/// Normalization stage for a custom [`CommandOutput`] value on the text
-/// path (#18 / 06.09): borrows the typed value for its text payload,
-/// terminates that payload once (`None` stays silent), and yields the
-/// same core outcome native returns normalize to, so rendering still
-/// goes through the single pipeline below — never a parallel path.
-///
-/// This is the seam typed-preservation work (#17) rebases onto: it is
-/// the text-path normalization of a `CommandOutput` value, while JSON
-/// preservation of the typed value itself attaches at this same stage
-/// before any stringification.
-#[doc(hidden)]
-pub fn normalize_command_output<T: CommandOutput>(value: T) -> CommandOutcome<String> {
-    match value.render_text() {
-        Some(text) => CommandOutcome::Success(terminate_once(text)),
-        None => CommandOutcome::Success(String::new()),
-    }
-}
-
-/// Preservation stage for a custom [`CommandOutput`] value (#18/#20):
-/// captures both renderings unstringified — the text payload and, only
-/// when the type declares JSON capability, its serialized JSON payload
-/// — so the single pipeline can select per resolved mode at rendering
-/// time. Gating capture on the capability constant means a text-only
-/// type contributes no JSON payload even if its `render_json` were
-/// overridden inconsistently.
-#[doc(hidden)]
-pub fn normalize_command_output_preserved<T: CommandOutput>(value: T) -> PreservedNative {
-    let json = if T::JSON_CAPABLE {
-        value.render_json()
-    } else {
-        None
-    };
-    let text = value.render_text();
-    PreservedNative::Custom { text, json }
-}
-
-/// The classified rejection for a text-only custom output selected in
-/// machine mode (D16): a general failure (exit 1).
-fn text_only_output_rejection() -> CommandError {
-    CommandError::general("custom output has no JSON capability for machine mode")
-}
-
-/// A native success value that can be preserved to the output layer.
-///
-/// Implemented by the facade for `()`, `String` and `ExitCode`. The
-/// doc-hidden internal seam also lets a text-only custom type render
-/// through preservation (see the `command_output` target); custom
-/// values using the public `CommandOutput` trait (#18) normalize
-/// through [`normalize_command_output`] instead.
-/// Single machine-capability authority for handler returns (#20):
-/// whether a return type may be selected in machine mode, consultable
-/// on the type before any handler runs. Custom types delegate to
-/// their public [`CommandOutput::JSON_CAPABLE`] declaration — the
-/// same constant payload capture reads, so guard and capture can
-/// never diverge — while the native shapes (`()`, `String`,
-/// `ExitCode`) are always capable (silent or verbatim per the truth
-/// table). This is what lets the generated adapter reject a
-/// text-only return in machine mode pre-handler.
-#[doc(hidden)]
-pub trait MachineCapable {
-    /// Whether machine mode may select this return type.
-    const JSON_CAPABLE: bool;
-}
-
-impl<T: CommandOutput> MachineCapable for T {
-    const JSON_CAPABLE: bool = <T as CommandOutput>::JSON_CAPABLE;
-}
-
-impl MachineCapable for () {
-    const JSON_CAPABLE: bool = true;
-}
-
-impl MachineCapable for String {
-    const JSON_CAPABLE: bool = true;
-}
-
-impl MachineCapable for ExitCode {
-    const JSON_CAPABLE: bool = true;
-}
-
-impl<V: MachineCapable> MachineCapable for Result<V, CommandError> {
-    const JSON_CAPABLE: bool = <V as MachineCapable>::JSON_CAPABLE;
-}
-
-#[doc(hidden)]
-pub trait NativeValue {
-    /// Preserves this value without stringification.
-    fn preserved_value(self) -> PreservedNative;
-}
-
-/// A compatible handler return: a native value, or
-/// `Result<T, CommandError>` where `T` is a native value. No other
-/// error type is compatible (D27).
-#[doc(hidden)]
-pub trait NativeReturn {
-    /// Preserves this return without stringification.
-    fn preserved(self) -> PreservedNative;
-}
-
-impl<T: NativeValue> NativeReturn for T {
-    fn preserved(self) -> PreservedNative {
-        self.preserved_value()
-    }
-}
-
-impl<V: NativeValue> NativeReturn for Result<V, CommandError> {
-    fn preserved(self) -> PreservedNative {
-        match self {
-            Ok(value) => value.preserved_value(),
-            Err(error) => PreservedNative::Failure(error),
-        }
-    }
-}
-
-impl NativeValue for () {
-    fn preserved_value(self) -> PreservedNative {
-        PreservedNative::Silent
-    }
-}
-
-impl NativeValue for String {
-    fn preserved_value(self) -> PreservedNative {
-        // An empty String writes nothing in text mode, like ().
-        if self.is_empty() {
-            PreservedNative::Silent
-        } else {
-            PreservedNative::Text(self)
-        }
-    }
-}
-
-impl NativeValue for ExitCode {
-    fn preserved_value(self) -> PreservedNative {
-        PreservedNative::Status(self)
-    }
-}
-
-/// Preserves an erased native return to its typed form by Rust
-/// identity, without comparing source spellings. A type alias
-/// behaves exactly like its underlying type. Unsupported erased
-/// shapes preserve as the classified unsupported-return failure.
-#[doc(hidden)]
-pub fn preserve_erased_native_return(value: Box<dyn Any>) -> PreservedNative {
-    if value.as_ref().type_id() == TypeId::of::<PreservedNative>() {
-        return match value.downcast::<PreservedNative>() {
-            Ok(preserved) => *preserved,
-            Err(_) => PreservedNative::Failure(unsupported_return()),
-        };
-    }
-    match native_return_preserver(value.as_ref().type_id()) {
-        Some(preserve) => preserve(value),
-        None => PreservedNative::Failure(unsupported_return()),
-    }
-}
-
-/// Normalizes native return types by their Rust identity without comparing
-/// source spellings. A type alias behaves exactly like its underlying type.
-///
-/// Compatibility shim over [`preserve_erased_native_return`] for the
-/// existing text pipeline and generated-code callers; new typed
-/// preservation goes through the preserved seam above.
-#[doc(hidden)]
-pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
-    preserve_erased_native_return(value).into_outcome()
-}
-
-/// Invokes a generated handler closure under the compile-time bound.
-///
-/// `T` must implement the internal [`NativeReturn`] seam, so an
-/// unsupported handler return is rejected at compile time at the
-/// generated adapter. The compatible shapes are `()`, `String`,
-/// `ExitCode`, `Result<T, CommandError>` of those, and any user type
-/// implementing the internal [`NativeValue`] seam; custom values
-/// using the public `CommandOutput` trait (#18) normalize through
-/// [`normalize_command_output`] at the same stage. Native returns
-/// keep boxing raw (the Stage 05 erasure chain tests pin); a custom
-/// seam type boxes its preserved form so the erased pipeline can
-/// render it without knowing the concrete type.
-#[doc(hidden)]
-pub fn invoke_native<T: NativeReturn + MachineCapable + 'static>(
-    handler: impl FnOnce() -> Result<T, CommandError>,
-) -> Result<Box<dyn Any>, CommandError> {
-    invoke_native_with_mode(OutputMode::Text, handler)
-}
-
-/// Like [`invoke_native`], but for an invocation whose resolved mode
-/// is machine (#20): a return type without JSON capability is rejected
-/// before the handler closure is evaluated, so the handler never runs
-/// (D16). The capability is the return type's associated constant,
-/// consultable without an instance.
-#[doc(hidden)]
-pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
-    mode: OutputMode,
-    handler: impl FnOnce() -> Result<T, CommandError>,
-) -> Result<Box<dyn Any>, CommandError> {
-    if mode.is_machine() && !<T as MachineCapable>::JSON_CAPABLE {
-        return Err(text_only_output_rejection());
-    }
-    handler().map(box_native_return)
-}
-
-/// Asynchronous counterpart of [`invoke_native`].
-#[doc(hidden)]
-pub async fn invoke_native_async<
-    T: NativeReturn + MachineCapable + 'static,
-    F: Future<Output = Result<T, CommandError>>,
->(
-    handler: impl FnOnce() -> F,
-) -> Result<Box<dyn Any>, CommandError> {
-    invoke_native_async_with_mode(OutputMode::Text, handler).await
-}
-
-/// Asynchronous counterpart of [`invoke_native_with_mode`]; the guard
-/// runs before the handler closure evaluates, so an async text-only
-/// return in machine mode never constructs the handler future.
-#[doc(hidden)]
-pub async fn invoke_native_async_with_mode<
-    T: NativeReturn + MachineCapable + 'static,
-    F: Future<Output = Result<T, CommandError>>,
->(
-    mode: OutputMode,
-    handler: impl FnOnce() -> F,
-) -> Result<Box<dyn Any>, CommandError> {
-    if mode.is_machine() && !<T as MachineCapable>::JSON_CAPABLE {
-        return Err(text_only_output_rejection());
-    }
-    handler().await.map(box_native_return)
-}
-
-/// Runtime guard for erased registrations that bypass the generated
-/// compile-checked adapters: rejects unsupported types by identity
-/// before evaluating the handler closure, so the handler never runs.
-#[doc(hidden)]
-pub fn invoke_native_erased<T: 'static>(
-    handler: impl FnOnce() -> Result<T, CommandError>,
-) -> Result<Box<dyn Any>, CommandError> {
-    if native_return_preserver(TypeId::of::<T>()).is_none() {
-        return Err(unsupported_return());
-    }
-    handler().map(|value| Box::new(value) as Box<dyn Any>)
-}
-
-/// Asynchronous counterpart of [`invoke_native_erased`]; it rejects
-/// unsupported types before evaluating the handler future, so an
-/// unsupported async return type never constructs dependencies or
-/// polled handler work.
-#[doc(hidden)]
-pub async fn invoke_native_async_erased<T: 'static, F: Future<Output = Result<T, CommandError>>>(
-    handler: impl FnOnce() -> F,
-) -> Result<Box<dyn Any>, CommandError> {
-    if native_return_preserver(TypeId::of::<T>()).is_none() {
-        return Err(unsupported_return());
-    }
-    handler().await.map(|value| Box::new(value) as Box<dyn Any>)
-}
-
-fn box_native_return<T: NativeReturn + 'static>(value: T) -> Box<dyn Any> {
-    if native_return_preserver(TypeId::of::<T>()).is_some() {
-        Box::new(value) as Box<dyn Any>
-    } else {
-        Box::new(value.preserved()) as Box<dyn Any>
-    }
-}
-
-type NativeReturnPreserver = fn(Box<dyn Any>) -> PreservedNative;
-
-fn native_return_preserver(id: TypeId) -> Option<NativeReturnPreserver> {
-    [
-        preserver_for::<()>(),
-        preserver_for::<String>(),
-        preserver_for::<ExitCode>(),
-        preserver_for::<Result<(), CommandError>>(),
-        preserver_for::<Result<String, CommandError>>(),
-        preserver_for::<Result<ExitCode, CommandError>>(),
-    ]
-    .into_iter()
-    .find_map(|(candidate, preserve)| (candidate == id).then_some(preserve))
-}
-
-fn preserver_for<T: NativeReturn + 'static>() -> (TypeId, NativeReturnPreserver) {
-    (TypeId::of::<T>(), |value| match value.downcast::<T>() {
-        Ok(value) => value.preserved(),
-        Err(_) => PreservedNative::Failure(unsupported_return()),
-    })
-}
-
-fn unsupported_return() -> CommandError {
-    CommandError::general(
-        "unsupported handler return; use (), String, ExitCode or Result of one of those types with CommandError",
-    )
-}
+pub use crate::native_return::{
+    MachineCapable, NativeReturn, NativeValue, PreservedNative, invoke_native, invoke_native_async,
+    invoke_native_async_erased, invoke_native_async_with_mode, invoke_native_erased,
+    invoke_native_with_mode, normalize_command_output, normalize_command_output_preserved,
+    normalize_native_return, preserve_erased_native_return,
+};
 
 /// Writes a native outcome to the appropriate stream and chooses its process
 /// status. Write failures propagate; no formatting or machine envelope is
@@ -494,7 +73,7 @@ fn portable_exit_code(code: u16) -> io::Result<ExitCode> {
 }
 
 /// Lowercase label naming the phase a secondary failure came from.
-fn phase_label(phase: LifecyclePhase) -> &'static str {
+pub(crate) fn phase_label(phase: LifecyclePhase) -> &'static str {
     match phase {
         LifecyclePhase::Before => "before",
         LifecyclePhase::Handler => "handler",
@@ -564,6 +143,65 @@ pub(crate) fn write_text_message(
     write_terminated_message(stderr, text)
 }
 
+/// Output mode selected for one invocation at the execution boundary
+/// (SPEC-16, #20): text unless a layer selects machine.
+///
+/// Resolution precedence, highest first: the command layer
+/// (`#[command(machine = false)]`), then per-call `OutputMode`, then
+/// the global `--json` flag, then the text default. The type's
+/// default is [`Text`](OutputMode::Text); absence of a per-call
+/// layer is not `Text` -- the existing entry points pass no layer
+/// at all, so the `--json` flag still decides on those paths, while
+/// an explicit sibling call with `Text` overrides the flag back to
+/// text and `Machine` selects machine mode without any flag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OutputMode {
+    /// Human-readable text output (the default).
+    #[default]
+    Text,
+    /// Machine-readable output: success payloads follow the
+    /// return-shape truth table in SPEC-17 (no payload for
+    /// `()`/`ExitCode`, verbatim native `String`, JSON payload for a
+    /// JSON-capable custom [`CommandOutput`](crate::CommandOutput));
+    /// failures emit the one versioned structured error document.
+    Machine,
+}
+
+impl OutputMode {
+    /// Whether this mode selects the machine stage of the pipeline.
+    pub fn is_machine(self) -> bool {
+        matches!(self, Self::Machine)
+    }
+}
+
+/// Which rendering of the single pipeline an invocation selected.
+///
+/// Text is the default every existing entry point uses. Machine
+/// rendering is the stage the P3 structured-error document (#22,
+/// ADR-28 proposal) attaches to, together with the #20 success
+/// truth table: mode *activation* — resolving text versus machine
+/// for one invocation — is owned by #20 and selects this rendering
+/// at the execution boundary. Parse failures and help/version never
+/// reach this stage in machine rendering (P3 decision: they stay on
+/// the text path).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PipelineRendering {
+    /// Human text on stdout/stderr (current behavior, unchanged).
+    Text,
+    /// Machine rendering: a failure emits the one versioned structured
+    /// error document on stderr; success emits no document.
+    Machine,
+}
+
+impl From<OutputMode> for PipelineRendering {
+    fn from(mode: OutputMode) -> Self {
+        match mode {
+            OutputMode::Text => Self::Text,
+            OutputMode::Machine => Self::Machine,
+        }
+    }
+}
+
 /// Writes a native primary outcome plus any secondary after/finally
 /// failures, and chooses the process status.
 ///
@@ -582,8 +220,68 @@ pub(crate) fn render_text_with_secondary(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
+    render_with_secondary_and_rendering(
+        result,
+        secondary,
+        &[],
+        PipelineRendering::Text,
+        stdout,
+        stderr,
+    )
+}
+
+/// The pipeline's rendering stage under an explicit rendering.
+///
+/// Text rendering is exactly [`render_text_with_secondary`]'s behavior.
+/// Machine rendering differs only on failure (P3/ADR-28 proposal): the
+/// primary failure (if any), every secondary failure, and the folded
+/// diagnostics become one [`MachineErrorDocument`] written once to
+/// stderr and terminated once, so the whole stderr stream is that one
+/// parseable document; a primary success payload still goes to stdout
+/// first, as in text rendering. With no primary failure and no
+/// secondaries no document exists and machine rendering is the text
+/// success rendering. Status precedence is unchanged: a primary
+/// failure keeps its code, otherwise the first secondary fixes it.
+/// An out-of-range code collapses to general failure after the
+/// document has been reported — never a second stderr line —
+/// because core custom codes are range-checked only in 06.14.
+pub(crate) fn render_with_secondary_and_rendering(
+    result: CommandOutcome<String>,
+    secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<ExitCode> {
     // Secondary-failure precedence (#209, SPEC-15/SPEC-17).
     let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
+    if rendering == PipelineRendering::Machine && (primary_is_failure || !secondary.is_empty()) {
+        if let CommandOutcome::Success(text) = &result {
+            stdout.write_all(text.as_bytes())?;
+        }
+        let primary = result.failure();
+        let document = MachineErrorDocument::new(primary, secondary, diagnostics);
+        let rendered = document.render_json();
+        stderr.write_all(rendered.as_bytes())?;
+        stderr.write_all(b"\n")?;
+        // Out-of-range codes collapse to general failure here, after
+        // the document: propagating the portable-code rejection as an
+        // io error would make the process caller write a second
+        // plain-text line to this same stderr, breaking the one
+        // parseable document (the captured path already resolves
+        // such an Err to FAILURE).
+        return Ok(match primary {
+            Some(error) => portable_exit_code(error.exit_code()).unwrap_or(ExitCode::FAILURE),
+            None => portable_exit_code(
+                secondary
+                    .first()
+                    .expect("machine document requires a failure or a secondary")
+                    .error()
+                    .exit_code(),
+            )
+            .unwrap_or(ExitCode::FAILURE),
+        });
+    }
     // Retain the conversion result until after secondary reporting: an
     // out-of-range primary code must still reject, but only after every
     // secondary failure has been reported on stderr.
@@ -623,18 +321,18 @@ pub(crate) fn render_text_with_secondary(
 /// stream write.
 fn normalize_sync_outcome(
     result: Result<SyncOutcome, CommandError>,
-    mode: OutputMode,
+    rendering: PipelineRendering,
 ) -> CommandOutcome<String> {
     match result {
         // Display text (help/version) is the recorded exception: it
-        // stays display text on stdout under every mode (D17) and
-        // never reaches machine normalization.
+        // stays display text on stdout under every rendering (D17)
+        // and never reaches machine normalization.
         Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
         Ok(SyncOutcome::Returned(value)) => {
-            let preserved = preserve_erased_native_return(value);
-            match mode {
-                OutputMode::Text => preserved.into_outcome(),
-                OutputMode::Machine => preserved.into_machine_outcome(),
+            let preserved = crate::native_return::preserve_erased_native_return(value);
+            match rendering {
+                PipelineRendering::Text => preserved.into_outcome(),
+                PipelineRendering::Machine => preserved.into_machine_outcome(),
             }
         }
         Err(error) => CommandOutcome::Failure(error),
@@ -646,34 +344,53 @@ fn normalize_sync_outcome(
 /// yielding the process status those stages decide. Entry points differ
 /// only in sink binding and in how an `io` failure at this boundary is
 /// surfaced; no other code renders a native outcome.
-pub(crate) fn run_text_pipeline(
+/// The single pipeline under an explicit rendering and folded
+/// diagnostics: the seam mode activation (#20) selects machine
+/// rendering through, without a second pipeline. The text entry
+/// points below delegate here with `PipelineRendering::Text` and no
+/// diagnostics, preserving their exact previous behavior.
+pub(crate) fn run_text_pipeline_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
-    mode: OutputMode,
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
-    render_text_with_secondary(
-        normalize_sync_outcome(result, mode),
+    render_with_secondary_and_rendering(
+        normalize_sync_outcome(result, rendering),
         secondary,
+        diagnostics,
+        rendering,
         stdout,
         stderr,
     )
 }
 
 /// Applies the process result policy including secondary after/finally
-/// failures: the primary outcome is rendered first, secondaries follow
-/// on stderr in deterministic order, and the exit status follows the
-/// secondary-failure precedence rule (see [`render_text_with_secondary`]).
-pub(crate) fn write_process_result_full(
+/// failures under an explicit rendering and folded diagnostics (the
+/// mode activation wiring, #20): the primary outcome is rendered
+/// first, secondaries follow on stderr in deterministic order, and
+/// the exit status follows the secondary-failure precedence rule
+/// (see [`render_text_with_secondary`]).
+pub(crate) fn write_process_result_full_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
-    mode: OutputMode,
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
 ) -> ExitCode {
     // Secondary-failure precedence (#209).
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
-    match run_text_pipeline(result, secondary, mode, &mut stdout, &mut stderr).and_then(|code| {
+    match run_text_pipeline_with_rendering(
+        result,
+        secondary,
+        diagnostics,
+        rendering,
+        &mut stdout,
+        &mut stderr,
+    )
+    .and_then(|code| {
         stdout.flush()?;
         stderr.flush()?;
         Ok(code)
@@ -687,15 +404,24 @@ pub(crate) fn write_process_result_full(
 }
 
 /// Renders a process result into captured buffers instead of process
-/// streams, for in-process execution.
-pub(crate) fn render_captured(
+/// streams, for in-process execution, under an explicit rendering
+/// and folded diagnostics (the mode activation wiring, #20).
+pub(crate) fn render_captured_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
-    mode: OutputMode,
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
     stdout: &mut Vec<u8>,
     stderr: &mut Vec<u8>,
 ) -> ExitCode {
-    match run_text_pipeline(result, secondary, mode, stdout, stderr) {
+    match run_text_pipeline_with_rendering(
+        result,
+        secondary,
+        diagnostics,
+        rendering,
+        stdout,
+        stderr,
+    ) {
         Ok(code) => code,
         Err(_) => ExitCode::FAILURE,
     }

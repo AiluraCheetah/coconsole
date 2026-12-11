@@ -13,8 +13,11 @@ use crate::{
         execute_application_async_full, execute_application_full, execute_root_async_full,
         execute_root_full,
     },
-    text_output::{OutputMode, write_process_result_full},
+    text_output::{OutputMode, write_process_result_full_with_rendering},
 };
+
+#[cfg(feature = "signals")]
+use crate::text_output::PipelineRendering;
 
 #[cfg(feature = "tokio")]
 use crate::execution::{TokioFlavor, execute_application_tokio_full, execute_root_tokio_full};
@@ -105,10 +108,11 @@ fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessOutcome> {
     begin_signal_bridge(enabled).map_err(|error| {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
-        let exit_code = crate::text_output::render_captured(
+        let exit_code = crate::text_output::render_captured_with_rendering(
             Err(error),
             &[],
-            OutputMode::Text,
+            &[],
+            PipelineRendering::Text,
             &mut stdout,
             &mut stderr,
         );
@@ -362,7 +366,12 @@ impl<D> RootApplication<D> {
     fn run_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
         #[cfg(feature = "signals")]
         if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full(Err(error), &[], OutputMode::Text);
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
         }
         let (result, secondary, mode) = execute_root_full(
             &self,
@@ -372,7 +381,7 @@ impl<D> RootApplication<D> {
         );
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full(result, &secondary, mode)
+        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
     }
 
     /// Runs one command from process arguments through the asynchronous
@@ -407,7 +416,12 @@ impl<D> RootApplication<D> {
     async fn run_async_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
         #[cfg(feature = "signals")]
         if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full(Err(error), &[], OutputMode::Text);
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
         }
         // Materialize argv first: `ArgsOs` is not `Send`, and holding it
         // across the await would make this future unspawnable.
@@ -421,7 +435,7 @@ impl<D> RootApplication<D> {
         .await;
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full(result, &secondary, mode)
+        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
     }
 
     /// Runs one command from process arguments on a framework-owned Tokio
@@ -466,7 +480,12 @@ impl<D> RootApplication<D> {
     fn run_tokio_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
         #[cfg(feature = "signals")]
         if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full(Err(error), &[], OutputMode::Text);
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
         }
         let (result, secondary, mode) = execute_root_tokio_full(
             &self,
@@ -476,7 +495,7 @@ impl<D> RootApplication<D> {
         );
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full(result, &secondary, mode)
+        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
     }
 
     /// Opts into the multithread Tokio flavor on an already-composed
@@ -571,10 +590,11 @@ impl<D> RootApplication<D> {
                     per_call_mode,
                     args,
                 );
-                crate::text_output::render_captured(
+                crate::text_output::render_captured_with_rendering(
                     result,
                     &secondary,
-                    mode,
+                    &[],
+                    mode.into(),
                     &mut stdout,
                     &mut stderr,
                 )
@@ -590,7 +610,14 @@ impl<D> RootApplication<D> {
                 per_call_mode,
                 args,
             );
-            crate::text_output::render_captured(result, &secondary, mode, &mut stdout, &mut stderr)
+            crate::text_output::render_captured_with_rendering(
+                result,
+                &secondary,
+                &[],
+                mode.into(),
+                &mut stdout,
+                &mut stderr,
+            )
         };
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);

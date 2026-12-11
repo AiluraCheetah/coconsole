@@ -47,12 +47,34 @@ pub use coconsole_container::{
 };
 pub use coconsole_macros::console;
 pub use command_output::CommandOutput;
+
+/// Derives a [`CommandOutput`] implementation for a custom output type.
+///
+/// The derive is unconditional (no feature gate, D54) and shares the
+/// trait's name in the macro namespace. A bare derive is text-only:
+/// `render_text` delegates to the type's `Display` implementation,
+/// the `JSON_CAPABLE` constant is `false`, and no serializer enters
+/// the dependency graph. The `#[coconsole(json)]` helper attribute
+/// opts into JSON capability (`JSON_CAPABLE` is `true` and
+/// `render_json` delegates to the facade serializer, present only
+/// under the `json` feature); the type then also needs its own
+/// `serde::Serialize` implementation, and serde's grammar decides
+/// which fields serialize. Malformed helper use is a spanned
+/// compile error. Decision confirmed by the maintainer via the
+/// stage coordinator on 2026-12-11; see SPEC-17. Compiled examples
+/// live in the downstream macro fixtures and the facade
+/// `command_output_trait` tests.
+pub use coconsole_macros::CommandOutput;
 pub use composition_error::CompositionError;
 pub use console::{
     ColorChoice, Console, ConsoleInput, MessageLevel, Streams, TerminalCapabilities,
     TerminalEnvironment,
 };
 pub use execution::{Confirmer, run_planned};
+pub use machine_error::{
+    MachineDiagnostic, MachineError, MachineErrorDocument, MachineErrorKind,
+    MachineSecondaryFailure,
+};
 pub use text_output::OutputMode;
 
 mod application;
@@ -65,10 +87,15 @@ mod dispatch;
 mod execution;
 mod flag_rules;
 mod hooks;
+mod machine_error;
+mod native_return;
 mod parser;
 #[cfg(feature = "signals")]
 mod signals;
 mod text_output;
+
+#[cfg(test)]
+mod machine_rendering_tests;
 
 #[cfg(test)]
 mod secondary_failure_reporting_tests;
@@ -113,6 +140,8 @@ pub mod __internal {
         input_conflicts_with_previous, validate_command_spellings,
     };
 
+    #[cfg(feature = "json")]
+    pub use crate::command_output::serialize_json;
     pub use crate::text_output::{
         MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, invoke_native,
         invoke_native_async, invoke_native_async_erased, invoke_native_async_with_mode,

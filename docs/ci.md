@@ -25,7 +25,7 @@ never seed `main`).
 | Check | Coverage |
 | --- | --- |
 | Rust quality | Formatting, strict Clippy, architecture fixtures, and exact downstream macro diagnostics on Linux |
-| Rust build and test (linux/windows) | Pinned stable toolchain, locked workspace check and test with defaults, separate minimal facade check and test; the macOS matrix leg is commented out |
+| Rust build and test (linux/macos/windows) | Pinned stable toolchain, locked workspace check and test with defaults, separate minimal facade check and test on each platform |
 | Rust code analysis | Per-file code-metrics ratchet on Linux, for Rust source/manifest changes; thresholds live in `rust-code-analysis.toml`, mirrored as job inputs in `ci.yml` and enforced locally by `make code-analysis` |
 | Markdown (rumdl) | `rumdl check` over all Markdown on Linux, for Markdown/config changes; MD013 line length is disabled until its baseline is calibrated in `.rumdl.toml` |
 | CI gate | Stable result that passes only if every applicable lane passes; lanes skipped for drafts or unchanged areas do not block |
@@ -38,8 +38,8 @@ GitHub's permission to run must still receive that permission; GitHub's
 authorization gate is not a path-filter outcome.
 
 The workflow uses the [development toolchain file](../rust-toolchain.toml).
-Default versus minimal checks distinguish feature sets (the reserved JSON
-feature, optional Tokio integration) and the dependency graph; the parser,
+Default versus minimal checks distinguish feature sets (the JSON
+serializer feature, optional Tokio integration) and the dependency graph; the parser,
 DI, macro diagnostics, and async execution paths are exercised by the
 workspace test suite and by the exact-diagnostic fixtures in the quality job. Use the documented
 [local quality commands](quality.md) to reproduce failures. A Markdown

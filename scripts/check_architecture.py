@@ -26,7 +26,8 @@ ALLOWED = {
 CLAP = {"clap", "clap_builder", "clap_derive"}
 TOKIO = {"tokio", "tokio-macros"}
 SIGNALS = {"ctrlc"}
-CORE_FORBIDDEN = CLAP | TOKIO | SIGNALS
+JSON_SERDE = {"serde", "serde_core", "serde_json", "itoa", "ryu", "memchr"}
+CORE_FORBIDDEN = CLAP | TOKIO | SIGNALS | JSON_SERDE
 CONSUMER_FORBIDDEN = {TESTING, CLI, "ratatui"}
 
 
@@ -61,6 +62,8 @@ def declarations(packages):
             features = package["features"]
             if "json" not in features or "json" in features.get("default", []):
                 errors.append("JSON must be opt-in: a facade feature absent from the default set")
+            if features.get("json") != ["dep:serde_core", "dep:serde_json"]:
+                errors.append("Facade JSON serializer must be gated behind the optional dep:serde_core and dep:serde_json features")
             if features.get("tokio") != ["dep:tokio"]:
                 errors.append("Facade Tokio integration must be gated behind the optional dep:tokio feature")
             if features.get("tokio-multithread") != ["tokio", "tokio/rt-multi-thread"]:
@@ -84,19 +87,20 @@ def tree(package, flags):
     return {line.split()[0] for line in lines if line.strip()}
 
 
-def resolved(core, minimal, default, tokio, multithread, signals):
+def resolved(core, minimal, default, tokio, multithread, signals, json):
     errors = []
     for mode, found, forbidden in [
         ("core", core, CORE_FORBIDDEN | {FACADE}),
-        ("minimal facade", minimal, TOKIO | SIGNALS | CONSUMER_FORBIDDEN),
+        ("minimal facade", minimal, TOKIO | SIGNALS | JSON_SERDE | CONSUMER_FORBIDDEN),
         ("default facade", default, TOKIO | SIGNALS | CONSUMER_FORBIDDEN),
         ("tokio facade", tokio, CONSUMER_FORBIDDEN),
         ("tokio-multithread facade", multithread, CONSUMER_FORBIDDEN),
         ("signals facade", signals, CONSUMER_FORBIDDEN),
+        ("json facade", json, CONSUMER_FORBIDDEN),
     ]:
         if matched := found & forbidden:
             errors.append(f"Forbidden {mode} dependencies: {', '.join(sorted(matched))}")
-    for mode, found in [("minimal", minimal), ("default", default), ("tokio", tokio), ("tokio-multithread", multithread), ("signals", signals)]:
+    for mode, found in [("minimal", minimal), ("default", default), ("tokio", tokio), ("tokio-multithread", multithread), ("signals", signals), ("json", json)]:
         if MACROS not in found:
             errors.append(f"Facade is missing its proc-macro dependency in {mode} build")
     if not (tokio & TOKIO):
@@ -105,6 +109,8 @@ def resolved(core, minimal, default, tokio, multithread, signals):
         errors.append("Facade tokio-multithread feature resolved no Tokio dependency")
     if not (signals & SIGNALS):
         errors.append("Facade signals feature resolved no ctrlc dependency")
+    if not (json & JSON_SERDE):
+        errors.append("Facade json feature resolved no serde_json dependency")
     return errors
 
 
@@ -119,11 +125,12 @@ def main():
             tree(FACADE, ["--no-default-features", "--features", "tokio"]),
             tree(FACADE, ["--no-default-features", "--features", "tokio-multithread"]),
             tree(FACADE, ["--no-default-features", "--features", "signals"]),
+            tree(FACADE, ["--no-default-features", "--features", "json"]),
         ))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Declared crate boundaries and core/minimal/default/tokio/tokio-multithread/signals dependency paths passed.")
+    print("Declared crate boundaries and core/minimal/default/tokio/tokio-multithread/signals/json dependency paths passed.")
     return 0
 
 

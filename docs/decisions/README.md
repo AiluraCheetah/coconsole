@@ -14,7 +14,7 @@ decision exists. It is not a prototype report.
 
 ## Accepted baseline
 
-The initial 26 IDs match the original register; subsequent decisions extend it. “Accepted” is a design status, not an
+The initial 26 IDs match the original register; subsequent decisions extend it (ADR-29 records the 06.15 caller-flag cell under ADR-16; ADR-28 is reserved by the approved Stage 08 test-standardization design). “Accepted” is a design status, not an
 assertion of implementation, compilation, test, or benchmark results.
 
 | ID | Decision | Status | Requirement |
@@ -46,3 +46,10 @@ assertion of implementation, compilation, test, or benchmark results.
 | [ADR-25](ADR-25.md) | Evidence-based performance budgets | Accepted | [SPEC-25](../specifications/quality-and-packaging.md#spec-25) |
 | [ADR-26](ADR-26.md) | Platform, release, licensing and MSRV | Accepted | [SPEC-26](../specifications/quality-and-packaging.md#spec-26) |
 | [ADR-27](ADR-27.md) | Root-bound immutable prompt provider | Accepted | [SPEC-27](../specifications/runtime-and-io.md#spec-27) |
+| [ADR-29](ADR-29.md) | Noninteractive Console reads | Accepted | [SPEC-16](../specifications/runtime-and-io.md#spec-16) |
+
+## Proposed
+
+| ID | Decision | Status | Requirement |
+| --- | --- | --- | --- |
+| [ADR-28](ADR-28.md) | Structured machine error document | Proposed | [SPEC-17](../specifications/runtime-and-io.md#spec-17) |

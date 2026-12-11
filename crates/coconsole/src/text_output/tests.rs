@@ -1,17 +1,18 @@
 use super::*;
 use crate::execution::SyncOutcome;
+use std::any::Any;
 
 #[test]
 fn write_process_result_full_returns_the_native_exit_code() {
     let returned = SyncOutcome::Returned(Box::new(ExitCode::from(3)) as Box<dyn Any>);
     assert_eq!(
-        write_process_result_full(Ok(returned), &[], OutputMode::Text),
+        write_process_result_full_with_rendering(Ok(returned), &[], &[], PipelineRendering::Text),
         ExitCode::from(3)
     );
 
     let shown = SyncOutcome::Display(String::new());
     assert_eq!(
-        write_process_result_full(Ok(shown), &[], OutputMode::Text),
+        write_process_result_full_with_rendering(Ok(shown), &[], &[], PipelineRendering::Text),
         ExitCode::SUCCESS
     );
 }
@@ -155,10 +156,11 @@ fn secondary_message_ending_in_newline_is_not_doubled() {
 fn pipeline_normalizes_display_returned_and_err_through_one_path() {
     // Display text is already formatted and passes verbatim.
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_text_pipeline(
+    let code = run_text_pipeline_with_rendering(
         Ok(SyncOutcome::Display("help\n".to_string())),
         &[],
-        OutputMode::Text,
+        &[],
+        PipelineRendering::Text,
         &mut out,
         &mut err,
     )
@@ -171,7 +173,15 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
     // same pipeline before any write.
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let returned = SyncOutcome::Returned(Box::new("value".to_string()) as Box<dyn Any>);
-    let code = run_text_pipeline(Ok(returned), &[], OutputMode::Text, &mut out, &mut err).unwrap();
+    let code = run_text_pipeline_with_rendering(
+        Ok(returned),
+        &[],
+        &[],
+        PipelineRendering::Text,
+        &mut out,
+        &mut err,
+    )
+    .unwrap();
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(out).unwrap(), "value\n");
     assert!(err.is_empty());
@@ -180,7 +190,15 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
     // pipeline: nothing reaches stdout, the diagnostic uses stderr.
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let returned = SyncOutcome::Returned(Box::new(17_u16) as Box<dyn Any>);
-    let code = run_text_pipeline(Ok(returned), &[], OutputMode::Text, &mut out, &mut err).unwrap();
+    let code = run_text_pipeline_with_rendering(
+        Ok(returned),
+        &[],
+        &[],
+        PipelineRendering::Text,
+        &mut out,
+        &mut err,
+    )
+    .unwrap();
     assert_eq!(code, ExitCode::FAILURE);
     assert!(out.is_empty());
     assert!(
@@ -191,10 +209,11 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
 
     // A classified Err keeps its message and portable status.
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_text_pipeline(
+    let code = run_text_pipeline_with_rendering(
         Err(CommandError::invalid_usage("bad argument")),
         &[],
-        OutputMode::Text,
+        &[],
+        PipelineRendering::Text,
         &mut out,
         &mut err,
     )
@@ -296,10 +315,11 @@ fn no_secondary_keeps_the_existing_rendering() {
 fn machine_pipeline_truth_table_through_the_one_path() {
     // Display text (help/version) stays verbatim under machine mode.
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_text_pipeline(
+    let code = run_text_pipeline_with_rendering(
         Ok(SyncOutcome::Display("help\n".to_string())),
         &[],
-        OutputMode::Machine,
+        &[],
+        PipelineRendering::Machine,
         &mut out,
         &mut err,
     )
@@ -323,10 +343,11 @@ fn machine_pipeline_truth_table_through_the_one_path() {
         ),
     ] {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_text_pipeline(
+        let code = run_text_pipeline_with_rendering(
             Ok(SyncOutcome::Returned(value)),
             &[],
-            OutputMode::Machine,
+            &[],
+            PipelineRendering::Machine,
             &mut out,
             &mut err,
         )
@@ -363,6 +384,8 @@ fn machine_pipeline_truth_table_through_the_one_path() {
 #[test]
 fn invoke_with_mode_rejects_text_only_before_the_handler_sync_and_async() {
     use std::cell::Cell;
+
+    use crate::command_output::CommandOutput;
 
     struct TextOnly;
     impl CommandOutput for TextOnly {

@@ -20,7 +20,12 @@ impl CommandApplication {
     fn run_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
         #[cfg(feature = "signals")]
         if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full(Err(error), &[], OutputMode::Text);
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
         }
         let (result, secondary, mode) = execute_application_full(
             self.application.identity.name(),
@@ -34,7 +39,7 @@ impl CommandApplication {
         );
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full(result, &secondary, mode)
+        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
     }
 
     /// Selects and runs one leaf from process arguments through the
@@ -60,7 +65,12 @@ impl CommandApplication {
     async fn run_async_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
         #[cfg(feature = "signals")]
         if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full(Err(error), &[], OutputMode::Text);
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
         }
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
         let (result, secondary, mode) = execute_application_async_full(
@@ -76,7 +86,7 @@ impl CommandApplication {
         .await;
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full(result, &secondary, mode)
+        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
     }
 
     /// Selects and runs one leaf from process arguments on a framework-owned
@@ -110,7 +120,12 @@ impl CommandApplication {
     fn run_tokio_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
         #[cfg(feature = "signals")]
         if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full(Err(error), &[], OutputMode::Text);
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
         }
         let (result, secondary, mode) = execute_application_tokio_full(
             self.application.identity.name(),
@@ -125,7 +140,7 @@ impl CommandApplication {
         );
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full(result, &secondary, mode)
+        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
     }
 
     /// Opts into the multithread Tokio flavor on an already-composed
@@ -223,10 +238,11 @@ impl CommandApplication {
                     per_call_mode,
                     args,
                 );
-                crate::text_output::render_captured(
+                crate::text_output::render_captured_with_rendering(
                     result,
                     &secondary,
-                    mode,
+                    &[],
+                    mode.into(),
                     &mut stdout,
                     &mut stderr,
                 )
@@ -246,7 +262,14 @@ impl CommandApplication {
                 per_call_mode,
                 args,
             );
-            crate::text_output::render_captured(result, &secondary, mode, &mut stdout, &mut stderr)
+            crate::text_output::render_captured_with_rendering(
+                result,
+                &secondary,
+                &[],
+                mode.into(),
+                &mut stdout,
+                &mut stderr,
+            )
         };
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
