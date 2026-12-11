@@ -8,7 +8,7 @@ use std::{
     collections::VecDeque,
     io::{self, BufReader, Cursor, Write},
     sync::{Arc, Condvar, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use coconsole::{Console, ConsoleInput, Streams};
@@ -158,6 +158,20 @@ fn facade_owns_the_capability_snapshot_with_first_boundary_wins() {
         Some(Availability::Unavailable)
     );
     assert_eq!(console.capability(Capability::Configuration), None);
+}
+
+#[test]
+fn with_streams_facade_has_an_empty_capability_snapshot() {
+    use coconsole::Capability;
+
+    let console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        Vec::<u8>::new(),
+        Vec::<u8>::new(),
+    ));
+
+    assert!(console.capabilities().is_empty());
+    assert_eq!(console.capability(Capability::Async), None);
 }
 
 /// Always fails, to pin that injected output errors reach the caller.
@@ -342,8 +356,15 @@ impl Write for GatedWriter {
             let mut state = lock.lock().unwrap();
             state.entered = true;
             notify.notify_all();
+            // Bounded: if the test driver dies before releasing, this
+            // write proceeds after the deadline so `thread::scope`
+            // can join and the suite fails instead of hanging.
+            let deadline = Instant::now() + Duration::from_secs(10);
             while !state.released {
-                state = notify.wait(state).unwrap();
+                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                state = notify.wait_timeout(state, remaining).unwrap().0;
             }
         }
         self.buffer.lock().unwrap().extend_from_slice(buf);
@@ -373,11 +394,22 @@ fn blocked_stdout_write_does_not_block_stderr() {
         let blocked = console.clone();
         let handle = scope.spawn(move || blocked.write_stdout(b"blocked-out").unwrap());
 
+        // Bounded wait: a writer that never parks must fail the test,
+        // not park the suite.
         {
             let (lock, notify) = &*gate;
+            let deadline = Instant::now() + Duration::from_secs(5);
             let mut state = lock.lock().unwrap();
             while !state.entered {
-                state = notify.wait(state).unwrap();
+                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                    panic!("gated stdout writer never entered its write");
+                };
+                let (next, timeout) = notify.wait_timeout(state, remaining).unwrap();
+                state = next;
+                assert!(
+                    !timeout.timed_out() || state.entered,
+                    "gated stdout writer never entered its write"
+                );
             }
         }
 
@@ -387,14 +419,17 @@ fn blocked_stdout_write_does_not_block_stderr() {
         let completed = complete_within(Duration::from_secs(5), move || {
             free.write_stderr(b"free-err\n").unwrap();
         });
-        assert_eq!(completed, Some(()));
 
+        // Release and join BEFORE asserting: if the stderr write timed
+        // out, the assertion below must fail the test, not leave the
+        // scoped writer parked forever.
         {
             let (lock, notify) = &*gate;
             lock.lock().unwrap().released = true;
             notify.notify_all();
         }
         handle.join().unwrap();
+        assert_eq!(completed, Some(()));
     });
 
     assert_eq!(

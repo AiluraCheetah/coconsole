@@ -465,10 +465,13 @@ role lock is held only for the synchronous read or write-and-flush
 inside one call and dropped before the call returns, so no lock is
 held across an `await` point (D33); `Console` is `Clone + Send +
 Sync` with `&self` methods, and clones share the same locked streams.
-Handlers receive the facade by value through frozen-service injection
-(a `Console::with_streams` factory registered at the composition
-root); the single text pipeline keeps its process/captured sink
-binding. The composition attribute is renamed `#[console]` to
+Handlers receive the facade through frozen-service injection as a
+shared singleton (`Arc<Console>` built once at the composition root
+over `Console::with_streams`); the single text pipeline keeps its
+process/captured sink binding. A facade composed with `with_streams`
+has an empty capability snapshot by contract (`capability` returns
+`None`); composition that must expose availability supplies the
+snapshot via `with_streams_and_capabilities`. The composition attribute is renamed `#[console]` to
 `#[cli]` (D9/D52, breaking): the facade keeps the name `Console`, and
 the old name remains only as a migration diagnostic pointing at
 `#[cli]`. No prompt provider, trait, or dependency is introduced

@@ -184,6 +184,13 @@ impl Console {
     /// This is the per-test injection point for all three roles at
     /// once: an in-memory stdin source and stdout/stderr sinks the
     /// test keeps handles to, with no process-global mutation.
+    ///
+    /// The capability snapshot is empty, so
+    /// [`capability`](Console::capability) returns `None` for every
+    /// capability. Composition that must expose availability to
+    /// handlers should use
+    /// [`with_streams_and_capabilities`](Console::with_streams_and_capabilities)
+    /// with the snapshot in effect for the invocation.
     pub fn with_streams(streams: Streams) -> Self {
         Self::with_streams_and_capabilities(streams, Vec::new())
     }
@@ -215,7 +222,9 @@ impl Console {
     /// Availability of one capability in the facade's snapshot.
     ///
     /// When the snapshot repeats a capability, the first boundary
-    /// wins, matching `ExecutionContext::capability`.
+    /// wins, matching `ExecutionContext::capability`. A facade
+    /// composed with `with_streams` has an empty snapshot, so every
+    /// capability resolves to `None` there.
     pub fn capability(&self, capability: Capability) -> Option<Availability> {
         self.inner
             .capabilities
