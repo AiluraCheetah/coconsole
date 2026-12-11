@@ -34,6 +34,7 @@ use coconsole_core::{
 use crate::command_output::CommandOutput;
 use crate::console::MessageLevel;
 use crate::execution::SyncOutcome;
+use crate::machine_error::{MachineDiagnostic, MachineErrorDocument};
 
 /// A typed handler value preserved to the output layer (06.08, #17).
 ///
@@ -330,7 +331,7 @@ fn portable_exit_code(code: u16) -> io::Result<ExitCode> {
 }
 
 /// Lowercase label naming the phase a secondary failure came from.
-fn phase_label(phase: LifecyclePhase) -> &'static str {
+pub(crate) fn phase_label(phase: LifecyclePhase) -> &'static str {
     match phase {
         LifecyclePhase::Before => "before",
         LifecyclePhase::Handler => "handler",
@@ -400,6 +401,25 @@ pub(crate) fn write_text_message(
     write_terminated_message(stderr, text)
 }
 
+/// Which rendering of the single pipeline an invocation selected.
+///
+/// Text is the default every existing entry point uses. Machine
+/// rendering is the stage the P3 structured-error document (#22,
+/// ADR-28 proposal) attaches to: mode *activation* — resolving text
+/// versus machine for one invocation — is owned by #20, so no entry
+/// point selects `Machine` yet; the pipeline branch exists and is
+/// exercised directly until that wiring lands. Parse failures and
+/// help/version never reach this stage in machine rendering (P3
+/// decision: they stay on the text path).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PipelineRendering {
+    /// Human text on stdout/stderr (current behavior, unchanged).
+    Text,
+    /// Machine rendering: a failure emits the one versioned structured
+    /// error document on stderr; success emits no document.
+    Machine,
+}
+
 /// Writes a native primary outcome plus any secondary after/finally
 /// failures, and chooses the process status.
 ///
@@ -418,8 +438,60 @@ pub(crate) fn render_text_with_secondary(
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
+    render_with_secondary_and_rendering(
+        result,
+        secondary,
+        &[],
+        PipelineRendering::Text,
+        stdout,
+        stderr,
+    )
+}
+
+/// The pipeline's rendering stage under an explicit rendering.
+///
+/// Text rendering is exactly [`render_text_with_secondary`]'s behavior.
+/// Machine rendering differs only on failure (P3/ADR-28 proposal): the
+/// primary failure (if any), every secondary failure, and the folded
+/// diagnostics become one [`MachineErrorDocument`] written once to
+/// stderr and terminated once, so the whole stderr stream is that one
+/// parseable document; a primary success payload still goes to stdout
+/// first, as in text rendering. With no primary failure and no
+/// secondaries no document exists and machine rendering is the text
+/// success rendering. Status precedence is unchanged: a primary
+/// failure keeps its code, otherwise the first secondary fixes it,
+/// and an out-of-range code is still rejected only after the failure
+/// has been reported.
+pub(crate) fn render_with_secondary_and_rendering(
+    result: CommandOutcome<String>,
+    secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<ExitCode> {
     // Secondary-failure precedence (#209, SPEC-15/SPEC-17).
     let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
+    if rendering == PipelineRendering::Machine && (primary_is_failure || !secondary.is_empty()) {
+        if let CommandOutcome::Success(text) = &result {
+            stdout.write_all(text.as_bytes())?;
+        }
+        let primary = result.failure();
+        let document = MachineErrorDocument::new(primary, secondary, diagnostics);
+        let rendered = document.render_json();
+        stderr.write_all(rendered.as_bytes())?;
+        stderr.write_all(b"\n")?;
+        return match primary {
+            Some(error) => portable_exit_code(error.exit_code()),
+            None => portable_exit_code(
+                secondary
+                    .first()
+                    .expect("machine document requires a failure or a secondary")
+                    .error()
+                    .exit_code(),
+            ),
+        };
+    }
     // Retain the conversion result until after secondary reporting: an
     // out-of-range primary code must still reject, but only after every
     // secondary failure has been reported on stderr.
@@ -470,13 +542,27 @@ fn normalize_sync_outcome(result: Result<SyncOutcome, CommandError>) -> CommandO
 /// yielding the process status those stages decide. Entry points differ
 /// only in sink binding and in how an `io` failure at this boundary is
 /// surfaced; no other code renders a native outcome.
-pub(crate) fn run_text_pipeline(
+/// The single pipeline under an explicit rendering and folded
+/// diagnostics: the seam mode activation (#20) selects machine
+/// rendering through, without a second pipeline. The text entry
+/// points below delegate here with `PipelineRendering::Text` and no
+/// diagnostics, preserving their exact previous behavior.
+pub(crate) fn run_text_pipeline_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> io::Result<ExitCode> {
-    render_text_with_secondary(normalize_sync_outcome(result), secondary, stdout, stderr)
+    render_with_secondary_and_rendering(
+        normalize_sync_outcome(result),
+        secondary,
+        diagnostics,
+        rendering,
+        stdout,
+        stderr,
+    )
 }
 
 /// Applies the process result policy including secondary after/finally
@@ -487,10 +573,29 @@ pub(crate) fn write_process_result_full(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
 ) -> ExitCode {
+    write_process_result_full_with_rendering(result, secondary, &[], PipelineRendering::Text)
+}
+
+/// [`write_process_result_full`] under an explicit rendering and
+/// folded diagnostics, for the mode activation wiring (#20).
+pub(crate) fn write_process_result_full_with_rendering(
+    result: Result<SyncOutcome, CommandError>,
+    secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
+) -> ExitCode {
     // Secondary-failure precedence (#209).
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
-    match run_text_pipeline(result, secondary, &mut stdout, &mut stderr).and_then(|code| {
+    match run_text_pipeline_with_rendering(
+        result,
+        secondary,
+        diagnostics,
+        rendering,
+        &mut stdout,
+        &mut stderr,
+    )
+    .and_then(|code| {
         stdout.flush()?;
         stderr.flush()?;
         Ok(code)
@@ -511,7 +616,34 @@ pub(crate) fn render_captured(
     stdout: &mut Vec<u8>,
     stderr: &mut Vec<u8>,
 ) -> ExitCode {
-    match run_text_pipeline(result, secondary, stdout, stderr) {
+    render_captured_with_rendering(
+        result,
+        secondary,
+        &[],
+        PipelineRendering::Text,
+        stdout,
+        stderr,
+    )
+}
+
+/// [`render_captured`] under an explicit rendering and folded
+/// diagnostics, for the mode activation wiring (#20).
+pub(crate) fn render_captured_with_rendering(
+    result: Result<SyncOutcome, CommandError>,
+    secondary: &[SecondaryFailure],
+    diagnostics: &[MachineDiagnostic],
+    rendering: PipelineRendering,
+    stdout: &mut Vec<u8>,
+    stderr: &mut Vec<u8>,
+) -> ExitCode {
+    match run_text_pipeline_with_rendering(
+        result,
+        secondary,
+        diagnostics,
+        rendering,
+        stdout,
+        stderr,
+    ) {
         Ok(code) => code,
         Err(_) => ExitCode::FAILURE,
     }
@@ -673,9 +805,11 @@ mod tests {
     fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         // Display text is already formatted and passes verbatim.
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_text_pipeline(
+        let code = run_text_pipeline_with_rendering(
             Ok(SyncOutcome::Display("help\n".to_string())),
             &[],
+            &[],
+            PipelineRendering::Text,
             &mut out,
             &mut err,
         )
@@ -688,7 +822,15 @@ mod tests {
         // same pipeline before any write.
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let returned = SyncOutcome::Returned(Box::new("value".to_string()) as Box<dyn Any>);
-        let code = run_text_pipeline(Ok(returned), &[], &mut out, &mut err).unwrap();
+        let code = run_text_pipeline_with_rendering(
+            Ok(returned),
+            &[],
+            &[],
+            PipelineRendering::Text,
+            &mut out,
+            &mut err,
+        )
+        .unwrap();
         assert_eq!(code, ExitCode::SUCCESS);
         assert_eq!(String::from_utf8(out).unwrap(), "value\n");
         assert!(err.is_empty());
@@ -697,7 +839,15 @@ mod tests {
         // pipeline: nothing reaches stdout, the diagnostic uses stderr.
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let returned = SyncOutcome::Returned(Box::new(17_u16) as Box<dyn Any>);
-        let code = run_text_pipeline(Ok(returned), &[], &mut out, &mut err).unwrap();
+        let code = run_text_pipeline_with_rendering(
+            Ok(returned),
+            &[],
+            &[],
+            PipelineRendering::Text,
+            &mut out,
+            &mut err,
+        )
+        .unwrap();
         assert_eq!(code, ExitCode::FAILURE);
         assert!(out.is_empty());
         assert!(
@@ -708,9 +858,11 @@ mod tests {
 
         // A classified Err keeps its message and portable status.
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_text_pipeline(
+        let code = run_text_pipeline_with_rendering(
             Err(CommandError::invalid_usage("bad argument")),
             &[],
+            &[],
+            PipelineRendering::Text,
             &mut out,
             &mut err,
         )
@@ -799,6 +951,86 @@ mod tests {
         let code = render_text_with_secondary(
             CommandOutcome::Success("done\n".to_string()),
             &[],
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
+        assert!(stderr.is_empty());
+    }
+
+    #[test]
+    fn machine_failure_writes_one_versioned_document_and_keeps_primary_code() {
+        // P3 (ADR-28 proposal): in machine rendering a primary failure
+        // plus folded secondaries and diagnostics is one JSON document
+        // as the whole stderr payload, terminated once; stdout stays
+        // untouched and the primary code stands.
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let secondaries = [secondary(
+            LifecyclePhase::Finally,
+            CommandError::custom(7, "cleanup failed"),
+        )];
+        let diagnostics = [MachineDiagnostic::new(MessageLevel::Warning, "heads up")];
+        let code = render_with_secondary_and_rendering(
+            CommandOutcome::Failure(CommandError::general("handler failed")),
+            &secondaries,
+            &diagnostics,
+            PipelineRendering::Machine,
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::FAILURE);
+        assert!(stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+             \"message\":\"handler failed\",\"exit_code\":1},\
+             \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\
+             \"message\":\"cleanup failed\",\"exit_code\":7}],\
+             \"diagnostics\":[{\"level\":\"warning\",\"message\":\"heads up\"}]}\n"
+        );
+    }
+
+    #[test]
+    fn machine_secondaries_without_primary_emit_null_error_and_first_secondary_code() {
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let secondaries = [secondary(
+            LifecyclePhase::Finally,
+            CommandError::custom(3, "cleanup failed"),
+        )];
+        let code = render_with_secondary_and_rendering(
+            CommandOutcome::Success("done\n".to_string()),
+            &secondaries,
+            &[],
+            PipelineRendering::Machine,
+            &mut stdout,
+            &mut stderr,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::from(3));
+        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
+        assert_eq!(
+            String::from_utf8(stderr).unwrap(),
+            "{\"version\":\"1.0.0\",\"error\":null,\
+             \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\
+             \"message\":\"cleanup failed\",\"exit_code\":3}],\
+             \"diagnostics\":[]}\n"
+        );
+    }
+
+    #[test]
+    fn machine_success_without_failures_emits_no_document() {
+        let mut stdout: Vec<u8> = Vec::new();
+        let mut stderr: Vec<u8> = Vec::new();
+        let code = render_with_secondary_and_rendering(
+            CommandOutcome::Success("done\n".to_string()),
+            &[],
+            &[],
+            PipelineRendering::Machine,
             &mut stdout,
             &mut stderr,
         )

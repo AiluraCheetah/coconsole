@@ -53,6 +53,10 @@ pub use console::{
     TerminalEnvironment,
 };
 pub use execution::{Confirmer, run_planned};
+pub use machine_error::{
+    MachineDiagnostic, MachineError, MachineErrorDocument, MachineErrorKind,
+    MachineSecondaryFailure,
+};
 
 mod application;
 mod command_output;
@@ -64,6 +68,7 @@ mod dispatch;
 mod execution;
 mod flag_rules;
 mod hooks;
+mod machine_error;
 mod parser;
 #[cfg(feature = "signals")]
 mod signals;
