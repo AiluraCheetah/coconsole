@@ -1,8 +1,8 @@
 //! Public declarative facade for Coconsole.
 
 pub use coconsole_macros::{
-    Args, after, app, before, command, commands, compose_hooks, compose_services, finally, hooks,
-    service, services,
+    Args, after, app, before, cli, command, commands, compose_hooks, compose_services, finally,
+    hooks, service, services,
 };
 
 /// Declares a singleton constructor. Named trait views use

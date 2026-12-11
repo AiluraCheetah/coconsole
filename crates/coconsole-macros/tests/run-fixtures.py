@@ -83,6 +83,11 @@ def main():
         run_case(work / "invalid", work / "target", "renamed", "unsupported.rs", errors={
             ("unsupported probe option", 4, b'rejected = "value"'),
         })
+        run_case(work / "cli-migration", work / "target", "renamed_facade", "cli-migration.rs",
+                 errors={
+                     ("#[console] was renamed to #[cli]; replace #[console(globals = FlagGroup)] with #[cli(globals = FlagGroup)]",
+                      3, b"#[console(globals = Missing)]"),
+                 })
         run_case(work / "signature", work / "target", "renamed", "signature.rs")
         run_case(work / "invalid-signatures", work / "target", "renamed", "invalid-signatures.rs",
                  errors={
