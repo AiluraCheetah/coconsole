@@ -200,9 +200,10 @@ pub(crate) fn render_text_with_secondary(
 /// first, as in text rendering. With no primary failure and no
 /// secondaries no document exists and machine rendering is the text
 /// success rendering. Status precedence is unchanged: a primary
-/// failure keeps its code, otherwise the first secondary fixes it,
-/// and an out-of-range code is still rejected only after the failure
-/// has been reported.
+/// failure keeps its code, otherwise the first secondary fixes it.
+/// An out-of-range code collapses to general failure after the
+/// document has been reported — never a second stderr line —
+/// because core custom codes are range-checked only in 06.14.
 pub(crate) fn render_with_secondary_and_rendering(
     result: CommandOutcome<String>,
     secondary: &[SecondaryFailure],
@@ -222,16 +223,23 @@ pub(crate) fn render_with_secondary_and_rendering(
         let rendered = document.render_json();
         stderr.write_all(rendered.as_bytes())?;
         stderr.write_all(b"\n")?;
-        return match primary {
-            Some(error) => portable_exit_code(error.exit_code()),
+        // Out-of-range codes collapse to general failure here, after
+        // the document: propagating the portable-code rejection as an
+        // io error would make the process caller write a second
+        // plain-text line to this same stderr, breaking the one
+        // parseable document (the captured path already resolves
+        // such an Err to FAILURE).
+        return Ok(match primary {
+            Some(error) => portable_exit_code(error.exit_code()).unwrap_or(ExitCode::FAILURE),
             None => portable_exit_code(
                 secondary
                     .first()
                     .expect("machine document requires a failure or a secondary")
                     .error()
                     .exit_code(),
-            ),
-        };
+            )
+            .unwrap_or(ExitCode::FAILURE),
+        });
     }
     // Retain the conversion result until after secondary reporting: an
     // out-of-range primary code must still reject, but only after every
@@ -693,86 +701,6 @@ mod tests {
         let code = render_text_with_secondary(
             CommandOutcome::Success("done\n".to_string()),
             &[],
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::SUCCESS);
-        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
-        assert!(stderr.is_empty());
-    }
-
-    #[test]
-    fn machine_failure_writes_one_versioned_document_and_keeps_primary_code() {
-        // P3 (ADR-28 proposal): in machine rendering a primary failure
-        // plus folded secondaries and diagnostics is one JSON document
-        // as the whole stderr payload, terminated once; stdout stays
-        // untouched and the primary code stands.
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let secondaries = [secondary(
-            LifecyclePhase::Finally,
-            CommandError::custom(7, "cleanup failed"),
-        )];
-        let diagnostics = [MachineDiagnostic::new(MessageLevel::Warning, "heads up")];
-        let code = render_with_secondary_and_rendering(
-            CommandOutcome::Failure(CommandError::general("handler failed")),
-            &secondaries,
-            &diagnostics,
-            PipelineRendering::Machine,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::FAILURE);
-        assert!(stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
-             \"message\":\"handler failed\",\"exit_code\":1},\
-             \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\
-             \"message\":\"cleanup failed\",\"exit_code\":7}],\
-             \"diagnostics\":[{\"level\":\"warning\",\"message\":\"heads up\"}]}\n"
-        );
-    }
-
-    #[test]
-    fn machine_secondaries_without_primary_emit_null_error_and_first_secondary_code() {
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let secondaries = [secondary(
-            LifecyclePhase::Finally,
-            CommandError::custom(3, "cleanup failed"),
-        )];
-        let code = render_with_secondary_and_rendering(
-            CommandOutcome::Success("done\n".to_string()),
-            &secondaries,
-            &[],
-            PipelineRendering::Machine,
-            &mut stdout,
-            &mut stderr,
-        )
-        .unwrap();
-        assert_eq!(code, ExitCode::from(3));
-        assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "{\"version\":\"1.0.0\",\"error\":null,\
-             \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\
-             \"message\":\"cleanup failed\",\"exit_code\":3}],\
-             \"diagnostics\":[]}\n"
-        );
-    }
-
-    #[test]
-    fn machine_success_without_failures_emits_no_document() {
-        let mut stdout: Vec<u8> = Vec::new();
-        let mut stderr: Vec<u8> = Vec::new();
-        let code = render_with_secondary_and_rendering(
-            CommandOutcome::Success("done\n".to_string()),
-            &[],
-            &[],
-            PipelineRendering::Machine,
             &mut stdout,
             &mut stderr,
         )

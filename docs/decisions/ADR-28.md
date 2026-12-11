@@ -94,8 +94,10 @@ routing table), because successful payloads carry no mandatory
 envelope (SPEC-17). Parse failures (exit 2) and help/version stay
 on the text path exactly as the SPEC-16 activation proposal
 records; machine documents are for selected-leaf dispatch
-failures. An out-of-range custom code is still rejected only
-after the document has been reported, never before.
+failures. An out-of-range custom code (core range validation is
+06.14 work) collapses to general failure after the document has
+been reported, never as a second stderr line: stderr stays the
+one parseable document even then.
 
 Semver governance for the document: a major bump removes,
 renames, or retypes a field (or changes the framing or a kind
@@ -185,9 +187,10 @@ secondary failures that text mode reports as separate lines
   handler-plus-two-finalizers folded document, the `error:null`
   secondary-only document, diagnostics folding, and JSON
   escaping.
-- Pipeline unit tests in `crates/coconsole/src/text_output.rs`
+- Pipeline unit tests in `crates/coconsole/src/machine_rendering_tests.rs`
   (`machine_failure_writes_one_versioned_document_and_keeps_primary_code`,
   `machine_secondaries_without_primary_emit_null_error_and_first_secondary_code`,
+  `machine_out_of_range_custom_code_collapses_to_failure_after_one_document`,
   `machine_success_without_failures_emits_no_document`): machine
   failure writes the document once to stderr with stdout
   untouched, success payload still reaches stdout, and status
