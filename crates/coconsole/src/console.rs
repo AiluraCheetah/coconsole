@@ -1,11 +1,14 @@
-//! The composed `Console` facade, starting with its input side.
+//! The composed `Console` facade and the stream roles behind it.
 //!
-//! Stage 06 substage 06.01: an input interface over std streams whose
-//! named consumer is the minimal stdin read on [`Console`]. Output,
-//! capabilities, and stream management are later substages composed
-//! behind the same facade type; this module owns input only.
+//! Stage 06 substage 06.01 put the stdin read behind [`Console`];
+//! substage 06.03 (this module's stream management) adds the stdout
+//! and stderr roles behind the same facade type: a [`Streams`] value
+//! holding one injectable source/sink per role, composed into
+//! `Console` at the construction boundary. Capabilities and message
+//! routing are later substages (06.05-06.07) composed behind the same
+//! facade; handler injection of `Console` is 06.04.
 
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, Write};
 
 /// Input interface over std streams: the source behind [`Console`]'s
 /// stdin reads.
@@ -51,15 +54,62 @@ impl ConsoleInput for StdinInput {
     }
 }
 
+/// The three stream roles behind [`Console`]: stdin for input,
+/// stdout for primary results, stderr for diagnostics (SPEC-16).
+///
+/// A `Streams` value is composed once, at the `Console` construction
+/// boundary, and every source/sink is boxed behind its role: the
+/// input behind [`ConsoleInput`], each output behind
+/// `std::io::Write + Send`. Tests inject in-memory streams here
+/// instead of mutating process-global stream state; production
+/// composition uses [`Streams::process`].
+///
+/// Construction performs no I/O: binding the process roles neither
+/// reads nor writes anything, and no read can block until a
+/// [`Console`] actually reads.
+pub struct Streams {
+    input: Box<dyn ConsoleInput>,
+    stdout: Box<dyn Write + Send>,
+    stderr: Box<dyn Write + Send>,
+}
+
+impl Streams {
+    /// Binds the process streams: buffered process stdin (through
+    /// std's shared stdin buffer, so read-ahead bytes survive
+    /// dropping one `Console` and creating another) and the process
+    /// stdout/stderr handles.
+    pub fn process() -> Self {
+        Self {
+            input: Box::new(StdinInput(io::stdin())),
+            stdout: Box::new(io::stdout()),
+            stderr: Box::new(io::stderr()),
+        }
+    }
+
+    /// Injects one source/sink per role: stdin input, stdout sink,
+    /// then stderr sink, in SPEC-16 role order.
+    pub fn new(
+        input: impl ConsoleInput + 'static,
+        stdout: impl Write + Send + 'static,
+        stderr: impl Write + Send + 'static,
+    ) -> Self {
+        Self {
+            input: Box::new(input),
+            stdout: Box::new(stdout),
+            stderr: Box::new(stderr),
+        }
+    }
+}
+
 /// Composed console facade: the handler-facing owner of the
 /// framework's terminal streams, starting with stdin input.
 ///
-/// `Console` is concrete rather than generic over its input source so
-/// handler signatures name one type no matter which source was
-/// injected; the source is boxed at the construction boundary behind
-/// the [`ConsoleInput`] trait. The full composed facade (streams,
-/// capabilities, rendering) is substage 06.04; this slice provides
-/// only the stdin read path.
+/// `Console` is concrete rather than generic over its streams so
+/// handler signatures name one type no matter which sources and
+/// sinks were injected; they are boxed at the construction boundary
+/// behind [`Streams`]. The full composed facade (capabilities,
+/// rendering, handler injection) is substage 06.04; this slice
+/// provides the stdin read path and the stdout/stderr write paths.
 ///
 /// # Examples
 ///
@@ -74,28 +124,37 @@ impl ConsoleInput for StdinInput {
 /// assert_eq!(line, "hello\n");
 /// ```
 pub struct Console {
-    input: Box<dyn ConsoleInput>,
+    streams: Streams,
 }
 
 impl Console {
-    /// Creates a `Console` reading from buffered process stdin.
+    /// Creates a `Console` over the process streams
+    /// ([`Streams::process`]).
     ///
     /// Construction does not read: no input is consumed (and nothing
     /// can block) until [`read_line`](Console::read_line) is called.
     pub fn new() -> Self {
-        Self::with_input(StdinInput(io::stdin()))
+        Self::with_streams(Streams::process())
     }
 
-    /// Creates a `Console` reading from an injected input source.
+    /// Creates a `Console` reading from an injected input source,
+    /// writing to the process stdout/stderr.
     ///
     /// Tests inject in-memory sources here instead of mutating
     /// process stream state; production composition passes a std
     /// stream. The source is boxed behind [`ConsoleInput`] so the
     /// facade type stays concrete (see the type-level docs).
     pub fn with_input(input: impl ConsoleInput + 'static) -> Self {
-        Self {
-            input: Box::new(input),
-        }
+        Self::with_streams(Streams::new(input, io::stdout(), io::stderr()))
+    }
+
+    /// Creates a `Console` over an injected set of stream roles.
+    ///
+    /// This is the per-test injection point for all three roles at
+    /// once: an in-memory stdin source and stdout/stderr sinks the
+    /// test keeps handles to, with no process-global mutation.
+    pub fn with_streams(streams: Streams) -> Self {
+        Self { streams }
     }
 
     /// Reads one line from stdin, appending it to `buf`.
@@ -109,12 +168,36 @@ impl Console {
     ///
     /// Propagates the injected source's `io` error unchanged.
     pub fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
-        self.input.read_line(buf)
+        self.streams.input.read_line(buf)
+    }
+
+    /// Writes all of `buf` to stdout (the primary-results role) and
+    /// flushes the sink, so a returned write is a delivered write.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the injected sink's `io` error unchanged, whether
+    /// it fails while writing or while flushing.
+    pub fn write_stdout(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.streams.stdout.write_all(buf)?;
+        self.streams.stdout.flush()
+    }
+
+    /// Writes all of `buf` to stderr (the diagnostics role) and
+    /// flushes the sink, so a returned write is a delivered write.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the injected sink's `io` error unchanged, whether
+    /// it fails while writing or while flushing.
+    pub fn write_stderr(&mut self, buf: &[u8]) -> io::Result<()> {
+        self.streams.stderr.write_all(buf)?;
+        self.streams.stderr.flush()
     }
 }
 
 impl Default for Console {
-    /// Equivalent to [`Console::new`]: buffered process stdin.
+    /// Equivalent to [`Console::new`]: the process streams.
     fn default() -> Self {
         Self::new()
     }

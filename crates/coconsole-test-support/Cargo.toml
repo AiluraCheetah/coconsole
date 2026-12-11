@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-test-support"
-description = "Shared bounded-wait helpers for in-repo tests (dev-only leaf)."
+description = "Shared harness helpers for in-repo tests (bounded waits, stream fixtures; dev-only leaf)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

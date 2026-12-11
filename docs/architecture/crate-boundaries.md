@@ -18,7 +18,7 @@ edges require a documented need and architectural review before adoption.
 | `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | None | None |
 | `coconsole` | Public declarative facade, composition, Clap adapter and optional runtime wiring | `coconsole-core`, `coconsole-container`, `coconsole-config` (optional), `coconsole-macros` (required host proc macro) | `coconsole-core`, `coconsole-container`, `coconsole-config`, `coconsole-macros`, `coconsole-test-support` |
 | `coconsole-testing` | Isolated application fixtures and assertions | `coconsole`, `coconsole-core` | `coconsole`, `coconsole-core` |
-| `coconsole-test-support` | Shared bounded-wait helpers for in-repo tests; dev-only leaf, never published | None | None |
+| `coconsole-test-support` | Shared harness helpers (bounded waits, stream fixtures) for in-repo tests; dev-only leaf, never published | None | None |
 | `coconsole-cli` | Scaffolding and developer tools; no consumer runtime role | `coconsole` | `coconsole`, `coconsole-testing` |
 
 A dependency on a proc-macro crate is normally a Cargo dependency, compiled
@@ -73,8 +73,9 @@ ABI, not a supported extension API.
   A declared optional dependency or feature is not proof that it is absent
   from a resolved graph: another selected package can enable it.
 - `coconsole-test-support` is a dev-only leaf:
-  facade and container test targets dev-depend on it for one shared
-  bounded-wait implementation. It has no internal dependencies, is never
+  facade and container test targets dev-depend on it for the shared
+  harness (one bounded-wait implementation, stream fixtures, bounded
+  execution). It has no internal dependencies, is never
   published, and must never appear in a normal resolved graph.
 
 Inspect declared edges, including `kind`, `optional`, `target`, and package

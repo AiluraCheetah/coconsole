@@ -322,6 +322,21 @@ explicit.
 | 06.18a | `spike:` | unknown | - |
 | 06.19 | `chore:` | medium | 06.01-06.18 |
 
+### Implementation state
+
+Updated 2026-12-11 as substages land; this section records delivery
+state only — the plan traceability table remains the stage record.
+
+- 06.02: **complete**. Issue #10 closed 2026-12-11 after reaching
+  `status:ready`; implemented by PR #33 (merged 2026-12-11, commit
+  `3e3f57c`), which migrated text rendering behind the single output
+  pipeline in `text_output.rs`. The earlier same-title PR #32 was
+  closed unmerged and replaced by #33.
+- 06.01: **complete** (issue #9, merged via PR #31).
+- 06.03: implemented on its feature branch (issue #12, `Streams`
+  behind `Console`); delivery pending the issue's `status:ready`
+  review gate before its pull request opens.
+
 ### Future implementation files named in the issue drafts
 
 Not touched by this task. Listed so reviewers can check that every
