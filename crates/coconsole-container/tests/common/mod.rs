@@ -5,6 +5,7 @@
 //! helpers stay here. Each integration test file is its own crate, so
 //! shared helpers are pulled in with `mod common;`.
 
+#[allow(dead_code, unused_imports)]
 pub use coconsole_test_support::{Gate, OuterError, RootError, run_bounded};
 
 use coconsole_container::{DependencyOwnership, DependencyRequest, ServiceIdentityRef};
