@@ -346,9 +346,7 @@ mod probes {
     use coconsole::__internal::{
         SyncOutcome, execute_nested_async, execute_root, execute_root_async,
     };
-    use coconsole::{
-        Application, CommandError, Commands, FrozenServices, Hooks, Services, command,
-    };
+    use coconsole::{Application, CommandError, Commands, FrozenServices, Hooks, command};
     use coconsole_test_support::complete;
 
     thread_local! {
