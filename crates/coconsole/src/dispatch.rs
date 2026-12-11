@@ -183,24 +183,27 @@ async fn run_before_hooks_async(
     Ok(())
 }
 
-/// Runs registered after hooks in reverse registration order on the
-/// synchronous path, resolving their parameters from the frozen registry.
+/// Run the registered hooks of one secondary kind (`After` or `Finally`)
+/// in reverse registration order on the synchronous path, resolving their
+/// parameters from the frozen registry.
 ///
-/// After hooks observe the handler outcome; they never replace it. A
-/// failing after hook therefore neither changes the primary outcome nor
-/// skips the remaining after hooks: its failure is collected and returned
-/// as a secondary failure, in execution order. An asynchronous
-/// after hook cannot run here — the synchronous path owns no executor and
-/// polling it would silently switch modes, while rejecting it would
-/// replace the primary outcome — so it is skipped without being polled
-/// (it does not run, so it reports no failure) and the remaining
-/// synchronous after hooks still run.
-fn run_after_hooks_sync(
+/// Secondary hooks never replace the primary outcome: a failing hook
+/// neither changes it nor skips the remaining hooks — its failure is
+/// collected and returned as a secondary failure (#209), in execution
+/// order, tagged with `phase`. An asynchronous hook of this kind cannot
+/// run here — the synchronous path owns no executor and polling it would
+/// silently switch modes, while rejecting it would replace the primary
+/// outcome — so it is skipped without being polled (it does not run, so
+/// it reports no failure) and the remaining synchronous hooks still run.
+/// Callers run the `Finally` kind last, after the primary outcome is
+/// known, on success and on every failure path alike.
+fn run_secondary_hooks_sync(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
     cancellation: &CancellationToken,
+    kind: HookKind,
+    phase: LifecyclePhase,
 ) -> Vec<SecondaryFailure> {
-    // Secondary failures (#209).
     let mut failures = Vec::new();
     let Some(hooks) = hooks else {
         return failures;
@@ -209,30 +212,31 @@ fn run_after_hooks_sync(
         .entries()
         .iter()
         .rev()
-        .filter(|entry| entry.kind() == HookKind::After)
+        .filter(|entry| entry.kind() == kind)
     {
         if let Some(adapter) = entry.sync_adapter()
             && let Err(error) = adapter(services, cancellation.clone())
         {
-            failures.push(SecondaryFailure::new(LifecyclePhase::After, error));
+            failures.push(SecondaryFailure::new(phase, error));
         }
     }
     failures
 }
 
-/// Runs registered after hooks in reverse registration order on the
-/// asynchronous path: synchronous hooks run inline on the polling thread,
-/// asynchronous hooks are awaited through the caller's executor. The
-/// observation contract matches the synchronous path exactly — every
-/// after hook runs, and no after-hook failure replaces the primary
-/// outcome: failures are collected in execution order as secondary
-/// failures.
-async fn run_after_hooks_async(
+/// Run the registered hooks of one secondary kind (`After` or `Finally`)
+/// in reverse registration order on the asynchronous path: synchronous
+/// hooks run inline on the polling thread, asynchronous hooks are awaited
+/// through the caller's executor. The contract matches the synchronous
+/// path exactly — every hook of the kind runs, and no failure replaces
+/// the primary outcome: failures are collected in execution order as
+/// secondary failures (#209), tagged with `phase`.
+async fn run_secondary_hooks_async(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
     cancellation: &CancellationToken,
+    kind: HookKind,
+    phase: LifecyclePhase,
 ) -> Vec<SecondaryFailure> {
-    // Secondary failures (#209).
     let mut failures = Vec::new();
     let Some(hooks) = hooks else {
         return failures;
@@ -241,7 +245,7 @@ async fn run_after_hooks_async(
         .entries()
         .iter()
         .rev()
-        .filter(|entry| entry.kind() == HookKind::After)
+        .filter(|entry| entry.kind() == kind)
     {
         let outcome = if let Some(adapter) = entry.sync_adapter() {
             adapter(services, cancellation.clone())
@@ -251,82 +255,7 @@ async fn run_after_hooks_async(
             continue;
         };
         if let Err(error) = outcome {
-            failures.push(SecondaryFailure::new(LifecyclePhase::After, error));
-        }
-    }
-    failures
-}
-
-/// Runs registered finally hooks in reverse registration order on the
-/// synchronous path, resolving their parameters from the frozen registry.
-///
-/// Finally hooks close every initiated invocation, so this runner is the
-/// last step of the synchronous invoke path: it runs after the primary
-/// outcome is known, on success and on every failure path alike. A failing finalizer
-/// never replaces the primary outcome and never skips the remaining
-/// finalizers; its failure is collected and returned so the caller can
-/// surface it as a secondary failure.
-/// An asynchronous finally hook cannot run here — the synchronous path
-/// owns no executor and polling it would silently switch modes — so it is
-/// skipped without being polled and the remaining synchronous finalizers
-/// still run.
-fn run_finally_hooks_sync(
-    hooks: Option<&HookSet>,
-    services: Option<&FrozenServices>,
-    cancellation: &CancellationToken,
-) -> Vec<SecondaryFailure> {
-    // Secondary failures (#209).
-    let mut failures = Vec::new();
-    let Some(hooks) = hooks else {
-        return failures;
-    };
-    for entry in hooks
-        .entries()
-        .iter()
-        .rev()
-        .filter(|entry| entry.kind() == HookKind::Finally)
-    {
-        if let Some(adapter) = entry.sync_adapter()
-            && let Err(error) = adapter(services, cancellation.clone())
-        {
-            failures.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
-        }
-    }
-    failures
-}
-
-/// Runs registered finally hooks in reverse registration order on the
-/// asynchronous path: synchronous hooks run inline on the polling thread,
-/// asynchronous hooks are awaited through the caller's executor. The
-/// finalization contract matches the synchronous path exactly — every
-/// finally hook runs on every initiated path, failures are collected in
-/// execution order as secondary failures, and no finalizer failure replaces
-/// the primary outcome.
-async fn run_finally_hooks_async(
-    hooks: Option<&HookSet>,
-    services: Option<&FrozenServices>,
-    cancellation: &CancellationToken,
-) -> Vec<SecondaryFailure> {
-    // Secondary failures (#209).
-    let mut failures = Vec::new();
-    let Some(hooks) = hooks else {
-        return failures;
-    };
-    for entry in hooks
-        .entries()
-        .iter()
-        .rev()
-        .filter(|entry| entry.kind() == HookKind::Finally)
-    {
-        let outcome = if let Some(adapter) = entry.sync_adapter() {
-            adapter(services, cancellation.clone())
-        } else if let Some(adapter) = entry.async_adapter() {
-            adapter(services, cancellation.clone()).await
-        } else {
-            continue;
-        };
-        if let Err(error) = outcome {
-            failures.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
+            failures.push(SecondaryFailure::new(phase, error));
         }
     }
     failures
@@ -418,7 +347,13 @@ pub(crate) fn invoke(
         if let Err(error) = advance_phase(context, LifecyclePhase::After) {
             failures.push(SecondaryFailure::new(LifecyclePhase::After, error));
         }
-        failures.extend(run_after_hooks_sync(hooks, services, &cancellation));
+        failures.extend(run_secondary_hooks_sync(
+            hooks,
+            services,
+            &cancellation,
+            HookKind::After,
+            LifecyclePhase::After,
+        ));
         after_failures = failures;
         returned.map(SyncOutcome::Returned)
     })();
@@ -431,7 +366,13 @@ pub(crate) fn invoke(
     if let Err(error) = advance_phase(context, LifecyclePhase::Finally) {
         secondary.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
     }
-    secondary.extend(run_finally_hooks_sync(hooks, services, &cancellation));
+    secondary.extend(run_secondary_hooks_sync(
+        hooks,
+        services,
+        &cancellation,
+        HookKind::Finally,
+        LifecyclePhase::Finally,
+    ));
     (primary, secondary)
 }
 
@@ -537,7 +478,16 @@ pub(crate) async fn invoke_async(
         if let Err(error) = advance_phase(context, LifecyclePhase::After) {
             after_failures.push(SecondaryFailure::new(LifecyclePhase::After, error));
         }
-        after_failures.extend(run_after_hooks_async(hooks, services, &cancellation).await);
+        after_failures.extend(
+            run_secondary_hooks_async(
+                hooks,
+                services,
+                &cancellation,
+                HookKind::After,
+                LifecyclePhase::After,
+            )
+            .await,
+        );
         (returned.map(SyncOutcome::Returned), after_failures)
     }
     .await;
@@ -546,7 +496,16 @@ pub(crate) async fn invoke_async(
     if let Err(error) = advance_phase(context, LifecyclePhase::Finally) {
         secondary.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
     }
-    secondary.extend(run_finally_hooks_async(hooks, services, &cancellation).await);
+    secondary.extend(
+        run_secondary_hooks_async(
+            hooks,
+            services,
+            &cancellation,
+            HookKind::Finally,
+            LifecyclePhase::Finally,
+        )
+        .await,
+    );
     (primary, secondary)
 }
 

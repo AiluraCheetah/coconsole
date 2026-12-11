@@ -19,10 +19,7 @@ use coconsole_test_support::complete;
 use super::*;
 use crate::Commands;
 use crate::commands::generated_command;
-use crate::execution::{
-    execute_application_async_full, execute_application_full, generated_globals,
-    generated_invocation_context,
-};
+use crate::execution::{TreeExec, generated_globals, generated_invocation_context};
 use crate::hooks::{Hooks, SyncHookAdapter, generated_hook};
 
 // Each libtest test runs on its own thread, so a thread-local recorder
@@ -167,10 +164,10 @@ fn entry_commands() -> crate::commands::CommandSet {
 fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
     let commands = entry_commands();
 
-    // The CommandApplication::run path (execute_application_full)
+    // The CommandApplication::run path (TreeExec::application)
     // dispatches the registered after hook once the handler outcome
     // exists.
-    let outcome = execute_application_full(
+    let outcome = TreeExec::application(
         "tool",
         &commands,
         None,
@@ -178,8 +175,8 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
         Some(&sync_after_set()),
         None,
         None,
-        ["tool", "entry-leaf"],
     )
+    .exec_sync(["tool", "entry-leaf"])
     .0
     .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
@@ -204,16 +201,10 @@ fn application_entry_points_dispatch_after_hooks_in_reverse_order() {
         ));
     })
     .unwrap();
-    let outcome = complete(execute_application_async_full(
-        "tool",
-        &commands,
-        None,
-        None,
-        Some(&hooks),
-        None,
-        None,
-        ["tool", "entry-leaf"],
-    ))
+    let outcome = complete(
+        TreeExec::application("tool", &commands, None, None, Some(&hooks), None, None)
+            .exec_async(["tool", "entry-leaf"]),
+    )
     .0
     .unwrap();
     assert!(matches!(outcome, SyncOutcome::Returned(_)));
@@ -404,7 +395,13 @@ fn finally_runners_collect_multiple_failures() {
         ));
     })
     .unwrap();
-    let failures = run_finally_hooks_sync(Some(&hooks), None, &CancellationToken::new());
+    let failures = run_secondary_hooks_sync(
+        Some(&hooks),
+        None,
+        &CancellationToken::new(),
+        HookKind::Finally,
+        LifecyclePhase::Finally,
+    );
     assert_eq!(failures.len(), 2);
     assert!(
         failures
@@ -444,10 +441,12 @@ fn finally_runners_collect_multiple_failures() {
         ));
     })
     .unwrap();
-    let failures = complete(run_finally_hooks_async(
+    let failures = complete(run_secondary_hooks_async(
         Some(&hooks),
         None,
         &CancellationToken::new(),
+        HookKind::Finally,
+        LifecyclePhase::Finally,
     ));
     assert_eq!(failures.len(), 2);
     assert_eq!(failures[0].error().message(), "async finally failed");
@@ -490,7 +489,7 @@ fn application_entry_points_finalize_after_globals_failure() {
 
     // CommandApplication::run path: the binding failure stays primary
     // and every finally hook runs in reverse order.
-    let error = execute_application_full(
+    let error = TreeExec::application(
         "tool",
         &commands,
         Some(&flags),
@@ -498,24 +497,26 @@ fn application_entry_points_finalize_after_globals_failure() {
         Some(&hooks),
         None,
         None,
-        ["tool", "entry-leaf"],
     )
+    .exec_sync(["tool", "entry-leaf"])
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
     assert_eq!(take_calls(), expected);
 
     // CommandApplication::run_async path: same boundary.
-    let error = complete(execute_application_async_full(
-        "tool",
-        &commands,
-        Some(&flags),
-        None,
-        Some(&hooks),
-        None,
-        None,
-        ["tool", "entry-leaf"],
-    ))
+    let error = complete(
+        TreeExec::application(
+            "tool",
+            &commands,
+            Some(&flags),
+            None,
+            Some(&hooks),
+            None,
+            None,
+        )
+        .exec_async(["tool", "entry-leaf"]),
+    )
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
@@ -524,15 +525,17 @@ fn application_entry_points_finalize_after_globals_failure() {
     // CommandApplication::run_tokio path: same boundary.
     #[cfg(feature = "tokio")]
     {
-        let error = crate::execution::execute_application_tokio_full(
+        let error = TreeExec::application(
             "tool",
             &commands,
             Some(&flags),
             None,
             Some(&hooks),
             None,
-            crate::execution::TokioFlavor::CurrentThread,
             None,
+        )
+        .exec_tokio(
+            crate::execution::TokioFlavor::CurrentThread,
             ["tool", "entry-leaf"],
         )
         .0

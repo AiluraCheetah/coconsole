@@ -9,10 +9,7 @@ use coconsole_core::{ApplicationIdentity, metadata::CommandName};
 use crate::{
     CommandSet, HookSet,
     commands::{CommandDescriptor, RegistrationError, validate_single_command},
-    execution::{
-        execute_application_async_full, execute_application_full, execute_root_async_full,
-        execute_root_full,
-    },
+    execution::{ExecOutcome, TreeExec},
     text_output::{OutputMode, write_process_result_full_with_rendering},
 };
 
@@ -20,7 +17,7 @@ use crate::{
 use crate::text_output::PipelineRendering;
 
 #[cfg(feature = "tokio")]
-use crate::execution::{TokioFlavor, execute_application_tokio_full, execute_root_tokio_full};
+use crate::execution::TokioFlavor;
 
 /// The invocation name supplied at the root must be one CLI token, exactly
 /// like a command spelling: composition fails before any parser or handler
@@ -136,6 +133,78 @@ impl Application {
             tokio_flavor: TokioFlavor::CurrentThread,
             #[cfg(feature = "signals")]
             signals_enabled: false,
+        }
+    }
+
+    #[cfg(feature = "signals")]
+    fn signals_enabled(&self) -> bool {
+        self.signals_enabled
+    }
+
+    /// Drive one synchronous process entry: install the signal bridge
+    /// when enabled, run `execute`, detach the bridge, and write its
+    /// result with its resolved rendering.
+    fn drive(&self, execute: impl FnOnce() -> ExecOutcome) -> ExitCode {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.signals_enabled()) {
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
+        }
+        let (result, secondary, mode, diagnostics) = execute();
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.signals_enabled());
+        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+    }
+
+    /// Asynchronous counterpart of [`drive`](Self::drive).
+    async fn drive_async<Fut>(&self, execute: impl FnOnce() -> Fut) -> ExitCode
+    where
+        Fut: std::future::Future<Output = ExecOutcome>,
+    {
+        #[cfg(feature = "signals")]
+        if let Err(error) = begin_signal_bridge(self.signals_enabled()) {
+            return write_process_result_full_with_rendering(
+                Err(error),
+                &[],
+                &[],
+                PipelineRendering::Text,
+            );
+        }
+        let (result, secondary, mode, diagnostics) = execute().await;
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.signals_enabled());
+        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+    }
+
+    /// Drive one captured in-process entry: install the signal bridge
+    /// (rendering an installation failure as captured output), run
+    /// `execute`, detach the bridge, and render the captured result.
+    fn drive_captured(&self, execute: impl FnOnce() -> ExecOutcome) -> ProcessOutcome {
+        #[cfg(feature = "signals")]
+        if let Err(outcome) = begin_captured_signal_bridge(self.signals_enabled()) {
+            return outcome;
+        }
+        let (result, secondary, mode, diagnostics) = execute();
+        #[cfg(feature = "signals")]
+        end_signal_bridge(self.signals_enabled());
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let exit_code = crate::text_output::render_captured_with_rendering(
+            result,
+            &secondary,
+            &diagnostics,
+            mode.into(),
+            &mut stdout,
+            &mut stderr,
+        );
+        ProcessOutcome {
+            exit_code,
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
         }
     }
 
@@ -364,24 +433,13 @@ impl<D> RootApplication<D> {
     }
 
     fn run_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
-        #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
-        let (result, secondary, mode, diagnostics) = execute_root_full(
-            &self,
-            self.application.version.as_deref(),
-            per_call_mode,
-            std::env::args_os(),
-        );
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+        self.application.drive(|| {
+            self.execute_full(
+                self.application.version.as_deref(),
+                per_call_mode,
+                std::env::args_os(),
+            )
+        })
     }
 
     /// Runs one command from process arguments through the asynchronous
@@ -414,28 +472,14 @@ impl<D> RootApplication<D> {
     }
 
     async fn run_async_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
-        #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
         // Materialize argv first: `ArgsOs` is not `Send`, and holding it
         // across the await would make this future unspawnable.
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-        let (result, secondary, mode, diagnostics) = execute_root_async_full(
-            &self,
-            self.application.version.as_deref(),
-            per_call_mode,
-            args,
-        )
-        .await;
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+        self.application
+            .drive_async(|| {
+                self.execute_async_full(self.application.version.as_deref(), per_call_mode, args)
+            })
+            .await
     }
 
     /// Runs one command from process arguments on a framework-owned Tokio
@@ -478,24 +522,13 @@ impl<D> RootApplication<D> {
 
     #[cfg(feature = "tokio")]
     fn run_tokio_inner(self, per_call_mode: Option<OutputMode>) -> ExitCode {
-        #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.application.signals_enabled) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
-        let (result, secondary, mode, diagnostics) = execute_root_tokio_full(
-            &self,
-            self.application.version.as_deref(),
-            per_call_mode,
-            std::env::args_os(),
-        );
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
+        self.application.drive(|| {
+            self.execute_tokio_full(
+                self.application.version.as_deref(),
+                per_call_mode,
+                std::env::args_os(),
+            )
+        })
     }
 
     /// Opts into the multithread Tokio flavor on an already-composed
@@ -570,62 +603,28 @@ impl<D> RootApplication<D> {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
-        // Consumer-owned persistent applications (#214, SPEC-23).
-        #[cfg(feature = "signals")]
-        if let Err(outcome) = begin_captured_signal_bridge(self.application.signals_enabled) {
-            return outcome;
-        }
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
         #[cfg(feature = "tokio")]
         let use_tokio = matches!(self.application.tokio_flavor, TokioFlavor::MultiThread);
         #[cfg(not(feature = "tokio"))]
-        let use_tokio = false;
-        let exit_code = if use_tokio {
+        let _use_tokio = false;
+        self.application.drive_captured(|| {
             #[cfg(feature = "tokio")]
             {
-                let (result, secondary, mode, diagnostics) = execute_root_tokio_full(
-                    self,
-                    self.application.version.as_deref(),
-                    per_call_mode,
-                    args,
-                );
-                crate::text_output::render_captured_with_rendering(
-                    result,
-                    &secondary,
-                    &diagnostics,
-                    mode.into(),
-                    &mut stdout,
-                    &mut stderr,
-                )
+                if use_tokio {
+                    self.execute_tokio_full(
+                        self.application.version.as_deref(),
+                        per_call_mode,
+                        args,
+                    )
+                } else {
+                    self.execute_full(self.application.version.as_deref(), per_call_mode, args)
+                }
             }
             #[cfg(not(feature = "tokio"))]
             {
-                unreachable!("multithread flavor requires the tokio feature")
+                self.execute_full(self.application.version.as_deref(), per_call_mode, args)
             }
-        } else {
-            let (result, secondary, mode, diagnostics) = execute_root_full(
-                self,
-                self.application.version.as_deref(),
-                per_call_mode,
-                args,
-            );
-            crate::text_output::render_captured_with_rendering(
-                result,
-                &secondary,
-                &diagnostics,
-                mode.into(),
-                &mut stdout,
-                &mut stderr,
-            )
-        };
-        #[cfg(feature = "signals")]
-        end_signal_bridge(self.application.signals_enabled);
-        ProcessOutcome {
-            exit_code,
-            stdout: String::from_utf8_lossy(&stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        }
+        })
     }
 }
 

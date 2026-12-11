@@ -280,441 +280,324 @@ mod root;
 use root::block_on_tokio;
 #[cfg(feature = "tokio")]
 pub use root::execute_root_tokio;
-#[cfg(feature = "tokio")]
-pub(crate) use root::execute_root_tokio_full;
 pub use root::{execute_root, execute_root_async};
-pub(crate) use root::{execute_root_async_full, execute_root_full};
 
-/// Parses and executes a leaf in the explicitly registered command hierarchy.
-#[doc(hidden)]
-pub fn execute_nested<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: &'static [PublicInput<'static>],
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    args: I,
-) -> Result<SyncOutcome, CommandError>
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    let (primary, _secondary, _mode, diagnostics) = execute_nested_full(
-        name, commands, globals, services, hooks, version, None, args,
-    );
-    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-    primary
-}
-
-/// Like [`execute_nested`], but also retains secondary after/finally
-/// failures in deterministic execution order alongside the preserved
-/// primary outcome. The plain executor above discards them.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_nested_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: &'static [PublicInput<'static>],
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    // Secondary after/finally failures (#209).
-    execute_command_tree_full(
-        name,
-        commands,
-        globals,
-        None,
-        services,
-        hooks,
-        version,
-        per_call_mode,
-        args,
-    )
-}
-
-/// Parses and asynchronously executes a leaf in the registered command
-/// hierarchy under the caller's executor; see [`execute_root_async`].
-#[doc(hidden)]
-pub async fn execute_nested_async<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: &'static [PublicInput<'static>],
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    args: I,
-) -> Result<SyncOutcome, CommandError>
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    let (primary, _secondary, _mode, diagnostics) = execute_nested_async_full(
-        name, commands, globals, services, hooks, version, None, args,
-    )
-    .await;
-    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-    primary
-}
-
-/// Like [`execute_nested_async`], but also retains secondary
-/// after/finally failures in deterministic execution order alongside the
-/// preserved primary outcome. The plain executor above discards
-/// them.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn execute_nested_async_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: &'static [PublicInput<'static>],
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    // Secondary after/finally failures (#209).
-    execute_command_tree_async_full(
-        name,
-        commands,
-        globals,
-        None,
-        services,
-        hooks,
-        version,
-        per_call_mode,
-        args,
-    )
-    .await
-}
-
-/// Parses and runs a leaf of the registered hierarchy on a framework-owned
-/// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
-#[cfg(feature = "tokio")]
-#[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
-pub fn execute_nested_tokio<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: &'static [PublicInput<'static>],
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    flavor: TokioFlavor,
-    args: I,
-) -> Result<SyncOutcome, CommandError>
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    // Mirrors `execute_nested` plus the flavor; the hidden ABI stays (#310).
-    let (primary, _secondary, _mode, diagnostics) = execute_nested_tokio_full(
-        name, commands, globals, services, hooks, version, flavor, None, args,
-    );
-    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-    primary
-}
-
-/// Like [`execute_nested_tokio`], but also retains secondary
-/// after/finally failures in deterministic execution order alongside the
-/// preserved primary outcome. The plain executor above discards
-/// them.
-#[cfg(feature = "tokio")]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_nested_tokio_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: &'static [PublicInput<'static>],
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    flavor: TokioFlavor,
-    per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    // Secondary after/finally failures (#209).
-    execute_command_tree_tokio_full(
-        name,
-        commands,
-        globals,
-        None,
-        services,
-        hooks,
-        version,
-        flavor,
-        per_call_mode,
-        args,
-    )
-}
-
-// Parameters mirror the synchronous/asynchronous tree executors; the
-// flavor is the only addition this path needs.
-#[cfg(feature = "tokio")]
-#[allow(clippy::too_many_arguments)]
-fn execute_command_tree_tokio_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
+/// Execution parameters shared by the registered-hierarchy executors:
+/// the plain, tree, and application entry points all delegate here so
+/// the parameter list exists once.
+pub(crate) struct TreeExec<'a> {
+    name: &'a str,
+    commands: &'a CommandSet,
     inputs: &'static [PublicInput<'static>],
-    globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    flavor: TokioFlavor,
+    globals: Option<&'a GlobalFlags>,
+    services: Option<&'a FrozenServices>,
+    hooks: Option<&'a HookSet>,
+    version: Option<&'a str>,
     per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
-            Ok(SyncOutcome::Display(text)),
-            Vec::new(),
-            OutputMode::Text,
-            Vec::new(),
-        ),
-        Ok(ParseOutcome::Invoke(input)) => {
-            match block_on_tokio(flavor, || async move {
-                let Some(command) = commands.leaf(input.path(), |_| {}) else {
+}
+
+impl<'a> TreeExec<'a> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        name: &'a str,
+        commands: &'a CommandSet,
+        inputs: &'static [PublicInput<'static>],
+        globals: Option<&'a GlobalFlags>,
+        services: Option<&'a FrozenServices>,
+        hooks: Option<&'a HookSet>,
+        version: Option<&'a str>,
+        per_call_mode: Option<OutputMode>,
+    ) -> Self {
+        Self {
+            name,
+            commands,
+            inputs,
+            globals,
+            services,
+            hooks,
+            version,
+            per_call_mode,
+        }
+    }
+
+    /// Application form: declared globals derive the input list.
+    pub(crate) fn application(
+        name: &'a str,
+        commands: &'a CommandSet,
+        globals: Option<&'a GlobalFlags>,
+        services: Option<&'a FrozenServices>,
+        hooks: Option<&'a HookSet>,
+        version: Option<&'a str>,
+        per_call_mode: Option<OutputMode>,
+    ) -> Self {
+        let inputs = globals.map_or(&[][..], |group| group.inputs);
+        Self::new(
+            name,
+            commands,
+            inputs,
+            globals,
+            services,
+            hooks,
+            version,
+            per_call_mode,
+        )
+    }
+
+    pub(crate) fn exec_sync<I, T>(self, args: I) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        execute_full(
+            Parser::nested(self.name, self.commands, self.inputs)
+                .and_then(|parser| parse(parser, self.version, args)),
+            |input| {
+                let Some(command) = self.commands.leaf(input.path(), |_| {}) else {
                     return missing_descriptor();
                 };
-                let output_mode =
-                    resolve_output_mode(per_call_mode, &input, command.metadata.machine_disabled());
-                let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-                // Handler diagnostic capture (06.13): active only
-                // when the resolved mode is machine; entered per
-                // poll segment by the wrapper future.
+                let output_mode = resolve_output_mode(
+                    self.per_call_mode,
+                    input,
+                    command.metadata.machine_disabled(),
+                );
+                let mut context =
+                    generated_invocation_context(self.name, input, ExecutionMode::Sync);
+                // Name the leaf (and async handler) in the sync rejection
+                // instead of the generic message.
+                let mode_rejection = if command.adapter.is_none() {
+                    let leaf_name = command.metadata.identity().effective_name();
+                    let leaf = leaf_name.as_ref();
+                    let handler_part = command.async_adapter.map_or("", |_| " (async handler)");
+                    Some(format!(
+                        "command `{leaf}`{handler_part} requires an async execution path beyond the minimal sync executor"
+                    ))
+                } else {
+                    None
+                };
+                // Handler diagnostic capture (06.13): entered for the
+                // whole synchronous dispatch when machine; the guard
+                // exits on drop, including unwinding.
                 let capture = DiagnosticCapture::for_mode(output_mode);
-                let (result, secondary) = DiagnosticCaptureFuture::new(
-                    capture.clone(),
-                    invoke_async(AsyncDispatch {
-                        context: &mut context,
-                        input: &input,
-                        globals,
-                        services,
-                        hooks,
-                        sync_adapter: command.adapter,
-                        async_adapter: command.async_adapter,
-                        output_mode,
-                    }),
-                )
-                .await;
+                let _capture_guard = capture.enter();
+                let (result, secondary) = invoke(SyncDispatch {
+                    context: &mut context,
+                    input,
+                    globals: self.globals,
+                    services: self.services,
+                    hooks: self.hooks,
+                    sync_adapter: command.adapter,
+                    mode_rejection,
+                    output_mode,
+                });
                 (result, secondary, output_mode, capture.take())
-            }) {
-                Ok(triple) => triple,
-                Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+            },
+        )
+    }
+
+    pub(crate) async fn exec_async<I, T>(self, args: I) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        execute_full_async(
+            Parser::nested(self.name, self.commands, self.inputs)
+                .and_then(|parser| parse(parser, self.version, args)),
+            |input| {
+                Box::pin(async move {
+                    invoke_tree_async(
+                        self.name,
+                        self.commands,
+                        &input,
+                        self.globals,
+                        self.services,
+                        self.hooks,
+                        self.per_call_mode,
+                    )
+                    .await
+                })
+            },
+        )
+        .await
+    }
+
+    #[cfg(feature = "tokio")]
+    pub(crate) fn exec_tokio<I, T>(self, flavor: TokioFlavor, args: I) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        match unwrap_invoke(
+            Parser::nested(self.name, self.commands, self.inputs)
+                .and_then(|parser| parse(parser, self.version, args)),
+        ) {
+            Err(pair) => pair,
+            Ok(input) => {
+                match block_on_tokio(flavor, || {
+                    execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| {
+                        Box::pin(async move {
+                            invoke_tree_async(
+                                self.name,
+                                self.commands,
+                                &input,
+                                self.globals,
+                                self.services,
+                                self.hooks,
+                                self.per_call_mode,
+                            )
+                            .await
+                        })
+                    })
+                }) {
+                    Ok(outcome) => outcome,
+                    Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+                }
             }
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_application_full<I, T>(
+async fn invoke_tree_async(
     name: &str,
     commands: &CommandSet,
+    input: &Invocation,
     globals: Option<&GlobalFlags>,
     services: Option<&FrozenServices>,
     hooks: Option<&HookSet>,
-    version: Option<&str>,
     per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree_full(
-        name,
-        commands,
-        inputs,
-        globals,
-        services,
-        hooks,
-        version,
-        per_call_mode,
-        args,
+) -> ExecOutcome {
+    let Some(command) = commands.leaf(input.path(), |_| {}) else {
+        return missing_descriptor();
+    };
+    let output_mode =
+        resolve_output_mode(per_call_mode, input, command.metadata.machine_disabled());
+    let mut context = generated_invocation_context(name, input, ExecutionMode::Async);
+    // Handler diagnostic capture (06.13): entered per poll segment by
+    // the wrapper future when machine.
+    let capture = DiagnosticCapture::for_mode(output_mode);
+    let (result, secondary) = DiagnosticCaptureFuture::new(
+        capture.clone(),
+        invoke_async(AsyncDispatch {
+            context: &mut context,
+            input,
+            globals,
+            services,
+            hooks,
+            sync_adapter: command.adapter,
+            async_adapter: command.async_adapter,
+            output_mode,
+        }),
     )
+    .await;
+    (result, secondary, output_mode, capture.take())
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn execute_application_async_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree_async_full(
-        name,
-        commands,
-        inputs,
-        globals,
-        services,
-        hooks,
-        version,
-        per_call_mode,
-        args,
-    )
-    .await
+/// Generate one plain nested executor delegating to [`TreeExec`] and
+/// surfacing any dropped diagnostics on stderr like the handwritten
+/// forms did.
+macro_rules! nested_plain {
+    (sync { $(#[$a:meta])* $pn:ident }) => {
+        $(#[$a])*
+        pub fn $pn<I, T>(
+            name: &str,
+            commands: &CommandSet,
+            globals: &'static [PublicInput<'static>],
+            services: Option<&FrozenServices>,
+            hooks: Option<&HookSet>,
+            version: Option<&str>,
+            args: I,
+        ) -> Result<SyncOutcome, CommandError>
+        where
+            I: IntoIterator<Item = T>,
+            T: Into<OsString> + Clone,
+        {
+            let (primary, _secondary, _mode, diagnostics) =
+                TreeExec::new(name, commands, globals, None, services, hooks, version, None)
+                    .exec_sync(args);
+            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+            primary
+        }
+    };
+    (async { $(#[$a:meta])* $pn:ident }) => {
+        $(#[$a])*
+        pub async fn $pn<I, T>(
+            name: &str,
+            commands: &CommandSet,
+            globals: &'static [PublicInput<'static>],
+            services: Option<&FrozenServices>,
+            hooks: Option<&HookSet>,
+            version: Option<&str>,
+            args: I,
+        ) -> Result<SyncOutcome, CommandError>
+        where
+            I: IntoIterator<Item = T>,
+            T: Into<OsString> + Clone,
+        {
+            let (primary, _secondary, _mode, diagnostics) =
+                TreeExec::new(name, commands, globals, None, services, hooks, version, None)
+                    .exec_async(args)
+                    .await;
+            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+            primary
+        }
+    };
+    (tokio { $(#[$a:meta])* $pn:ident }) => {
+        $(#[$a])*
+        pub fn $pn<I, T>(
+            name: &str,
+            commands: &CommandSet,
+            globals: &'static [PublicInput<'static>],
+            services: Option<&FrozenServices>,
+            hooks: Option<&HookSet>,
+            version: Option<&str>,
+            flavor: TokioFlavor,
+            args: I,
+        ) -> Result<SyncOutcome, CommandError>
+        where
+            I: IntoIterator<Item = T>,
+            T: Into<OsString> + Clone,
+        {
+            let (primary, _secondary, _mode, diagnostics) =
+                TreeExec::new(name, commands, globals, None, services, hooks, version, None)
+                    .exec_tokio(flavor, args);
+            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+            primary
+        }
+    };
 }
 
-#[cfg(feature = "tokio")]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_application_tokio_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    flavor: TokioFlavor,
-    per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    let inputs = globals.map_or(&[][..], |group| group.inputs);
-    execute_command_tree_tokio_full(
-        name,
-        commands,
-        inputs,
-        globals,
-        services,
-        hooks,
-        version,
-        flavor,
-        per_call_mode,
-        args,
-    )
+nested_plain! {
+    sync {
+        /// Parses and executes a leaf in the explicitly registered command hierarchy.
+        #[doc(hidden)]
+        execute_nested
+    }
 }
+
+nested_plain! {
+    async {
+        /// Parses and asynchronously executes a leaf in the registered command
+        /// hierarchy under the caller's executor; see [`execute_root_async`].
+        #[doc(hidden)]
+        execute_nested_async
+    }
+}
+
+nested_plain! {
+    tokio {
+        /// Parses and runs a leaf of the registered hierarchy on a framework-owned
+        /// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
+        #[cfg(feature = "tokio")]
+        #[doc(hidden)]
+        #[allow(clippy::too_many_arguments)]
+        execute_nested_tokio
+    }
+}
+
+// Parameters mirror the synchronous/asynchronous tree executors; the
+// flavor is the only addition this path needs.
 
 // Parameters mirror the asynchronous tree executor; the hooks set is the
 // only addition this path needs.
-#[allow(clippy::too_many_arguments)]
-fn execute_command_tree_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    inputs: &'static [PublicInput<'static>],
-    globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    execute_full(
-        Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)),
-        |input| {
-            let Some(command) = commands.leaf(input.path(), |_| {}) else {
-                return missing_descriptor();
-            };
-            let output_mode =
-                resolve_output_mode(per_call_mode, input, command.metadata.machine_disabled());
-            let mut context = generated_invocation_context(name, input, ExecutionMode::Sync);
-            // Name the leaf (and async handler)
-            // in the sync rejection instead of the generic message.
-            // Async-dependency naming needs dep metadata handlers do
-            // not carry yet; sync handlers with async deps already get
-            // the named precheck error inside their generated adapter.
-            let mode_rejection = if command.adapter.is_none() {
-                let leaf_name = command.metadata.identity().effective_name();
-                let leaf = leaf_name.as_ref();
-                let handler_part = command.async_adapter.map_or("", |_| " (async handler)");
-                Some(format!(
-                    "command `{leaf}`{handler_part} requires an async execution path beyond the minimal sync executor"
-                ))
-            } else {
-                None
-            };
-            // Handler diagnostic capture (06.13): entered for the
-            // whole synchronous dispatch when machine; the guard
-            // exits on drop, including unwinding.
-            let capture = DiagnosticCapture::for_mode(output_mode);
-            let _capture_guard = capture.enter();
-            let (result, secondary) = invoke(SyncDispatch {
-                context: &mut context,
-                input,
-                globals,
-                services,
-                hooks,
-                sync_adapter: command.adapter,
-                mode_rejection,
-                output_mode,
-            });
-            (result, secondary, output_mode, capture.take())
-        },
-    )
-}
 
 fn parse<I, T>(parser: Parser, version: Option<&str>, args: I) -> Result<ParseOutcome, CommandError>
 where
@@ -777,30 +660,22 @@ fn execute_full(
     }
 }
 
-// Parameters mirror the synchronous tree executor; the hooks set is the
-// only addition this path needs.
-#[allow(clippy::too_many_arguments)]
-async fn execute_command_tree_async_full<I, T>(
-    name: &str,
-    commands: &CommandSet,
-    inputs: &'static [PublicInput<'static>],
-    globals: Option<&GlobalFlags>,
-    services: Option<&FrozenServices>,
-    hooks: Option<&HookSet>,
-    version: Option<&str>,
-    per_call_mode: Option<OutputMode>,
-    args: I,
-) -> (
+/// One executed invocation: primary outcome, secondary failures,
+/// resolved output mode, and captured machine diagnostics.
+pub(crate) type ExecOutcome = (
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
     Vec<MachineDiagnostic>,
-)
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
+);
+
+/// Asynchronous counterpart of [`execute_full`]: fold a parse result
+/// into the [`ExecOutcome`] tuple, awaiting the selected leaf.
+async fn execute_full_async<'a>(
+    result: Result<ParseOutcome, CommandError>,
+    selected: impl FnOnce(Invocation) -> Pin<Box<dyn Future<Output = ExecOutcome> + 'a>>,
+) -> ExecOutcome {
+    match result {
         Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
             Ok(SyncOutcome::Display(text)),
@@ -808,34 +683,29 @@ where
             OutputMode::Text,
             Vec::new(),
         ),
-        Ok(ParseOutcome::Invoke(input)) => {
-            let Some(command) = commands.leaf(input.path(), |_| {}) else {
-                return missing_descriptor();
-            };
-            let output_mode =
-                resolve_output_mode(per_call_mode, &input, command.metadata.machine_disabled());
-            let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-            // Handler diagnostic capture (06.13): entered per poll
-            // segment by the wrapper future when machine.
-            let capture = DiagnosticCapture::for_mode(output_mode);
-            let (result, secondary) = DiagnosticCaptureFuture::new(
-                capture.clone(),
-                invoke_async(AsyncDispatch {
-                    context: &mut context,
-                    input: &input,
-                    globals,
-                    services,
-                    hooks,
-                    sync_adapter: command.adapter,
-                    async_adapter: command.async_adapter,
-                    output_mode,
-                }),
-            )
-            .await;
-            (result, secondary, output_mode, capture.take())
-        }
+        Ok(ParseOutcome::Invoke(input)) => selected(input).await,
     }
 }
+
+/// Split a parse result into the outcome to return directly (parse
+/// failure or display text, neither of which may start a runtime or
+/// dispatch) or the invocation to execute.
+#[cfg(feature = "tokio")]
+fn unwrap_invoke(result: Result<ParseOutcome, CommandError>) -> Result<Invocation, ExecOutcome> {
+    match result {
+        Err(error) => Err((Err(error), Vec::new(), OutputMode::Text, Vec::new())),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => Err((
+            Ok(SyncOutcome::Display(text)),
+            Vec::new(),
+            OutputMode::Text,
+            Vec::new(),
+        )),
+        Ok(ParseOutcome::Invoke(input)) => Ok(input),
+    }
+}
+
+// Parameters mirror the synchronous tree executor; the hooks set is the
+// only addition this path needs.
 
 #[cfg(test)]
 mod tests;
