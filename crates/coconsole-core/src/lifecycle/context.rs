@@ -7,8 +7,24 @@ use crate::ApplicationIdentity;
 use crate::capability::{Availability, Capability, CapabilityBoundary};
 use crate::command::ExecutionMode;
 
-use super::LifecyclePhase;
 use super::cancellation::CancellationToken;
+
+/// Dispatch phase boundaries.
+///
+/// Ordering rules are defined by the runtime contract (before hooks in
+/// registration order; after/finally in reverse). This enum names the phases
+/// without implementing dispatch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum LifecyclePhase {
+    /// Before hooks run before the handler.
+    Before,
+    /// The command handler executes.
+    Handler,
+    /// After hooks observe the handler result.
+    After,
+    /// Finalization runs cleanup/finally work.
+    Finally,
+}
 
 /// Invocation-scoped execution context for one selected command.
 ///

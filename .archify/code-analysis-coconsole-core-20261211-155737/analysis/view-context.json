@@ -1,0 +1,349 @@
+{
+  "schema_version": 1,
+  "mode": "diagram",
+  "ir": {
+    "schema_version": 1,
+    "diagram_type": "architecture",
+    "meta": {
+      "title": "coconsole-core: mapa de módulos",
+      "locale": "en",
+      "quality_profile": "showcase",
+      "output": ".archify/architecture-coconsole-core-20261211-155308/coconsole-core.html",
+      "repository": {
+        "url": "https://github.com/ailuracollective/coconsole.git",
+        "revision": "0deaed0e7a37e6cc3e83ac4da6eb4173ed4e38d6",
+        "provider": "github"
+      }
+    },
+    "layout": {
+      "mode": "auto"
+    },
+    "components": [
+      {
+        "id": "facade",
+        "type": "external",
+        "label": "Facade coconsole",
+        "sublabel": "execution · parser · dispatch",
+        "sources": [
+          {
+            "path": "crates/coconsole/src/execution.rs",
+            "line": 118,
+            "end_line": 143
+          }
+        ]
+      },
+      {
+        "id": "application",
+        "type": "backend",
+        "label": "application",
+        "sublabel": "identidad · raíz o conjunto compuesto",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/application.rs",
+            "line": 6,
+            "end_line": 84
+          }
+        ]
+      },
+      {
+        "id": "command",
+        "type": "backend",
+        "label": "command",
+        "sublabel": "declaración · invokers · ExecutionMode",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/command.rs",
+            "line": 13,
+            "end_line": 107
+          }
+        ]
+      },
+      {
+        "id": "capability",
+        "type": "backend",
+        "label": "capability",
+        "sublabel": "Capability · Availability · Boundary",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/capability.rs",
+            "line": 12,
+            "end_line": 45
+          }
+        ]
+      },
+      {
+        "id": "error",
+        "type": "backend",
+        "label": "error",
+        "sublabel": "CommandError · códigos de salida",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/error.rs",
+            "line": 22,
+            "end_line": 90
+          }
+        ]
+      },
+      {
+        "id": "hooks",
+        "type": "backend",
+        "label": "lifecycle/hooks",
+        "sublabel": "HookKind · metadata · Sync/AsyncHook",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/lifecycle/hooks.rs",
+            "line": 14,
+            "end_line": 95
+          }
+        ]
+      },
+      {
+        "id": "context",
+        "type": "backend",
+        "label": "lifecycle/context",
+        "sublabel": "ExecutionContext · fases",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/lifecycle/context.rs",
+            "line": 27,
+            "end_line": 60
+          }
+        ]
+      },
+      {
+        "id": "cancellation",
+        "type": "backend",
+        "label": "lifecycle/cancellation",
+        "sublabel": "CancellationToken · futuros de espera",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/lifecycle/cancellation.rs",
+            "line": 17,
+            "end_line": 110
+          }
+        ]
+      },
+      {
+        "id": "planned",
+        "type": "backend",
+        "label": "lifecycle/planned",
+        "sublabel": "Authorization · Plan · decisión",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/lifecycle/planned.rs",
+            "line": 34,
+            "end_line": 125
+          }
+        ]
+      },
+      {
+        "id": "name",
+        "type": "backend",
+        "label": "metadata/name",
+        "sublabel": "CommandName · identidad · spellings",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/metadata/name.rs",
+            "line": 7,
+            "end_line": 110
+          }
+        ]
+      },
+      {
+        "id": "input",
+        "type": "backend",
+        "label": "metadata/input",
+        "sublabel": "PublicInput · FlagRules · InputKind",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/metadata/input.rs",
+            "line": 10,
+            "end_line": 79
+          }
+        ]
+      },
+      {
+        "id": "collision",
+        "type": "backend",
+        "label": "metadata/collision",
+        "sublabel": "detección de colisiones",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/metadata/collision.rs",
+            "line": 7,
+            "end_line": 69
+          }
+        ]
+      },
+      {
+        "id": "metadata",
+        "type": "backend",
+        "label": "metadata",
+        "sublabel": "CommandMetadata · SchemaVersion · --json",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/metadata.rs",
+            "line": 30,
+            "end_line": 110
+          }
+        ]
+      },
+      {
+        "id": "outcome",
+        "type": "backend",
+        "label": "outcome",
+        "sublabel": "CommandOutcome · SecondaryFailure",
+        "sources": [
+          {
+            "path": "crates/coconsole-core/src/outcome.rs",
+            "line": 25,
+            "end_line": 95
+          }
+        ]
+      }
+    ],
+    "boundaries": [
+      {
+        "kind": "region",
+        "label": "lifecycle",
+        "wraps": [
+          "hooks",
+          "context",
+          "cancellation",
+          "planned"
+        ]
+      }
+    ],
+    "connections": [
+      {
+        "id": "facade-context",
+        "from": "facade",
+        "to": "context",
+        "label": "crea el ExecutionContext"
+      },
+      {
+        "id": "facade-metadata",
+        "from": "facade",
+        "to": "metadata",
+        "label": "proyecta metadata al parser"
+      },
+      {
+        "id": "facade-outcome",
+        "from": "facade",
+        "to": "outcome",
+        "label": "normaliza resultados"
+      },
+      {
+        "id": "context-application",
+        "from": "context",
+        "to": "application",
+        "label": "ApplicationIdentity"
+      },
+      {
+        "id": "context-capability",
+        "from": "context",
+        "to": "capability",
+        "label": "snapshot de capacidades"
+      },
+      {
+        "id": "context-command",
+        "from": "context",
+        "to": "command",
+        "label": "ExecutionMode"
+      },
+      {
+        "id": "context-cancellation",
+        "from": "context",
+        "to": "cancellation",
+        "label": "token por invocación"
+      },
+      {
+        "id": "hooks-command",
+        "from": "hooks",
+        "to": "command",
+        "label": "invokers sync/async"
+      },
+      {
+        "id": "outcome-error",
+        "from": "outcome",
+        "to": "error",
+        "label": "CommandError clasificado"
+      },
+      {
+        "id": "planned-error",
+        "from": "planned",
+        "to": "error",
+        "label": "errores de confirmación"
+      },
+      {
+        "id": "command-capability",
+        "from": "command",
+        "to": "capability",
+        "label": "Availability del modo"
+      },
+      {
+        "id": "input-name",
+        "from": "input",
+        "to": "name",
+        "label": "CommandName en inputs"
+      },
+      {
+        "id": "facade-command",
+        "from": "facade",
+        "to": "command",
+        "label": "re-exporta contratos generados"
+      }
+    ],
+    "cards": [
+      {
+        "dot": "cyan",
+        "title": "Contratos, no comportamiento",
+        "items": [
+          "Sin parsing, runtime ni resolución DI: eso vive en facade, container y macros",
+          "Lo async se describe con tipos; el executor del caller lo impulsa"
+        ]
+      }
+    ]
+  },
+  "map": null,
+  "inputs": {
+    "graphSha256": "df30eda2ad98448912630c7abf0e17d5719456abd1e485d1ccbddce994579648",
+    "findingsSha256": "ee356b15ec4ad249a60d9397a26fbf18772adc84f050fb889fb0bdb44fb05f94"
+  },
+  "run": {
+    "locale": "en",
+    "openAnalysis": true,
+    "resume": {
+      "command": "node /home/lives/.agents/skills/archify/bin/archify.mjs start /home/lives/orca/workspaces/coconsole/marakihau --ir /home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/candidate.json --out /home/lives/orca/workspaces/coconsole/marakihau/.archify/code-analysis-coconsole-core-20261211-155737 --locale en --language rust --baseline /home/lives/orca/workspaces/coconsole/marakihau/.archify/code-analysis-coconsole-core-20261211-155737/baseline.json --quality showcase",
+      "shell": "POSIX sh"
+    },
+    "suppressed": [],
+    "exclude": [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/build/**",
+      "**/target/**/*.java",
+      "**/coverage/**",
+      "**/*.d.ts",
+      "**/venv/**",
+      "**/venv-*/**",
+      "**/.venv/**",
+      "**/site-packages/**",
+      "**/__pycache__/**",
+      "**/.pytest_cache/**",
+      "**/.git/**",
+      "**/_archive/**"
+    ],
+    "otherLanguages": [
+      {
+        "adapter": "ts",
+        "files": 166
+      },
+      {
+        "adapter": "py",
+        "files": 10
+      }
+    ],
+    "boundaries": null
+  }
+}

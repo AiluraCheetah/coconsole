@@ -1,0 +1,266 @@
+{
+  "schema_version": 1,
+  "repository": {
+    "revision": null,
+    "baseRevision": "0deaed0e7a37e6cc3e83ac4da6eb4173ed4e38d6",
+    "sourceKind": "working-tree",
+    "root": ".",
+    "url": "https://github.com/ailuracollective/coconsole.git",
+    "language": "rust",
+    "adapter": "rust-syn@2.0.119",
+    "adapterRevision": 15,
+    "snapshotId": "1ff73be6c5630ea77dd4fadcb784d9acaf1f9aa8ce49bced76096fdcdba2d4cd"
+  },
+  "grouping": {
+    "depth": 2,
+    "packageBoundaries": true,
+    "groups": []
+  },
+  "excluded": {
+    "roles": [
+      "generated",
+      "test"
+    ],
+    "files": 0
+  },
+  "modules": [
+    {
+      "id": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+      "label": "rust:crates/coconsole/Cargo.toml#lib:coconsole",
+      "path": "rust:crates/coconsole/Cargo.toml#lib:coconsole",
+      "files": 27,
+      "loc": 7655,
+      "fanIn": 0,
+      "fanOut": 2,
+      "instability": 1,
+      "entry": [
+        "crates/coconsole/src/application.rs",
+        "crates/coconsole/src/application/command.rs",
+        "crates/coconsole/src/application/root.rs"
+      ]
+    },
+    {
+      "id": "rust-crates-coconsole-cli-cargo-toml-bin-coconsole-cli",
+      "label": "rust:crates/coconsole-cli/Cargo.toml#bin:coconsole-cli",
+      "path": "rust:crates/coconsole-cli/Cargo.toml#bin:coconsole-cli",
+      "files": 1,
+      "loc": 7,
+      "fanIn": 0,
+      "fanOut": 0,
+      "instability": null,
+      "entry": [
+        "crates/coconsole-cli/src/main.rs"
+      ]
+    },
+    {
+      "id": "rust-crates-coconsole-config-cargo-toml-lib-coconsole_config",
+      "label": "rust:crates/coconsole-config/Cargo.toml#lib:coconsole_config",
+      "path": "rust:crates/coconsole-config/Cargo.toml#lib:coconsole_config",
+      "files": 1,
+      "loc": 1,
+      "fanIn": 0,
+      "fanOut": 0,
+      "instability": null,
+      "entry": [
+        "crates/coconsole-config/src/lib.rs"
+      ]
+    },
+    {
+      "id": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+      "label": "rust:crates/coconsole-container/Cargo.toml#lib:coconsole_container",
+      "path": "rust:crates/coconsole-container/Cargo.toml#lib:coconsole_container",
+      "files": 13,
+      "loc": 4213,
+      "fanIn": 1,
+      "fanOut": 0,
+      "instability": 0,
+      "entry": [
+        "crates/coconsole-container/src/registry.rs",
+        "crates/coconsole-container/src/binding.rs",
+        "crates/coconsole-container/src/invocation.rs"
+      ]
+    },
+    {
+      "id": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+      "label": "rust:crates/coconsole-core/Cargo.toml#lib:coconsole_core",
+      "path": "rust:crates/coconsole-core/Cargo.toml#lib:coconsole_core",
+      "files": 15,
+      "loc": 3296,
+      "fanIn": 1,
+      "fanOut": 0,
+      "instability": 0,
+      "entry": [
+        "crates/coconsole-core/src/metadata/input.rs",
+        "crates/coconsole-core/src/error.rs",
+        "crates/coconsole-core/src/capability.rs"
+      ]
+    },
+    {
+      "id": "rust-crates-coconsole-test-support-cargo-toml-lib-coconsole_test_support",
+      "label": "rust:crates/coconsole-test-support/Cargo.toml#lib:coconsole_test_support",
+      "path": "rust:crates/coconsole-test-support/Cargo.toml#lib:coconsole_test_support",
+      "files": 1,
+      "loc": 168,
+      "fanIn": 0,
+      "fanOut": 0,
+      "instability": null,
+      "entry": [
+        "crates/coconsole-test-support/src/lib.rs"
+      ]
+    },
+    {
+      "id": "rust-crates-coconsole-testing-cargo-toml-lib-coconsole_testing",
+      "label": "rust:crates/coconsole-testing/Cargo.toml#lib:coconsole_testing",
+      "path": "rust:crates/coconsole-testing/Cargo.toml#lib:coconsole_testing",
+      "files": 1,
+      "loc": 1,
+      "fanIn": 0,
+      "fanOut": 0,
+      "instability": null,
+      "entry": [
+        "crates/coconsole-testing/src/lib.rs"
+      ]
+    }
+  ],
+  "fileModules": {
+    "crates/coconsole-cli/src/main.rs": "rust-crates-coconsole-cli-cargo-toml-bin-coconsole-cli",
+    "crates/coconsole-config/src/lib.rs": "rust-crates-coconsole-config-cargo-toml-lib-coconsole_config",
+    "crates/coconsole-container/src/binding.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/descriptor.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/erased_error.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/graph.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/identity.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/invocation.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/lib.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/optional.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/registry.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/registry/async_resolution.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/request.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/singleton_slot.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-container/src/wait_edges.rs": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+    "crates/coconsole-core/src/application.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/capability.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/command.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/error.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/lib.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/lifecycle.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/lifecycle/cancellation.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/lifecycle/context.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/lifecycle/hooks.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/lifecycle/planned.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/metadata.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/metadata/collision.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/metadata/input.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/metadata/name.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-core/src/outcome.rs": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+    "crates/coconsole-test-support/src/lib.rs": "rust-crates-coconsole-test-support-cargo-toml-lib-coconsole_test_support",
+    "crates/coconsole-testing/src/lib.rs": "rust-crates-coconsole-testing-cargo-toml-lib-coconsole_testing",
+    "crates/coconsole/src/application.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/application/command.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/application/root.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/command_output.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/commands.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/commands/descriptor.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/commands/globals.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/commands/set.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/compose.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/composition_error.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/console.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/console/diagnostic_capture.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/console/terminal_environment.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/console/vt_activation.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/dispatch.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/execution.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/execution/globals.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/execution/planned.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/execution/root.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/flag_rules.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/hooks.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/lib.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/machine_error.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/native_return.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/parser.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/secret.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+    "crates/coconsole/src/text_output.rs": "rust-crates-coconsole-cargo-toml-lib-coconsole"
+  },
+  "edges": [
+    {
+      "from": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+      "to": "rust-crates-coconsole-container-cargo-toml-lib-coconsole_container",
+      "weight": 33,
+      "kinds": {
+        "eager": 0,
+        "static": 33
+      },
+      "evidence": [
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 45,
+          "to": "crates/coconsole-container/src/binding.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 45,
+          "to": "crates/coconsole-container/src/registry.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 45,
+          "to": "crates/coconsole-container/src/registry.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 45,
+          "to": "crates/coconsole-container/src/registry.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 45,
+          "to": "crates/coconsole-container/src/invocation.rs"
+        }
+      ]
+    },
+    {
+      "from": "rust-crates-coconsole-cargo-toml-lib-coconsole",
+      "to": "rust-crates-coconsole-core-cargo-toml-lib-coconsole_core",
+      "weight": 115,
+      "kinds": {
+        "eager": 0,
+        "static": 115
+      },
+      "evidence": [
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 38,
+          "to": "crates/coconsole-core/src/lifecycle/planned.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 36,
+          "to": "crates/coconsole-core/src/capability.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 38,
+          "to": "crates/coconsole-core/src/lifecycle/cancellation.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 36,
+          "to": "crates/coconsole-core/src/capability.rs"
+        },
+        {
+          "file": "crates/coconsole/src/lib.rs",
+          "line": 36,
+          "to": "crates/coconsole-core/src/capability.rs"
+        }
+      ]
+    }
+  ],
+  "unresolved": {
+    "external": 0,
+    "outside": 0,
+    "unknown": 239,
+    "opaque": 0
+  }
+}

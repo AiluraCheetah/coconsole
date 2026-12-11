@@ -3,7 +3,7 @@
 
 use crate::command::{AsyncInvoker, ExecutionMode, SyncInvoker};
 
-use super::LifecyclePhase;
+use super::context::LifecyclePhase;
 
 /// Kind of lifecycle hook declared by an annotated function.
 ///

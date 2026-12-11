@@ -13,23 +13,6 @@
 //! or applies; driving prepare/simulate/apply closures through that
 //! decision is the facade's pipeline, not this module's.
 
-/// Dispatch phase boundaries.
-///
-/// Ordering rules are defined by the runtime contract (before hooks in
-/// registration order; after/finally in reverse). This enum names the phases
-/// without implementing dispatch.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum LifecyclePhase {
-    /// Before hooks run before the handler.
-    Before,
-    /// The command handler executes.
-    Handler,
-    /// After hooks observe the handler result.
-    After,
-    /// Finalization runs cleanup/finally work.
-    Finally,
-}
-
 mod cancellation;
 mod planned;
 
@@ -42,5 +25,5 @@ pub use planned::{
 mod context;
 mod hooks;
 
-pub use context::ExecutionContext;
+pub use context::{ExecutionContext, LifecyclePhase};
 pub use hooks::{AsyncHook, HookDeclaration, HookKind, HookMetadata, SyncHook};

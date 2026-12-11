@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "skipped",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/candidate.json",
+    "sha256": "e81b7124523cda72860d701aab459f2763e358567141ca5a9dff2e0983b9de4a",
+    "bytes": 7040
+  },
+  "artifact": {
+    "path": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/coconsole-core.html",
+    "sha256": "34c4a0a3b6768fadafdeb0a5b0a0e720757938e59f811b73c740a525d2bde083",
+    "bytes": 968524
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "skipped"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/chrome-unavailable",
+      "severity": "warning",
+      "message": "No supported browser found. Install Chrome/Chromium (or Microsoft Edge), or set ARCHIFY_CHROME to its executable path.",
+      "subject": {
+        "artifact": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/coconsole-core.html"
+      },
+      "evidence": {
+        "executable": null
+      },
+      "supportedFixes": [
+        "set ARCHIFY_CHROME to a Chrome/Chromium executable (or Microsoft Edge) and rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/review-2/coconsole-core.finalize.json",
+    "summaryReceipt": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/review-2/coconsole-core.finalize-summary.json",
+    "browserCheckReceipt": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/review-2/coconsole-core.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-11T20:53:55.262Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 7729,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}

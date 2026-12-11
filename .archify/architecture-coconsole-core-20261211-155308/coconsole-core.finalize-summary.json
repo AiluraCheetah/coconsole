@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "skipped",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/candidate.json",
+    "sha256": "4280cffb53a9cb60ca80a44bc7e00b64a76e9a5fb43205928177163e48661759",
+    "bytes": 5941
+  },
+  "artifact": {
+    "path": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/coconsole-core.html",
+    "sha256": "1154a161129534e24fdb4237de985faae434286d07989f4ca98fac207348dc02",
+    "bytes": 961174
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "skipped"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/chrome-unavailable",
+      "severity": "warning",
+      "message": "No supported browser found. Install Chrome/Chromium (or Microsoft Edge), or set ARCHIFY_CHROME to its executable path.",
+      "subject": {
+        "artifact": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/coconsole-core.html"
+      },
+      "evidence": {
+        "executable": null
+      },
+      "supportedFixes": [
+        "set ARCHIFY_CHROME to a Chrome/Chromium executable (or Microsoft Edge) and rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/coconsole-core.finalize.json",
+    "summaryReceipt": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/coconsole-core.finalize-summary.json",
+    "browserCheckReceipt": "/home/lives/orca/workspaces/coconsole/marakihau/.archify/architecture-coconsole-core-20261211-155308/coconsole-core.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-11T20:53:55.262Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 5126,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}
