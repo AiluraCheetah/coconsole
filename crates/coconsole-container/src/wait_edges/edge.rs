@@ -15,6 +15,7 @@ pub(crate) struct LeaseKey {
     pub(crate) token: u64,
 }
 
+/// One live wait-for edge; dropping it retires the edge.
 pub(crate) struct WaitEdge {
     /// Coordinator-assigned edge id (unique per coordinator).
     pub(super) edge_id: u64,
