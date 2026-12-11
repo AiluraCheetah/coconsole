@@ -22,7 +22,7 @@ re-exported (`:81-126`) plus 11 defined locally (`:128-294`).
 | `lib.rs:87-93` | `AsyncAdapter`, `GlobalFlags`, `SyncAdapter`, `SyncOutcome`, `execute_nested[_async]`, `execute_root[_async]`, `generated_globals`, `generated_invocation_context`, `missing_service_registry`, `resolve_service_error`, `take_globals`, `validate_sync_handler`; tokio-only: `TokioFlavor`, `execute_nested_tokio`, `execute_root_tokio` |
 | `lib.rs:94-98` | `PreparedValueFlag`, `bind_value_flag`, `prepare_value_flag`, `validate_flag_rules`; `AsyncHookAdapter`, `HookDescriptor`, `SyncHookAdapter`, `generated_hook`; `Invocation`, `ParseOutcome`, `Parser` |
 | `lib.rs:99-107` | core command/metadata types and `CommandError` |
-| `lib.rs:109-126` | `invoke_native`, `invoke_native_async`, `normalize_native_return`, `render_text`; container (29): `CaptureConstructorFailure`, `ConstructorFailureValue`, `ConstructorMode`, `DependencyKind`, `DependencyOwnership`, `DependencyRequest`, `EraseErrorMessage`, `EraseErrorPayload`, `ErasedAsyncServiceInvoker`, `ErasedErrorValue`, `ErasedInvokeError`, `ErasedServiceInvoker`, `FrozenServices`, `ResolveError`, `ServiceDescriptor`, `ServiceIdentity`, `ServiceIdentityRef`, `ServiceLifetime`, `TypedAsyncServiceInvoker`, `TypedInvokeError`, `TypedServiceInvoker`, `erase_binding`, `erase_binding_async`, `erase_binding_none`, `erase_dependency_error`, `erase_error`, `erase_trait_resolution_error`, `generated_binding`, `generated_binding_with_async`; capability: `Availability`, `Capability`, `CapabilityBoundary`; lifecycle: `AsyncHook`, `CancellationToken`, `ExecutionContext`, `HookDeclaration`, `HookKind`, `HookMetadata`, `LifecyclePhase`, `SecondaryFailure`, `SyncHook`; `CommandOutcome` |
+| `lib.rs:109-126` | `invoke_native`, `invoke_native_async`, `normalize_command_output`, `normalize_native_return`, `render_text`; container (29): `CaptureConstructorFailure`, `ConstructorFailureValue`, `ConstructorMode`, `DependencyKind`, `DependencyOwnership`, `DependencyRequest`, `EraseErrorMessage`, `EraseErrorPayload`, `ErasedAsyncServiceInvoker`, `ErasedErrorValue`, `ErasedInvokeError`, `ErasedServiceInvoker`, `FrozenServices`, `ResolveError`, `ServiceDescriptor`, `ServiceIdentity`, `ServiceIdentityRef`, `ServiceLifetime`, `TypedAsyncServiceInvoker`, `TypedInvokeError`, `TypedServiceInvoker`, `erase_binding`, `erase_binding_async`, `erase_binding_none`, `erase_dependency_error`, `erase_error`, `erase_trait_resolution_error`, `generated_binding`, `generated_binding_with_async`; capability: `Availability`, `Capability`, `CapabilityBoundary`; lifecycle: `AsyncHook`, `CancellationToken`, `ExecutionContext`, `HookDeclaration`, `HookKind`, `HookMetadata`, `LifecyclePhase`, `SecondaryFailure`, `SyncHook`; `CommandOutcome` |
 | `lib.rs:128-294` (local) | `ArgumentGroup<T>` (`bind` `:146`, `inputs` `:141`), `generated_args` `:156`, `required_positional` `:164`, `FlagInput` enum `:172`, `flag_switch` `:183`, `required_flag` `:194`, `optional_flag` `:209`, `defaulted_flag` `:226`, `repeatable_flag` `:245`, `optional_repeatable_flag` `:269`, `defaulted_repeatable_flag` `:283` |
 
 ## 2. Macro emission map
@@ -50,7 +50,8 @@ facade-internal ABI used by the facade itself, not by generated code:
 `TokioFlavor`, `SyncOutcome`, `Parser`, `ParseOutcome`,
 `root_descriptor`, `project_global_options`, `PreparedValueFlag`/
 `prepare_value_flag`/`bind_value_flag`, `validate_command_spellings`,
-`CommandSpellingCollision`, `normalize_native_return`, `render_text`,
+`CommandSpellingCollision`, `normalize_command_output`,
+`normalize_native_return`, `render_text`,
 `CommandOutcome`, capability types (`Availability`,
 `Capability`, `CapabilityBoundary`), facade-only lifecycle types
 (`ExecutionContext`, `LifecyclePhase`, `SecondaryFailure`),

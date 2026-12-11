@@ -637,12 +637,12 @@ text-only type needs no serializer in its dependency graph; consuming
 the payload for machine output stays behind the facade `json` feature
 (06.11) and machine-mode rejection of a text-only type before the
 handler is wired with the mode API (#20), not here. On the text path a
-custom value enters the single pipeline at its normalization stage
-(`__internal::normalize_command_output`), which is also the seam
-typed-value preservation (#17) attaches to; it adds no parallel output
-API. The intermediate `CommandResult` alias is removed everywhere
-(core definition, facade re-export, and the planned-execution
-signatures, which now spell `Result<T, CommandError>`; type identity
+custom value enters the single pipeline at its internal
+output-normalization stage, which is also the seam typed-value
+preservation (#17) attaches to; it adds no parallel output API. The
+intermediate `CommandResult` alias is removed everywhere (core
+definition, facade re-export, and the planned-execution signatures,
+which now spell `Result<T, CommandError>`; type identity
 is unchanged); the derive is separate unconditional work (#19).
 Verify with
 `cargo test -p coconsole --no-default-features --test command_output_trait --locked`
