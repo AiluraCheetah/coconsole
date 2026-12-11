@@ -46,12 +46,14 @@ pub use coconsole_container::{
 };
 pub use coconsole_macros::console;
 pub use composition_error::CompositionError;
+pub use console::{Console, ConsoleInput};
 pub use execution::{Confirmer, run_planned};
 
 mod application;
 mod commands;
 mod compose;
 mod composition_error;
+mod console;
 mod dispatch;
 mod execution;
 mod flag_rules;

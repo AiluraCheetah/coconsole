@@ -417,6 +417,23 @@ The exact auxiliary-diagnostic policy when structured errors also use stderr
 is open. Do not guarantee machine framing for consumer writes that bypass
 framework output APIs.
 
+**Input abstraction (implemented, #9 / 06.01).** The facade exposes
+`ConsoleInput`, an input interface over std streams, and the named consumer
+of that interface: the minimal stdin read on the concrete `Console` facade
+type. `ConsoleInput` is blanket-implemented for `BufRead + Send` sources
+(buffered process stdin by default, in-memory cursors in tests) and directly
+implementable by custom sources; `Console::with_input` injects a source so
+per-test streams need no process-global mutation. `Console::read_line`
+mirrors `BufRead::read_line`: it appends to the caller's buffer, returns the
+byte count, and returns `0` at end of input. Reads are synchronous and may
+block (D31); no readiness polling is performed, and the classified
+unavailable outcome for noninteractive or machine-mode reads belongs to
+06.15. I/O failures propagate as `std::io::Error` unchanged at this slice —
+no error classification is invented here. No prompt trait or provider
+exists in Stage 06 (Stage 12 owns prompts); the full composed facade is
+06.04. Verify with
+`cargo test -p coconsole --features json --test console_streams --locked`.
+
 #### SPEC-17
 
 **Results and status.** Support native `()`, `String`, `ExitCode`, and
