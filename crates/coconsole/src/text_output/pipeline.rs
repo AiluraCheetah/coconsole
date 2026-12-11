@@ -5,14 +5,13 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use crate::core_contracts::error::CommandError;
-use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
+use crate::core_contracts::outcome::SecondaryFailure;
 use crate::execution::SyncOutcome;
 use crate::machine_error::MachineDiagnostic;
-use crate::native_return::PreservedNative;
 
 use super::mode::PipelineRendering;
 use super::normalize::normalize_sync_outcome;
-use super::render::{render_text_with_secondary, render_with_secondary_and_rendering};
+use super::render::render_with_secondary_and_rendering;
 
 /// The single output pipeline: normalization first, then
 /// rendering and stream write (including secondary-failure reporting),

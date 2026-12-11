@@ -1,14 +1,10 @@
 //! Normalization of synchronous outcomes into command outcomes.
 
-use std::any::Any;
-
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::outcome::CommandOutcome;
 use crate::execution::SyncOutcome;
-use crate::native_return::PreservedNative;
 
 use super::mode::PipelineRendering;
-use super::render::validated_exit_code;
 
 /// Normalization stage of the single output pipeline: maps
 /// the dispatch result to the core outcome. Display text is already
