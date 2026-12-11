@@ -641,8 +641,9 @@ fn blocked_stdout_write_does_not_block_stderr() {
 // CLICOLOR_FORCE/FORCE_COLOR > explicit override > NO_COLOR >
 // CLICOLOR/TERM > stream capability — decided from the injected
 // 06.06 snapshot plus the facade-local ColorChoice. Every case
-// runs over injected streams, so no process-global state is ever
-// touched here.
+// runs over injected streams, so real console mode is never
+// touched (D35); the Windows VT gate itself is pinned in the
+// console unit tests.
 
 fn styling_env(
     no_color: Option<&str>,

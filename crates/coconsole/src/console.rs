@@ -14,7 +14,9 @@
 //! stderr role's lock like every other facade call. Terminal
 //! detection (06.06) is captured into a snapshot at composition and
 //! carried beside the streams; styling (06.07, #16) decides per
-//! stream from that snapshot under the D34 precedence.
+//! stream from that snapshot under the D34 precedence, and on
+//! Windows activates VT only for composition-owned process
+//! terminals, with save/restore (D35).
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -87,10 +89,17 @@ impl ConsoleInput for StdinInput {
 /// Construction performs no I/O: binding the process roles neither
 /// reads nor writes anything, and no read can block until a
 /// [`Console`] actually reads.
+///
+/// A value from [`Streams::process`] is composition-owned: the
+/// facade owns the real terminals behind it, which is what licenses
+/// the Windows VT save/activate/restore exception (D35). A value
+/// from [`Streams::new`] wraps caller-supplied streams the facade
+/// does not own, so it never triggers a console-mode mutation.
 pub struct Streams {
     input: Mutex<Box<dyn ConsoleInput>>,
     stdout: Mutex<Box<dyn Write + Send>>,
     stderr: Mutex<Box<dyn Write + Send>>,
+    process_owned: bool,
 }
 
 impl Streams {
@@ -103,6 +112,7 @@ impl Streams {
             input: Mutex::new(Box::new(StdinInput(io::stdin()))),
             stdout: Mutex::new(Box::new(io::stdout())),
             stderr: Mutex::new(Box::new(io::stderr())),
+            process_owned: true,
         }
     }
 
@@ -117,7 +127,15 @@ impl Streams {
             input: Mutex::new(Box::new(input)),
             stdout: Mutex::new(Box::new(stdout)),
             stderr: Mutex::new(Box::new(stderr)),
+            process_owned: false,
         }
+    }
+
+    /// Whether these roles are the composition-owned process
+    /// streams ([`Streams::process`]) rather than injected ones.
+    /// Only composition-owned terminals may be mutated (D35).
+    pub(crate) fn is_process_owned(&self) -> bool {
+        self.process_owned
     }
 }
 
@@ -373,6 +391,131 @@ impl TerminalCapabilities {
     }
 }
 
+/// Windows VT activation, with save/restore (D35, #16).
+///
+/// Enabling ANSI output on a Windows console mutates the console
+/// mode — the one documented exception to the facade's
+/// no-global-mutation rule. Mutation happens only when composition
+/// owns the terminal ([`Streams::process`]): injected streams are
+/// never behind a real console handle the facade may touch, and
+/// tests must never mutate the runner's console mode. The original
+/// mode is saved per handle and restored when the last facade
+/// sharing the guard drops.
+///
+/// This module is the workspace's single sanctioned `unsafe` site:
+/// the workspace lint is `deny` (not `forbid`) so this module, and
+/// only this module, may `allow(unsafe_code)` for the Win32 FFI.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod vt_activation {
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::Console::{
+        ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle, STD_ERROR_HANDLE,
+        STD_OUTPUT_HANDLE, SetConsoleMode,
+    };
+
+    /// Console modes saved at activation, to restore at drop.
+    ///
+    /// Handles are stored as addresses (`usize`), not raw
+    /// pointers, so the guard stays `Send + Sync` like the facade
+    /// sharing it; the pointer is rebuilt only at the FFI call.
+    pub(super) struct VtRestore {
+        saved: Vec<(usize, u32)>,
+    }
+
+    impl VtRestore {
+        /// Enables VT on each styled process-owned handle, saving
+        /// its previous mode first. Injected streams
+        /// (`process_owned == false`) activate nothing, ever.
+        pub(super) fn enable(
+            process_owned: bool,
+            stdout_styled: bool,
+            stderr_styled: bool,
+        ) -> Self {
+            let mut restore = Self { saved: Vec::new() };
+            if !process_owned {
+                return restore;
+            }
+            for (handle_id, styled) in [
+                (STD_OUTPUT_HANDLE, stdout_styled),
+                (STD_ERROR_HANDLE, stderr_styled),
+            ] {
+                if styled {
+                    restore.enable_one(handle_id);
+                }
+            }
+            restore
+        }
+
+        fn enable_one(&mut self, handle_id: u32) {
+            // SAFETY: GetStdHandle with a standard handle id is a
+            // plain query of the process's own console handles; it
+            // has no preconditions beyond a valid id, listed in the
+            // Win32 docs. A null/invalid handle (redirected stream)
+            // is rejected before any further call.
+            let handle = unsafe { GetStdHandle(handle_id) };
+            if handle.is_null() || handle as usize == usize::MAX {
+                return;
+            }
+            let mut mode = 0u32;
+            // SAFETY: `handle` was just obtained from GetStdHandle
+            // and checked non-null/valid above; `mode` points to a
+            // live, aligned u32 that outlives the call.
+            let has_mode = unsafe { GetConsoleMode(handle, &mut mode) };
+            if has_mode == 0 || mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
+                // Not a console, or VT already on: nothing to
+                // activate, and nothing of ours to restore.
+                return;
+            }
+            // SAFETY: same validated handle as above; the mode word
+            // only gains the VT bit over the value just read.
+            let enabled =
+                unsafe { SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) };
+            if enabled != 0 {
+                self.saved.push((handle as usize, mode));
+            }
+        }
+
+        /// Whether any handle was activated (and will be restored).
+        pub(super) fn is_active(&self) -> bool {
+            !self.saved.is_empty()
+        }
+    }
+
+    impl Drop for VtRestore {
+        fn drop(&mut self) {
+            for (handle_addr, mode) in self.saved.iter().rev() {
+                let handle = *handle_addr as HANDLE;
+                // SAFETY: each handle/mode pair was saved by
+                // `enable_one` from a successful
+                // GetConsoleMode/SetConsoleMode sequence on this
+                // process's standard handles; restoring the exact
+                // saved mode word is the documented contract.
+                unsafe { SetConsoleMode(handle, *mode) };
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod vt_activation {
+    /// Non-Windows stub: VT activation is a Windows console-mode
+    /// concern; elsewhere ANSI needs no enabling.
+    pub(super) struct VtRestore;
+
+    impl VtRestore {
+        pub(super) fn enable(_process_owned: bool, _stdout: bool, _stderr: bool) -> Self {
+            Self
+        }
+
+        pub(super) fn is_active(&self) -> bool {
+            false
+        }
+    }
+}
+
+use vt_activation::VtRestore;
+
 /// Composed console facade: the handler-facing owner of the
 /// framework's terminal streams, capability snapshot and terminal
 /// snapshot (SPEC-16, substage 06.04 / #13; terminal snapshot
@@ -416,6 +559,9 @@ struct ConsoleInner {
     capabilities: Vec<CapabilityBoundary>,
     terminal_capabilities: TerminalCapabilities,
     color_choice: ColorChoice,
+    // Held only for its Drop: restores saved Windows console modes
+    // when the last facade sharing this guard is dropped (D35).
+    _vt_restore: Arc<VtRestore>,
 }
 
 impl Console {
@@ -527,12 +673,33 @@ impl Console {
         if color_choice == self.inner.color_choice {
             return self;
         }
+        let terminal_capabilities = self.inner.terminal_capabilities.clone();
+        // Reuse a live VT guard so save/restore stays exactly-once;
+        // only activate when no guard is active yet (D35).
+        let vt_restore = if self.inner._vt_restore.is_active() {
+            Arc::clone(&self.inner._vt_restore)
+        } else {
+            Arc::new(VtRestore::enable(
+                self.inner.streams.is_process_owned(),
+                styling_decision(
+                    &terminal_capabilities,
+                    color_choice,
+                    terminal_capabilities.stdout_is_terminal(),
+                ),
+                styling_decision(
+                    &terminal_capabilities,
+                    color_choice,
+                    terminal_capabilities.stderr_is_terminal(),
+                ),
+            ))
+        };
         Self {
             inner: Arc::new(ConsoleInner {
                 streams: Arc::clone(&self.inner.streams),
                 capabilities: self.inner.capabilities.clone(),
-                terminal_capabilities: self.inner.terminal_capabilities.clone(),
+                terminal_capabilities,
                 color_choice,
+                _vt_restore: vt_restore,
             }),
         }
     }
@@ -543,12 +710,30 @@ impl Console {
         terminal_capabilities: TerminalCapabilities,
         color_choice: ColorChoice,
     ) -> Self {
+        let streams = Arc::new(streams);
+        // VT activates only for a styled, composition-owned
+        // terminal; injected streams never reach the console-mode
+        // mutation (D35). Non-Windows: always a no-op guard.
+        let vt_restore = Arc::new(VtRestore::enable(
+            streams.is_process_owned(),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stdout_is_terminal(),
+            ),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stderr_is_terminal(),
+            ),
+        ));
         Self {
             inner: Arc::new(ConsoleInner {
-                streams: Arc::new(streams),
+                streams,
                 capabilities,
                 terminal_capabilities,
                 color_choice,
+                _vt_restore: vt_restore,
             }),
         }
     }
@@ -828,5 +1013,25 @@ mod tests {
         assert!(decide(&caps, ColorChoice::Auto, true));
         // CLICOLOR="1" does not force onto a pipe: capability wins.
         assert!(!decide(&caps, ColorChoice::Auto, false));
+    }
+
+    #[test]
+    fn injected_streams_are_not_process_owned() {
+        let injected = Streams::new(
+            io::Cursor::new(Vec::new()),
+            io::Cursor::new(Vec::new()),
+            io::Cursor::new(Vec::new()),
+        );
+        assert!(!injected.is_process_owned());
+        assert!(Streams::process().is_process_owned());
+    }
+
+    #[test]
+    fn vt_activation_never_fires_for_injected_streams() {
+        // The D35 gate: without composition ownership there is no
+        // activation on any platform, so injected-stream tests can
+        // never mutate a real console mode.
+        let restore = VtRestore::enable(false, true, true);
+        assert!(!restore.is_active());
     }
 }
