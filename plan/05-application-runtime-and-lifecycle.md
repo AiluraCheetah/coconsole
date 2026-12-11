@@ -33,7 +33,7 @@ See [approved decisions](../references/decisions.md), [runtime specification](..
 | 05.04 | Tokio integration | Optional Tokio integration with `current_thread` as the default async mode |
 | 05.05 | Multithread runtime | Declarative opt-in to Tokio multithread execution |
 | 05.06 | Execution validation | Validate execution mode and reject transitive async dependencies from sync handlers before construction |
-| 05.07 | Execution context | Carry per-invocation state and validated execution capabilities without introducing a public service-locator API |
+| 05.07 | Execution context | Carry per-invocation state plus the selected execution mode, deriving execution availability from the mode at validation (no stored capability snapshot), without introducing a public service-locator API |
 | 05.08 | Hook descriptors | Define generated, typed hook descriptors and their registration metadata |
 | 05.09 | Hook macros | Generate adapters for annotated before, after and finally functions |
 | 05.10 | Before hooks | Run before hooks in registration order; a failure prevents handler invocation |

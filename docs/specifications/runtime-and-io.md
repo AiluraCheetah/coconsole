@@ -86,8 +86,8 @@ Each invocation that selects a handler builds one invocation-scoped
 execution context at dispatch and releases it when the invocation ends;
 help and version create none. The context carries the application
 identity, the selected command path, the execution mode selected for
-that invocation, a capability-boundary snapshot (asynchronous execution
-is available exactly on the asynchronous path), and the dispatch phase
+that invocation (asynchronous execution availability derives from the mode at validation;
+no capability snapshot is stored on the context), and the dispatch phase
 reached so far. Internal dispatch threads it through the sync and
 asynchronous invoke functions, and only the dispatcher advances its
 phase, forward only: it starts at `Before`, advances to `Handler` once
@@ -541,7 +541,7 @@ cases will use — and is not public API. Verify with
 the three stream roles behind per-stream locks and the capability
 snapshot supplied at composition
 (`Console::with_streams_and_capabilities`; availability lookup keeps
-the first boundary for a capability, as in `ExecutionContext`). Each
+the first boundary for a capability). Each
 role lock is held only for the synchronous read or write-and-flush
 inside one call and dropped before the call returns, so no lock is
 held across an `await` point (D33); `Console` is `Clone + Send +
