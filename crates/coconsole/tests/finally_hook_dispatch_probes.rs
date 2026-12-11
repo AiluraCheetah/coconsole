@@ -8,9 +8,7 @@
 
 use std::cell::RefCell;
 
-use coconsole::__internal::{
-    CommandResult, SyncOutcome, execute_nested_async, execute_root, execute_root_async,
-};
+use coconsole::__internal::{SyncOutcome, execute_nested_async, execute_root, execute_root_async};
 use coconsole::{Application, CommandError, Commands, FrozenServices, Hooks, Services, command};
 use coconsole_test_support::complete;
 
@@ -110,7 +108,7 @@ async fn async_leaf() -> String {
 }
 
 #[command]
-async fn failing_async_leaf() -> CommandResult<String> {
+async fn failing_async_leaf() -> Result<String, CommandError> {
     record("handler");
     Err(CommandError::general("async handler boom"))
 }
@@ -132,7 +130,7 @@ fn returned_result(outcome: SyncOutcome) -> Result<String, CommandError> {
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected handler result")
     };
-    *value.downcast::<CommandResult<String>>().unwrap()
+    *value.downcast::<Result<String, CommandError>>().unwrap()
 }
 
 #[test]

@@ -22,7 +22,7 @@ use std::{
 use coconsole_core::{
     error::CommandError,
     lifecycle::{LifecyclePhase, SecondaryFailure},
-    outcome::{CommandOutcome, CommandResult},
+    outcome::CommandOutcome,
 };
 
 use crate::command_output::CommandOutput;
@@ -98,9 +98,9 @@ fn native_return_renderer(id: TypeId) -> Option<NativeReturnRenderer> {
         renderer_for::<()>(),
         renderer_for::<String>(),
         renderer_for::<ExitCode>(),
-        renderer_for::<CommandResult<()>>(),
-        renderer_for::<CommandResult<String>>(),
-        renderer_for::<CommandResult<ExitCode>>(),
+        renderer_for::<Result<(), CommandError>>(),
+        renderer_for::<Result<String, CommandError>>(),
+        renderer_for::<Result<ExitCode, CommandError>>(),
     ]
     .into_iter()
     .find_map(|(candidate, render)| (candidate == id).then_some(render))
@@ -115,7 +115,7 @@ fn renderer_for<T: NativeText + 'static>() -> (TypeId, NativeReturnRenderer) {
 
 fn unsupported_return() -> CommandError {
     CommandError::general(
-        "unsupported handler return; use (), String, ExitCode or CommandResult of one of those types",
+        "unsupported handler return; use (), String, ExitCode or Result of one of those types with CommandError",
     )
 }
 
@@ -144,7 +144,7 @@ impl NativeText for ExitCode {
     }
 }
 
-impl<T: NativeText> NativeText for CommandResult<T> {
+impl<T: NativeText> NativeText for Result<T, CommandError> {
     fn outcome(self) -> CommandOutcome<String> {
         match self {
             Ok(value) => value.outcome(),

@@ -301,6 +301,11 @@ def main():
             "invalid-command-output.rs",
             errors={("not all trait items implemented, missing: `render_text`", 5, b"impl CommandOutput for Count")},
         )
+        run_case(
+            work / "removed-command-result", work / "target", "renamed_facade",
+            "removed-command-result.rs",
+            errors={("unresolved import `renamed_facade::__internal::CommandResult`", 1, b"::renamed_facade::__internal::CommandResult")},
+        )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")
 
 

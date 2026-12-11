@@ -599,7 +599,7 @@ The minimum text boundary normalizes native results (including aliases) to
 the core outcome contract. It writes successful or display text unchanged
 to stdout, keeps a unit result and an explicit exit status silent, and ends
 diagnostics on stderr with a newline. The minimum compatible fallible form
-uses `CommandError` (or its `CommandResult<T>` alias). Classified errors map
+is a plain `Result<T, CommandError>`. Classified errors map
 to 1, 2, or a custom portable status; out-of-range custom statuses are
 rejected rather than silently truncated. The minimal synchronous executor
 rejects unsupported native return types before invoking the selected handler;
@@ -624,6 +624,29 @@ not implemented here. Injectable streams landed separately on the
 binding; wiring them into the application entry points is 06.04.
 Verify with
 `cargo test -p coconsole --test text_output --locked`.
+
+**Custom command output (implemented, #18 / 06.09).** The facade owns
+the `CommandOutput` trait (D19); core stays free of rendering and
+serialization. Text rendering is always available through
+`render_text` (`None` is silent); JSON capability is the associated
+constant `JSON_CAPABLE`, queryable as `<T as CommandOutput>::JSON_CAPABLE`
+on the type before any handler runs (D53), and defaults to `false`.
+`render_json` returns already-serialized JSON text with a `None`
+default, so no serde type appears in the trait signature and a
+text-only type needs no serializer in its dependency graph; consuming
+the payload for machine output stays behind the facade `json` feature
+(06.11) and machine-mode rejection of a text-only type before the
+handler is wired with the mode API (#20), not here. On the text path a
+custom value enters the single pipeline at its normalization stage
+(`__internal::normalize_command_output`), which is also the seam
+typed-value preservation (#17) attaches to; it adds no parallel output
+API. The intermediate `CommandResult` alias is removed everywhere
+(core definition, facade re-export, and the planned-execution
+signatures, which now spell `Result<T, CommandError>`; type identity
+is unchanged); the derive is separate unconditional work (#19).
+Verify with
+`cargo test -p coconsole --no-default-features --test command_output_trait --locked`
+and `cargo test -p coconsole --features json --test command_output_trait --locked`.
 
 #### SPEC-23
 

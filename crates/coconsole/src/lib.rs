@@ -130,7 +130,7 @@ pub mod __internal {
         AsyncHook, CancellationToken, ExecutionContext, HookDeclaration, HookKind, HookMetadata,
         LifecyclePhase, SecondaryFailure, SyncHook,
     };
-    pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
+    pub use coconsole_core::outcome::CommandOutcome;
 
     type GroupBinder<T> = for<'a> fn(
         &mut dyn Iterator<Item = &'a str>,
