@@ -43,8 +43,6 @@ impl CommandOutput for JsonCount {
 }
 
 impl NativeValue for JsonCount {
-    const JSON_CAPABLE: bool = <Self as CommandOutput>::JSON_CAPABLE;
-
     fn preserved_value(self) -> PreservedNative {
         normalize_command_output_preserved(self)
     }

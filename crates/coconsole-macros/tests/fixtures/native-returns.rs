@@ -1,8 +1,14 @@
 use ::renamed_facade::__internal::{NativeValue, PreservedNative};
-use ::renamed_facade::{CommandError, command};
+use ::renamed_facade::{CommandError, CommandOutput, command};
 use std::process::ExitCode;
 
 pub struct Count(u32);
+
+impl CommandOutput for Count {
+    fn render_text(&self) -> Option<String> {
+        Some(format!("count: {}", self.0))
+    }
+}
 
 impl NativeValue for Count {
     fn preserved_value(self) -> PreservedNative {

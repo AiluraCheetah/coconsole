@@ -43,8 +43,13 @@ ABI, not a supported extension API.
 
 ## Features and audit
 
-- The facade always includes macros; JSON is default and disableable. A
-  reserved feature declares a feature name without providing the
+- The facade always includes macros. The `json` feature is opt-in
+  only: it is not part of the default feature set (the minimal
+  text-only set), and the architecture guard asserts it is declared
+  and absent from `default`; enabling it installs the reserved
+  `--json` machine flag and machine rendering, and it remains
+  disableable `--no-default-features`-style when enabled. A reserved
+  feature declares a feature name without providing the
   corresponding behavior and does not make that behavior available.
 - Synchronous minimum builds do not require Tokio. Async is optional;
   multithreading is a separate declarative opt-in. Configuration and full

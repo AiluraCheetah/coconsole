@@ -365,6 +365,11 @@ fn invoke_with_mode_rejects_text_only_before_the_handler_sync_and_async() {
     use std::cell::Cell;
 
     struct TextOnly;
+    impl CommandOutput for TextOnly {
+        fn render_text(&self) -> Option<String> {
+            Some("words".to_string())
+        }
+    }
     impl NativeValue for TextOnly {
         fn preserved_value(self) -> PreservedNative {
             PreservedNative::Text("words".to_string())
@@ -388,6 +393,33 @@ fn invoke_with_mode_rejects_text_only_before_the_handler_sync_and_async() {
     })
     .expect("text mode runs a text-only return");
     assert!(ran.get());
+    // Single authority: capability declared only on CommandOutput
+    // (no mirror on the internal seam) passes the machine guard.
+    struct Capable;
+    impl CommandOutput for Capable {
+        const JSON_CAPABLE: bool = true;
+
+        fn render_text(&self) -> Option<String> {
+            Some("words".to_string())
+        }
+
+        fn render_json(&self) -> Option<String> {
+            Some("{}".to_string())
+        }
+    }
+    impl NativeValue for Capable {
+        fn preserved_value(self) -> PreservedNative {
+            normalize_command_output_preserved(self)
+        }
+    }
+    let ran = Cell::new(false);
+    invoke_native_with_mode(OutputMode::Machine, || {
+        ran.set(true);
+        Ok::<Capable, CommandError>(Capable)
+    })
+    .expect("CommandOutput-declared capability passes the machine guard");
+    assert!(ran.get());
+
     let boxed = invoke_native_with_mode(OutputMode::Machine, || {
         Ok::<String, CommandError>("value".to_string())
     })

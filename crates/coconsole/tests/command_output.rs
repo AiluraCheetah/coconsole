@@ -167,8 +167,15 @@ fn unsupported_returns_are_rejected_by_runtime_guard_before_handler() {
 struct Count(u32);
 
 // Text-only custom type: no serde derive, no JSON capability. It
-// renders through the internal preserved seam only; the public
-// CommandOutput trait and JSON capability belong to #18.
+// renders through the internal preserved seam; its public
+// CommandOutput declaration (capability defaulted off) is the
+// single machine-capability authority since #20.
+impl coconsole::CommandOutput for Count {
+    fn render_text(&self) -> Option<String> {
+        Some(format!("count: {}", self.0))
+    }
+}
+
 impl NativeValue for Count {
     fn preserved_value(self) -> PreservedNative {
         PreservedNative::Text(format!("count: {}", self.0))

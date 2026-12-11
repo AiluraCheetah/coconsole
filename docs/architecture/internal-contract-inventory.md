@@ -221,8 +221,11 @@ change as their macro emission:
 - `SyncDispatch`/`AsyncDispatch` gain a resolved `output_mode` field.
 - New `__internal` names: `OutputMode`,
   `invoke_native_with_mode`, `invoke_native_async_with_mode`,
-  `normalize_command_output_preserved`; `NativeValue`/`NativeReturn`
-  gain the associated `JSON_CAPABLE` constant; `PreservedNative`
+  `normalize_command_output_preserved`, `MachineCapable` (the single
+  guard authority: delegates to `CommandOutput::JSON_CAPABLE` for
+  custom types, `true` for natives and `Result` thereof; the
+  `invoke_*_with_mode` helpers bound it directly);
+  `PreservedNative`
   gains the `Custom { text, json }` variant;
   `generated_registration` gains the per-registration
   `machine_disabled: Option<bool>` parameter; core `CommandMetadata`
