@@ -43,7 +43,7 @@ mod before {
 
     #[test]
     fn tokio_path_runs_before_hooks_in_order_and_honours_failure() {
-        let _guard = common::lock_serial();
+        let _guard = crate::common::lock_serial();
         let set = Hooks::compose(|hooks| {
             hooks.register(hooks::async_first::HOOK);
             hooks.register(hooks::sync_second::HOOK);
@@ -104,7 +104,7 @@ mod after {
 
     #[test]
     fn tokio_path_runs_after_hooks_in_reverse_order_and_preserves_primary() {
-        let _guard = common::lock_serial();
+        let _guard = crate::common::lock_serial();
         let set = Hooks::compose(|hooks| {
             hooks.register(hooks::async_first::HOOK);
             hooks.register(hooks::sync_second::HOOK);
@@ -175,7 +175,7 @@ mod finally_hooks {
 
     #[test]
     fn failing_finalizer_neither_replaces_primary_nor_skips_rest() {
-        let _guard = common::lock_serial();
+        let _guard = crate::common::lock_serial();
         // A failing finalizer (executed first in reverse order) neither
         // replaces the primary result nor skips the remaining hook.
         let set = Hooks::compose(|hooks| {
@@ -244,7 +244,7 @@ mod finally_probes {
 
     #[test]
     fn tokio_paths_finalize_root_and_nested_in_reverse_order() {
-        let _guard = common::lock_serial();
+        let _guard = crate::common::lock_serial();
         // Root, async handler, mixed finalizers: reverse registration order.
         let set = Hooks::compose(|hooks| {
             hooks.register(hooks::fin_a::HOOK);
