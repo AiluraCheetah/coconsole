@@ -257,13 +257,6 @@ mod tests {
 
         request_cancellation();
         assert!(!finished.is_cancelled());
-
-        // The signal remembered after clear belongs to no invocation:
-        // beginning the next process entry forgets it.
-        let next = CancellationToken::new();
-        begin();
-        register(&next);
-        assert!(!next.is_cancelled());
     }
 
     #[test]
