@@ -19,7 +19,9 @@ where
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
-    execute_root_full(root, version, None, args).0
+    let (primary, _secondary, _mode, diagnostics) = execute_root_full(root, version, None, args);
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_root`], but also retains secondary after/finally
@@ -35,6 +37,7 @@ pub(crate) fn execute_root_full<D, I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -51,6 +54,10 @@ where
                 input,
                 descriptor.metadata().machine_disabled(),
             );
+            // Handler diagnostic capture (06.13): entered for the
+            // whole synchronous dispatch when machine.
+            let capture = DiagnosticCapture::for_mode(output_mode);
+            let _capture_guard = capture.enter();
             let (result, secondary) = invoke(SyncDispatch {
                 context: &mut context,
                 input,
@@ -61,7 +68,7 @@ where
                 mode_rejection: None,
                 output_mode,
             });
-            (result, secondary, output_mode)
+            (result, secondary, output_mode, capture.take())
         },
     )
 }
@@ -83,7 +90,10 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_root_async_full(root, version, None, args).await.0
+    let (primary, _secondary, _mode, diagnostics) =
+        execute_root_async_full(root, version, None, args).await;
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_root_async`], but also retains secondary after/finally
@@ -98,6 +108,7 @@ pub(crate) async fn execute_root_async_full<D, I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -105,10 +116,13 @@ where
 {
     // Secondary after/finally failures (#209).
     match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
-        }
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
+            Ok(SyncOutcome::Display(text)),
+            Vec::new(),
+            OutputMode::Text,
+            Vec::new(),
+        ),
         Ok(ParseOutcome::Invoke(input)) => {
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
@@ -118,18 +132,24 @@ where
                 &input,
                 descriptor.metadata().machine_disabled(),
             );
-            let (result, secondary) = invoke_async(AsyncDispatch {
-                context: &mut context,
-                input: &input,
-                globals: None,
-                services: root.services(),
-                hooks: root.hooks(),
-                sync_adapter: descriptor.sync_adapter(),
-                async_adapter: descriptor.async_adapter(),
-                output_mode,
-            })
+            // Handler diagnostic capture (06.13): entered per poll
+            // segment by the wrapper future when machine.
+            let capture = DiagnosticCapture::for_mode(output_mode);
+            let (result, secondary) = DiagnosticCaptureFuture::new(
+                capture.clone(),
+                invoke_async(AsyncDispatch {
+                    context: &mut context,
+                    input: &input,
+                    globals: None,
+                    services: root.services(),
+                    hooks: root.hooks(),
+                    sync_adapter: descriptor.sync_adapter(),
+                    async_adapter: descriptor.async_adapter(),
+                    output_mode,
+                }),
+            )
             .await;
-            (result, secondary, output_mode)
+            (result, secondary, output_mode, capture.take())
         }
     }
 }
@@ -152,7 +172,10 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_root_tokio_full(root, version, None, args).0
+    let (primary, _secondary, _mode, diagnostics) =
+        execute_root_tokio_full(root, version, None, args);
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_root_tokio`], but also retains secondary after/finally
@@ -168,6 +191,7 @@ pub(crate) fn execute_root_tokio_full<D, I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -175,10 +199,13 @@ where
 {
     // Secondary after/finally failures (#209).
     match Parser::root(root).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
-        }
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
+            Ok(SyncOutcome::Display(text)),
+            Vec::new(),
+            OutputMode::Text,
+            Vec::new(),
+        ),
         Ok(ParseOutcome::Invoke(input)) => {
             let mut context =
                 generated_invocation_context(root.name(), &input, ExecutionMode::Async);
@@ -188,20 +215,26 @@ where
                 &input,
                 descriptor.metadata().machine_disabled(),
             );
+            // Handler diagnostic capture (06.13): entered per poll
+            // segment by the wrapper future when machine.
+            let capture = DiagnosticCapture::for_mode(output_mode);
             match block_on_tokio(root.tokio_flavor(), || {
-                invoke_async(AsyncDispatch {
-                    context: &mut context,
-                    input: &input,
-                    globals: None,
-                    services: root.services(),
-                    hooks: root.hooks(),
-                    sync_adapter: descriptor.sync_adapter(),
-                    async_adapter: descriptor.async_adapter(),
-                    output_mode,
-                })
+                DiagnosticCaptureFuture::new(
+                    capture.clone(),
+                    invoke_async(AsyncDispatch {
+                        context: &mut context,
+                        input: &input,
+                        globals: None,
+                        services: root.services(),
+                        hooks: root.hooks(),
+                        sync_adapter: descriptor.sync_adapter(),
+                        async_adapter: descriptor.async_adapter(),
+                        output_mode,
+                    }),
+                )
             }) {
-                Ok((result, secondary)) => (result, secondary, output_mode),
-                Err(error) => (Err(error), Vec::new(), output_mode),
+                Ok((result, secondary)) => (result, secondary, output_mode, capture.take()),
+                Err(error) => (Err(error), Vec::new(), output_mode, capture.take()),
             }
         }
     }

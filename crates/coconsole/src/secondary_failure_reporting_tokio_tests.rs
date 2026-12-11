@@ -78,7 +78,8 @@ fn tokio_path_retains_secondaries_in_deterministic_order() {
         .hooks(set)
         .root(leaf::COMMAND)
         .unwrap();
-    let (primary, secondary, _mode) = execute_root_tokio_full(&app, None, None, ["tool"]);
+    let (primary, secondary, _mode, _diagnostics) =
+        execute_root_tokio_full(&app, None, None, ["tool"]);
     let reported: Vec<(LifecyclePhase, String)> = secondary
         .iter()
         .map(|failure| (failure.phase(), failure.error().message().to_string()))
@@ -120,7 +121,8 @@ fn tokio_path_retains_secondaries_in_deterministic_order() {
         .hooks(set)
         .root(leaf::COMMAND)
         .unwrap();
-    let (primary, secondary, _mode) = execute_root_tokio_full(&app, None, None, ["tool"]);
+    let (primary, secondary, _mode, _diagnostics) =
+        execute_root_tokio_full(&app, None, None, ["tool"]);
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "tokio before hook failed");
     assert_eq!(secondary.len(), 1);

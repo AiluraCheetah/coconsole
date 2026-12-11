@@ -215,3 +215,29 @@ fn before_hook_failure_finalizes_and_skips_handler() {
     assert_eq!(error.message(), "async before hook failed");
     assert_eq!(context.phase(), LifecyclePhase::Finally);
 }
+
+#[test]
+fn dropped_diagnostics_surface_as_terminated_lines() {
+    // 06.13/#23 (Kodus finding on PR #55): the non-rendering public
+    // executors discard the _full tuple's diagnostics element, so
+    // surface_dropped_diagnostics writes them as plain terminated
+    // lines — the pre-capture write-through visibility — instead
+    // of silently losing captured handler messages.
+    use crate::console::MessageLevel;
+
+    let diagnostics = [
+        MachineDiagnostic::new(MessageLevel::Warning, "heads up"),
+        MachineDiagnostic::new(MessageLevel::Error, "something else failed"),
+    ];
+    let mut stderr: Vec<u8> = Vec::new();
+    surface_dropped_diagnostics(&mut stderr, &diagnostics);
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "heads up\nsomething else failed\n"
+    );
+
+    // Nothing captured (text mode) surfaces nothing.
+    let mut stderr: Vec<u8> = Vec::new();
+    surface_dropped_diagnostics(&mut stderr, &[]);
+    assert!(stderr.is_empty());
+}

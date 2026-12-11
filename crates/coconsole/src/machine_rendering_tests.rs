@@ -111,6 +111,32 @@ fn machine_validated_custom_code_keeps_its_code_after_one_document() {
 }
 
 #[test]
+fn machine_success_suppresses_folded_diagnostics() {
+    // SPEC-16 routing table, machine-success cell (06.13): no error
+    // document exists to fold into on success, so diagnostics handed
+    // to the pipeline are suppressed — never written to either
+    // stream — and the success payload still reaches stdout.
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr: Vec<u8> = Vec::new();
+    let diagnostics = [
+        MachineDiagnostic::new(MessageLevel::Info, "heads up"),
+        MachineDiagnostic::new(MessageLevel::Error, "something else failed"),
+    ];
+    let code = render_with_secondary_and_rendering(
+        CommandOutcome::Success("done\n".to_string()),
+        &[],
+        &diagnostics,
+        PipelineRendering::Machine,
+        &mut stdout,
+        &mut stderr,
+    )
+    .unwrap();
+    assert_eq!(code, ExitCode::SUCCESS);
+    assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
+    assert!(stderr.is_empty());
+}
+
+#[test]
 fn machine_success_without_failures_emits_no_document() {
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr: Vec<u8> = Vec::new();

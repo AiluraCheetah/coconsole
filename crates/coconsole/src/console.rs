@@ -30,6 +30,12 @@ use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 /// D44; maintainer decision 2026-12-11).
 const INPUT_UNAVAILABLE_MESSAGE: &str = "input unavailable: noninteractive mode";
 
+mod diagnostic_capture;
+
+pub(crate) use diagnostic_capture::{
+    DiagnosticCapture, DiagnosticCaptureFuture, record_diagnostic, surface_dropped_diagnostics,
+};
+
 /// VT guard for a composed facade: only styled, owned handles (D35).
 fn vt_restore_for(inner: &ConsoleInner) -> VtRestore {
     let styled =
@@ -250,71 +256,9 @@ fn styling_decision(
     stream_is_terminal
 }
 
-/// The environment values styling needs, captured once at
-/// composition: `NO_COLOR`, `TERM`, `CLICOLOR`, `CLICOLOR_FORCE` and
-/// `FORCE_COLOR` (SPEC-16, substage 06.06 / #15).
-///
-/// Each value is the variable's raw value; precedence over them is
-/// decided by styling (06.07, `styling_decision`), not here.
-/// `None` means the variable
-/// was absent — or, on the process path, was not valid Unicode —
-/// while `Some("")` is a present-but-empty variable and stays
-/// distinct from absent, because presence itself carries meaning
-/// (for example for `NO_COLOR`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct TerminalEnvironment {
-    no_color: Option<String>,
-    term: Option<String>,
-    clicolor: Option<String>,
-    clicolor_force: Option<String>,
-    force_color: Option<String>,
-}
+mod terminal_environment;
 
-impl TerminalEnvironment {
-    /// Creates an environment snapshot from the five styling
-    /// variables, in the order `no_color`, `term`, `clicolor`,
-    /// `clicolor_force`, `force_color`.
-    pub fn new(
-        no_color: Option<String>,
-        term: Option<String>,
-        clicolor: Option<String>,
-        clicolor_force: Option<String>,
-        force_color: Option<String>,
-    ) -> Self {
-        Self {
-            no_color,
-            term,
-            clicolor,
-            clicolor_force,
-            force_color,
-        }
-    }
-
-    /// The `NO_COLOR` value, when the variable is present.
-    pub fn no_color(&self) -> Option<&str> {
-        self.no_color.as_deref()
-    }
-
-    /// The `TERM` value, when the variable is present.
-    pub fn term(&self) -> Option<&str> {
-        self.term.as_deref()
-    }
-
-    /// The `CLICOLOR` value, when the variable is present.
-    pub fn clicolor(&self) -> Option<&str> {
-        self.clicolor.as_deref()
-    }
-
-    /// The `CLICOLOR_FORCE` value, when the variable is present.
-    pub fn clicolor_force(&self) -> Option<&str> {
-        self.clicolor_force.as_deref()
-    }
-
-    /// The `FORCE_COLOR` value, when the variable is present.
-    pub fn force_color(&self) -> Option<&str> {
-        self.force_color.as_deref()
-    }
-}
+pub use terminal_environment::TerminalEnvironment;
 
 /// Terminal and pipe detection for the three stream roles, plus the
 /// environment values styling needs: a snapshot computed once at
@@ -772,6 +716,20 @@ impl Console {
     /// In text mode every level — info, warning and error — is a
     /// diagnostic and goes to stderr; stdout is reserved for primary
     /// results and stays untouched, whatever the invocation result.
+    /// During a machine-mode invocation (06.13, #23) the message is
+    /// instead captured into that invocation's folded diagnostics —
+    /// suppressed on success, folded into the versioned error
+    /// document on failure (SPEC-16 routing table) — and nothing is
+    /// written to any sink. The folded text is the message without
+    /// its stream terminator (exactly one trailing `\n` removed
+    /// when present): termination is framing of the written form,
+    /// while the document carries message content. Capture follows
+    /// the invocation's own execution flow — per poll segment on
+    /// asynchronous paths — so concurrent invocations never mix.
+    /// Messages issued outside that flow (for example from tasks
+    /// or threads the handler spawns itself, which execute outside
+    /// the invocation's poll segments) are not captured and write
+    /// through here exactly as in text mode.
     /// The message is terminated with exactly one `\n`: added when
     /// missing, never doubled when present; an empty message is a
     /// single blank line. This termination policy covers messages
@@ -790,6 +748,14 @@ impl Console {
     /// Propagates the injected stderr sink's `io` error unchanged,
     /// whether it fails while writing or while flushing.
     pub fn message(&self, level: MessageLevel, text: &str) -> io::Result<()> {
+        // Machine-mode capture (06.13): inside a machine-mode
+        // invocation this message is recorded into that
+        // invocation's folded diagnostics instead of reaching any
+        // sink, so a failing invocation's stderr stays the one
+        // parseable document and a successful one's stays clean.
+        if record_diagnostic(level, text) {
+            return Ok(());
+        }
         let styled = self.stderr_styled();
         let mut stderr = lock(&self.inner.streams.stderr);
         crate::text_output::write_text_message(&mut *stderr, level, text, styled)?;

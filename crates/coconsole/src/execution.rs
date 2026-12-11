@@ -21,7 +21,9 @@ use coconsole_core::{
 use crate::{
     CommandSet, HookSet, RootApplication,
     application::root_descriptor,
+    console::{DiagnosticCapture, DiagnosticCaptureFuture, surface_dropped_diagnostics},
     dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async},
+    machine_error::MachineDiagnostic,
     parser::{Invocation, ParseOutcome, Parser},
     text_output::OutputMode,
 };
@@ -298,10 +300,11 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_nested_full(
+    let (primary, _secondary, _mode, diagnostics) = execute_nested_full(
         name, commands, globals, services, hooks, version, None, args,
-    )
-    .0
+    );
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_nested`], but also retains secondary after/finally
@@ -321,6 +324,7 @@ pub(crate) fn execute_nested_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -356,11 +360,12 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_nested_async_full(
+    let (primary, _secondary, _mode, diagnostics) = execute_nested_async_full(
         name, commands, globals, services, hooks, version, None, args,
     )
-    .await
-    .0
+    .await;
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_nested_async`], but also retains secondary
@@ -381,6 +386,7 @@ pub(crate) async fn execute_nested_async_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -421,10 +427,11 @@ where
     T: Into<OsString> + Clone,
 {
     // Mirrors `execute_nested` plus the flavor; the hidden ABI stays (#310).
-    execute_nested_tokio_full(
+    let (primary, _secondary, _mode, diagnostics) = execute_nested_tokio_full(
         name, commands, globals, services, hooks, version, flavor, None, args,
-    )
-    .0
+    );
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_nested_tokio`], but also retains secondary
@@ -447,6 +454,7 @@ pub(crate) fn execute_nested_tokio_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -486,16 +494,20 @@ fn execute_command_tree_tokio_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
-        }
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
+            Ok(SyncOutcome::Display(text)),
+            Vec::new(),
+            OutputMode::Text,
+            Vec::new(),
+        ),
         Ok(ParseOutcome::Invoke(input)) => {
             match block_on_tokio(flavor, || async move {
                 let Some(command) = commands.leaf(input.path(), |_| {}) else {
@@ -504,21 +516,28 @@ where
                 let output_mode =
                     resolve_output_mode(per_call_mode, &input, command.metadata.machine_disabled());
                 let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-                let (result, secondary) = invoke_async(AsyncDispatch {
-                    context: &mut context,
-                    input: &input,
-                    globals,
-                    services,
-                    hooks,
-                    sync_adapter: command.adapter,
-                    async_adapter: command.async_adapter,
-                    output_mode,
-                })
+                // Handler diagnostic capture (06.13): active only
+                // when the resolved mode is machine; entered per
+                // poll segment by the wrapper future.
+                let capture = DiagnosticCapture::for_mode(output_mode);
+                let (result, secondary) = DiagnosticCaptureFuture::new(
+                    capture.clone(),
+                    invoke_async(AsyncDispatch {
+                        context: &mut context,
+                        input: &input,
+                        globals,
+                        services,
+                        hooks,
+                        sync_adapter: command.adapter,
+                        async_adapter: command.async_adapter,
+                        output_mode,
+                    }),
+                )
                 .await;
-                (result, secondary, output_mode)
+                (result, secondary, output_mode, capture.take())
             }) {
                 Ok(triple) => triple,
-                Err(error) => (Err(error), Vec::new(), OutputMode::Text),
+                Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
             }
         }
     }
@@ -538,6 +557,7 @@ pub(crate) fn execute_application_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -571,6 +591,7 @@ pub(crate) async fn execute_application_async_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -607,6 +628,7 @@ pub(crate) fn execute_application_tokio_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -644,6 +666,7 @@ fn execute_command_tree_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
@@ -673,6 +696,11 @@ where
             } else {
                 None
             };
+            // Handler diagnostic capture (06.13): entered for the
+            // whole synchronous dispatch when machine; the guard
+            // exits on drop, including unwinding.
+            let capture = DiagnosticCapture::for_mode(output_mode);
+            let _capture_guard = capture.enter();
             let (result, secondary) = invoke(SyncDispatch {
                 context: &mut context,
                 input,
@@ -683,7 +711,7 @@ where
                 mode_rejection,
                 output_mode,
             });
-            (result, secondary, output_mode)
+            (result, secondary, output_mode, capture.take())
         },
     )
 }
@@ -703,19 +731,23 @@ fn missing_descriptor() -> (
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 ) {
     (
         Err(CommandError::general("missing selected command descriptor")),
         Vec::new(),
         OutputMode::Text,
+        Vec::new(),
     )
 }
 
-/// Folds a parse result into the `(primary, secondary, mode)` triple
-/// every `_full` executor returns: parse failures and help/version
-/// carry no secondary failures and resolve text (display text renders
-/// verbatim under every mode); only dispatch into a selected leaf can
-/// produce secondaries or a resolved machine mode.
+/// Folds a parse result into the `(primary, secondary, mode,
+/// diagnostics)` tuple every `_full` executor returns: parse
+/// failures and help/version carry no secondary failures or
+/// captured diagnostics and resolve text (display text renders
+/// verbatim under every mode); only dispatch into a selected leaf
+/// can produce secondaries, handler diagnostics captured in
+/// machine mode (06.13), or a resolved machine mode.
 fn execute_full(
     result: Result<ParseOutcome, CommandError>,
     selected: impl FnOnce(
@@ -724,18 +756,23 @@ fn execute_full(
         Result<SyncOutcome, CommandError>,
         Vec<SecondaryFailure>,
         OutputMode,
+        Vec<MachineDiagnostic>,
     ),
 ) -> (
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 ) {
     // Secondary failures (#209).
     match result {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
-        }
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
+            Ok(SyncOutcome::Display(text)),
+            Vec::new(),
+            OutputMode::Text,
+            Vec::new(),
+        ),
         Ok(ParseOutcome::Invoke(input)) => selected(&input),
     }
 }
@@ -757,16 +794,20 @@ async fn execute_command_tree_async_full<I, T>(
     Result<SyncOutcome, CommandError>,
     Vec<SecondaryFailure>,
     OutputMode,
+    Vec<MachineDiagnostic>,
 )
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     match Parser::nested(name, commands, inputs).and_then(|parser| parse(parser, version, args)) {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => {
-            (Ok(SyncOutcome::Display(text)), Vec::new(), OutputMode::Text)
-        }
+        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
+            Ok(SyncOutcome::Display(text)),
+            Vec::new(),
+            OutputMode::Text,
+            Vec::new(),
+        ),
         Ok(ParseOutcome::Invoke(input)) => {
             let Some(command) = commands.leaf(input.path(), |_| {}) else {
                 return missing_descriptor();
@@ -774,18 +815,24 @@ where
             let output_mode =
                 resolve_output_mode(per_call_mode, &input, command.metadata.machine_disabled());
             let mut context = generated_invocation_context(name, &input, ExecutionMode::Async);
-            let (result, secondary) = invoke_async(AsyncDispatch {
-                context: &mut context,
-                input: &input,
-                globals,
-                services,
-                hooks,
-                sync_adapter: command.adapter,
-                async_adapter: command.async_adapter,
-                output_mode,
-            })
+            // Handler diagnostic capture (06.13): entered per poll
+            // segment by the wrapper future when machine.
+            let capture = DiagnosticCapture::for_mode(output_mode);
+            let (result, secondary) = DiagnosticCaptureFuture::new(
+                capture.clone(),
+                invoke_async(AsyncDispatch {
+                    context: &mut context,
+                    input: &input,
+                    globals,
+                    services,
+                    hooks,
+                    sync_adapter: command.adapter,
+                    async_adapter: command.async_adapter,
+                    output_mode,
+                }),
+            )
             .await;
-            (result, secondary, output_mode)
+            (result, secondary, output_mode, capture.take())
         }
     }
 }

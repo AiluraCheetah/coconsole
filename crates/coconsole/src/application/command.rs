@@ -27,7 +27,7 @@ impl CommandApplication {
                 PipelineRendering::Text,
             );
         }
-        let (result, secondary, mode) = execute_application_full(
+        let (result, secondary, mode, diagnostics) = execute_application_full(
             self.application.identity.name(),
             &self.commands,
             self.commands.global_flags(),
@@ -39,7 +39,7 @@ impl CommandApplication {
         );
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
+        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
     }
 
     /// Selects and runs one leaf from process arguments through the
@@ -73,7 +73,7 @@ impl CommandApplication {
             );
         }
         let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-        let (result, secondary, mode) = execute_application_async_full(
+        let (result, secondary, mode, diagnostics) = execute_application_async_full(
             self.application.identity.name(),
             &self.commands,
             self.commands.global_flags(),
@@ -86,7 +86,7 @@ impl CommandApplication {
         .await;
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
+        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
     }
 
     /// Selects and runs one leaf from process arguments on a framework-owned
@@ -127,7 +127,7 @@ impl CommandApplication {
                 PipelineRendering::Text,
             );
         }
-        let (result, secondary, mode) = execute_application_tokio_full(
+        let (result, secondary, mode, diagnostics) = execute_application_tokio_full(
             self.application.identity.name(),
             &self.commands,
             self.commands.global_flags(),
@@ -140,7 +140,7 @@ impl CommandApplication {
         );
         #[cfg(feature = "signals")]
         end_signal_bridge(self.application.signals_enabled);
-        write_process_result_full_with_rendering(result, &secondary, &[], mode.into())
+        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
     }
 
     /// Opts into the multithread Tokio flavor on an already-composed
@@ -227,7 +227,7 @@ impl CommandApplication {
         let exit_code = if use_tokio {
             #[cfg(feature = "tokio")]
             {
-                let (result, secondary, mode) = execute_application_tokio_full(
+                let (result, secondary, mode, diagnostics) = execute_application_tokio_full(
                     self.application.identity.name(),
                     &self.commands,
                     self.commands.global_flags(),
@@ -241,7 +241,7 @@ impl CommandApplication {
                 crate::text_output::render_captured_with_rendering(
                     result,
                     &secondary,
-                    &[],
+                    &diagnostics,
                     mode.into(),
                     &mut stdout,
                     &mut stderr,
@@ -252,7 +252,7 @@ impl CommandApplication {
                 unreachable!("multithread flavor requires the tokio feature")
             }
         } else {
-            let (result, secondary, mode) = execute_application_full(
+            let (result, secondary, mode, diagnostics) = execute_application_full(
                 self.application.identity.name(),
                 &self.commands,
                 self.commands.global_flags(),
@@ -265,7 +265,7 @@ impl CommandApplication {
             crate::text_output::render_captured_with_rendering(
                 result,
                 &secondary,
-                &[],
+                &diagnostics,
                 mode.into(),
                 &mut stdout,
                 &mut stderr,

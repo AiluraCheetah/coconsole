@@ -5,16 +5,22 @@
 //! stderr payload in machine mode, no document on success, and
 //! `error: null` when only secondary failures exist.
 //!
-//! Success payloads are terminated once (added only if missing),
-//! interim framing pending ADR-15 success framing; the error
+//! Success payloads are terminated exactly once (added only if
+//! missing) — the final framing ratified by the maintainer via the
+//! stage coordinator on 2026-12-11 (06.13, #23; ADR-28 remains
+//! Proposed, acceptance a maintainer merge-time act); the error
 //! document's framing is the P3 decision (one document, terminated
-//! once by the pipeline).
+//! once by the pipeline). Handler `Console` diagnostics capture
+//! per invocation in machine mode (suppressed on success, folded
+//! on failure) is proven at the end of this file.
 //!
 //! This target compiles in both feature configurations: with `json`
 //! the global `--json` layer exists; without it, machine mode is
 //! unavailable and the feature-off rows assert that. The document
 //! type and its rendering are feature-independent in both.
 
+#[cfg(feature = "json")]
+use std::sync::{Arc, Barrier, OnceLock};
 use std::{
     error::Error,
     fmt,
@@ -29,7 +35,11 @@ use coconsole::{
     command,
 };
 #[cfg(feature = "json")]
+use coconsole::{Console, Services};
+#[cfg(feature = "json")]
 use coconsole::{Hooks, finally};
+#[cfg(feature = "json")]
+use coconsole_test_support::SharedBuffer;
 
 /// JSON-capable custom output: renders text always, JSON via the
 /// preserved seam the generated adapter boxes.
@@ -133,6 +143,34 @@ fn positional_json_cmd(#[arg] json: String) -> String {
     json
 }
 
+/// Native String already carrying its terminator (06.13 framing proof).
+#[command]
+fn terminated_text_cmd() -> String {
+    "hello\n".to_string()
+}
+
+/// JSON-capable custom output whose serialized payload already ends
+/// with the terminator (06.13 framing proof).
+struct TerminatedJsonCount(u32);
+
+impl CommandOutput for TerminatedJsonCount {
+    const JSON_CAPABLE: bool = true;
+
+    fn render_text(&self) -> Option<String> {
+        Some(format!("count: {}", self.0))
+    }
+
+    fn render_json(&self) -> Option<String> {
+        Some(format!("{{\"count\":{}}}\n", self.0))
+    }
+}
+
+impl NativeValue for TerminatedJsonCount {
+    fn preserved_value(self) -> PreservedNative {
+        normalize_command_output_preserved(self)
+    }
+}
+
 const SECRET_VALUE: &str = "hunter2-secret-value";
 
 /// The fixed secret-failure message (#26): no secret bytes, ever.
@@ -183,6 +221,19 @@ impl NativeValue for SecretNote {
     fn preserved_value(self) -> PreservedNative {
         normalize_command_output_preserved(self)
     }
+}
+
+#[command]
+fn terminated_json_cmd() -> TerminatedJsonCount {
+    TerminatedJsonCount(3)
+}
+
+/// Explicit non-zero status returning command (06.13 framing proof:
+/// an `ExitCode` primary is not a failure, so a failing finally owns
+/// the document and the status).
+#[command]
+fn failing_status_cmd() -> ExitCode {
+    ExitCode::from(7)
 }
 
 #[command]
@@ -245,6 +296,9 @@ fn app() -> coconsole::CommandApplication {
         commands.register(disabled_text_only_cmd::COMMAND);
         commands.register(JsonCountOff::COMMAND);
         commands.register(positional_json_cmd::COMMAND);
+        commands.register(terminated_text_cmd::COMMAND);
+        commands.register(terminated_json_cmd::COMMAND);
+        commands.register(failing_status_cmd::COMMAND);
         commands.register(secret_cmd::COMMAND);
         commands.register(secret_result_cmd::COMMAND);
         commands.register(secret_result_err_cmd::COMMAND);
@@ -262,11 +316,165 @@ fn failing_finally() -> Result<(), CommandError> {
     Err(CommandError::general("cleanup failed"))
 }
 
+/// Composition-root Console for the diagnostic-capture cases
+/// (06.13): the facade handlers receive over injected streams, so
+/// anything written through instead of captured is observable in
+/// the buffers and never reaches the captured outcome streams.
+#[cfg(feature = "json")]
+fn console_stdout_buffer() -> SharedBuffer {
+    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
+    BUFFER.get_or_init(SharedBuffer::new).clone()
+}
+
+#[cfg(feature = "json")]
+fn console_stderr_buffer() -> SharedBuffer {
+    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
+    BUFFER.get_or_init(SharedBuffer::new).clone()
+}
+
+#[cfg(feature = "json")]
+mod console_declarations {
+    use std::io::Cursor;
+
+    use coconsole::{Console, Streams, singleton};
+
+    use super::{console_stderr_buffer, console_stdout_buffer};
+
+    #[singleton]
+    pub fn console() -> Console {
+        Console::with_streams(Streams::new(
+            Cursor::new(Vec::new()),
+            console_stdout_buffer(),
+            console_stderr_buffer(),
+        ))
+    }
+}
+
+#[cfg(feature = "json")]
+static CAPTURE_BARRIER: OnceLock<Barrier> = OnceLock::new();
+
+#[cfg(feature = "json")]
+#[command]
+fn warn_ok_cmd(console: Arc<Console>, #[arg] label: String) -> String {
+    console.warning(&label).unwrap();
+    "done".to_string()
+}
+
+#[cfg(feature = "json")]
+#[command]
+fn warn_fail_cmd(console: Arc<Console>, #[arg] label: String) -> Result<String, CommandError> {
+    console.warning(&label).unwrap();
+    Err(CommandError::general("boom"))
+}
+
+/// Warning issued only after both concurrent invocations are inside
+/// their handlers, so any cross-invocation mixing is observable.
+#[cfg(feature = "json")]
+#[command]
+fn warn_fail_sync_cmd(console: Arc<Console>, #[arg] label: String) -> Result<String, CommandError> {
+    CAPTURE_BARRIER.get_or_init(|| Barrier::new(2)).wait();
+    console.warning(&label).unwrap();
+    Err(CommandError::general("boom"))
+}
+
+/// Handler that warns (plain text) and then returns a typed
+/// secret (fusion interaction case, #23 x #26): the secret
+/// failure replacement must win, the plain diagnostic folds, and
+/// no secret bytes appear anywhere.
+#[cfg(feature = "json")]
+#[command]
+fn warn_secret_cmd(console: Arc<Console>, #[arg] label: String) -> Secret<String> {
+    console.warning(&label).unwrap();
+    Secret::new(SECRET_VALUE.to_string())
+}
+
+/// Handler that warns (plain text) and then fails with a typed
+/// secret in the error's source chain (fusion interaction case):
+/// the whole failure is replaced before the document is built.
+#[cfg(feature = "json")]
+#[command]
+fn warn_secret_source_cmd(
+    console: Arc<Console>,
+    #[arg] label: String,
+) -> Result<String, CommandError> {
+    console.warning(&label).unwrap();
+    Err(CommandError::general("auth failed").with_source(Secret::new(SECRET_VALUE.to_string())))
+}
+
+#[cfg(feature = "json")]
+fn app_with_console() -> coconsole::CommandApplication {
+    let commands = AppCommands::compose(|commands| {
+        commands.register(warn_ok_cmd::COMMAND);
+        commands.register(warn_fail_cmd::COMMAND);
+        commands.register(warn_fail_sync_cmd::COMMAND);
+        commands.register(warn_secret_cmd::COMMAND);
+        commands.register(warn_secret_source_cmd::COMMAND);
+    })
+    .unwrap();
+    let mut services = Services::new();
+    services
+        .register(console_declarations::console::SERVICE)
+        .unwrap();
+    App::new("tool")
+        .services(services.freeze())
+        .commands(commands)
+        .unwrap()
+}
+
+#[cfg(all(feature = "json", feature = "tokio-multithread"))]
+#[command]
+async fn warn_fail_async_cmd(
+    console: Arc<Console>,
+    #[arg] label: String,
+) -> Result<String, CommandError> {
+    console.warning(&label).unwrap();
+    Err(CommandError::general("boom"))
+}
+
+/// Warning issued from work the handler spawns on the runtime:
+/// spawned tasks execute outside the invocation's poll segments,
+/// so the warning is outside the capture flow (see the
+/// spawned-work boundary test).
+#[cfg(all(feature = "json", feature = "tokio-multithread"))]
+#[command]
+async fn warn_fail_spawn_async_cmd(
+    console: Arc<Console>,
+    #[arg] label: String,
+) -> Result<String, CommandError> {
+    let spawned_console = console.clone();
+    tokio::spawn(async move {
+        spawned_console.warning(&label).unwrap();
+    })
+    .await
+    .unwrap();
+    Err(CommandError::general("boom"))
+}
+
+#[cfg(all(feature = "json", feature = "tokio-multithread"))]
+fn app_with_console_async() -> coconsole::CommandApplication {
+    let commands = AppCommands::compose(|commands| {
+        commands.register(warn_fail_async_cmd::COMMAND);
+        commands.register(warn_fail_spawn_async_cmd::COMMAND);
+    })
+    .unwrap();
+    let mut services = Services::new();
+    services
+        .register(console_declarations::console::SERVICE)
+        .unwrap();
+    let mut app = App::new("tool")
+        .services(services.freeze())
+        .commands(commands)
+        .unwrap();
+    app.tokio_multithread();
+    app
+}
+
 #[cfg(feature = "json")]
 fn app_with_failing_finally() -> coconsole::CommandApplication {
     let commands = AppCommands::compose(|commands| {
         commands.register(text_cmd::COMMAND);
         commands.register(failing_cmd::COMMAND);
+        commands.register(failing_status_cmd::COMMAND);
     })
     .unwrap();
     let hooks = Hooks::compose(|hooks| hooks.register(failing_finally::HOOK)).unwrap();
@@ -565,7 +773,7 @@ fn machine_truth_table_native_shapes_emit_no_payload_or_verbatim_text() {
     assert_eq!(outcome.stdout, "");
     assert_eq!(outcome.stderr, "");
 
-    // Native String is verbatim (terminated once, interim framing).
+    // Native String is verbatim (terminated exactly once).
     let outcome = run(&["tool", "--json", "text-cmd"]);
     assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
     assert_eq!(outcome.stdout, "hello\n");
@@ -758,6 +966,260 @@ fn machine_failure_plus_failing_finally_folds_into_one_document() {
          \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"general_failure\",\
          \"message\":\"cleanup failed\",\"exit_code\":1}],\"diagnostics\":[]}\n"
     );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_payloads_are_terminated_exactly_once_when_already_terminated() {
+    // Native String verbatim under the SPEC-17 terminator rule: an
+    // existing terminator is unchanged, never doubled (ratified
+    // final framing, 06.13; ADR-28 remains Proposed).
+    let outcome = app().try_run_with_args(["tool", "--json", "terminated-text-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "hello\n");
+    assert_eq!(outcome.stderr, "");
+
+    // JSON-capable custom payload emitted once terminated: a payload
+    // already carrying the terminator keeps exactly one.
+    let outcome = app().try_run_with_args(["tool", "--json", "terminated-json-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "{\"count\":3}\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_text_only_rejection_is_exactly_one_versioned_document() {
+    // The pre-handler rejection is a primary failure like any other:
+    // on stderr it is exactly the single ADR-28 document, terminated
+    // once, with no plain-text line before or after it.
+    let outcome = app().try_run_with_args(["tool", "--json", "text-only-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"custom output has no JSON capability for machine mode\",\
+         \"exit_code\":1},\"secondary_failures\":[],\"diagnostics\":[]}\n"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_exit_code_with_a_failing_finally_emits_a_null_error_document() {
+    // An ExitCode primary emits no payload and is not a failure: the
+    // failing finally folds into the document with error null and
+    // the first secondary fixes the status (SPEC-15 #209).
+    let outcome = app_with_failing_finally()
+        .try_run_with_args_and_output_mode(["tool", "failing-status-cmd"], OutputMode::Machine);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":null,\
+         \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"general_failure\",\
+         \"message\":\"cleanup failed\",\"exit_code\":1}],\"diagnostics\":[]}\n"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_failure_folds_handler_console_diagnostics_into_the_document() {
+    // 06.13 diagnostic separation: a handler warning through the
+    // injected Console facade folds into the one ADR-28 document
+    // on failure and never reaches the facade's own stderr sink.
+    let outcome =
+        app_with_console().try_run_with_args(["tool", "--json", "warn-fail-cmd", "fold-me-a1"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\"secondary_failures\":[],\
+         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"fold-me-a1\"}]}\n"
+    );
+    assert!(
+        !console_stderr_buffer().text().contains("fold-me-a1"),
+        "handler diagnostic must be captured, not written through"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_success_suppresses_handler_console_diagnostics() {
+    // SPEC-16 routing table, machine-success cell: the warning is
+    // suppressed (no document exists to fold into), the payload
+    // still reaches stdout, and the facade sink stays untouched.
+    let outcome =
+        app_with_console().try_run_with_args(["tool", "--json", "warn-ok-cmd", "suppress-me-a2"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "done\n");
+    assert_eq!(outcome.stderr, "");
+    assert!(
+        !console_stderr_buffer().text().contains("suppress-me-a2"),
+        "handler diagnostic must be suppressed, not written through"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn text_mode_handler_console_diagnostics_still_write_through() {
+    // Text mode is unchanged: the same warning lands on the facade
+    // stderr sink, terminated once, exactly as before 06.13.
+    let outcome = app_with_console().try_run_with_args(["tool", "warn-ok-cmd", "text-mode-a3"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "done\n");
+    assert_eq!(outcome.stderr, "");
+    assert!(
+        console_stderr_buffer().text().contains("text-mode-a3\n"),
+        "text-mode warning must reach the console sink"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn concurrent_machine_invocations_do_not_mix_handler_diagnostics() {
+    // Per-invocation isolation (maintainer decision, 06.13): both
+    // handlers are inside their invocations at the barrier when
+    // they warn, on the shared Console singleton; each document
+    // must carry only its own invocation's diagnostic.
+    let app = app_with_console();
+    let run = |label: &'static str| {
+        app.try_run_with_args(["tool", "--json", "warn-fail-sync-cmd", label])
+    };
+    let (alpha, beta) = std::thread::scope(|scope| {
+        let alpha = scope.spawn(|| run("invocation-alpha"));
+        let beta = scope.spawn(|| run("invocation-beta"));
+        (alpha.join().unwrap(), beta.join().unwrap())
+    });
+    for (outcome, own, other) in [
+        (&alpha, "invocation-alpha", "invocation-beta"),
+        (&beta, "invocation-beta", "invocation-alpha"),
+    ] {
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+        assert_eq!(outcome.stdout, "");
+        assert!(
+            outcome.stderr.contains(&format!("\"message\":\"{own}\"")),
+            "{own}: {}",
+            outcome.stderr
+        );
+        assert!(
+            !outcome.stderr.contains(other),
+            "{own} must not carry the other invocation's diagnostic: {}",
+            outcome.stderr
+        );
+    }
+    let sink = console_stderr_buffer().text();
+    assert!(!sink.contains("invocation-alpha") && !sink.contains("invocation-beta"));
+}
+
+#[cfg(all(feature = "json", feature = "tokio-multithread"))]
+#[test]
+fn machine_failure_folds_async_handler_console_diagnostics() {
+    // The asynchronous dispatch wraps its future in the same
+    // per-poll capture (06.13): an async handler's warning folds
+    // into the document and never reaches the facade sink, even
+    // though polls may run on runtime worker threads.
+    let outcome = app_with_console_async().try_run_with_args([
+        "tool",
+        "--json",
+        "warn-fail-async-cmd",
+        "async-fold-a4",
+    ]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\"secondary_failures\":[],\
+         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"async-fold-a4\"}]}\n"
+    );
+    assert!(
+        !console_stderr_buffer().text().contains("async-fold-a4"),
+        "async handler diagnostic must be captured, not written through"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_failure_folds_handler_diagnostics_without_their_terminator() {
+    // The folded message is the handler's message text without
+    // its stream terminator: exactly one trailing `\n` removed,
+    // interior bytes unchanged (message content, not framing).
+    let outcome =
+        app_with_console().try_run_with_args(["tool", "--json", "warn-fail-cmd", "strip-me-b1\n"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\"secondary_failures\":[],\
+         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"strip-me-b1\"}]}\n"
+    );
+}
+
+#[cfg(all(feature = "json", feature = "tokio-multithread"))]
+#[test]
+fn diagnostics_from_spawned_work_write_through_outside_the_capture_flow() {
+    // Documented capture boundary (06.13): capture follows the
+    // invocation's own poll segments; a warning issued by a task
+    // the handler spawns itself executes outside those segments,
+    // so it keeps the text-mode write-through to the facade sink
+    // and does not fold. (Tokio task-locals do not propagate to
+    // spawned tasks, and `std` offers no spawn propagation.)
+    let outcome = app_with_console_async().try_run_with_args([
+        "tool",
+        "--json",
+        "warn-fail-spawn-async-cmd",
+        "spawned-b2",
+    ]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\"secondary_failures\":[],\
+         \"diagnostics\":[]}\n"
+    );
+    assert!(
+        console_stderr_buffer().text().contains("spawned-b2\n"),
+        "spawned-work diagnostic writes through, as documented"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_secret_failure_replaces_the_whole_failure_and_folds_plain_diagnostics() {
+    // Fusion criterion (#23 x #26): with capture active, a typed
+    // secret return fails the whole invocation with the fixed
+    // secret message; the handler's plain diagnostic folds into
+    // the document and no secret bytes appear in stdout, stderr,
+    // or the facade sink.
+    for name in ["warn-secret-cmd", "warn-secret-source-cmd"] {
+        let label = format!("plain-{name}-c1");
+        let outcome = app_with_console().try_run_with_args(["tool", "--json", name, &label]);
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE, "{name}");
+        assert_eq!(outcome.stdout, "", "{name}");
+        let mut expected = String::from(
+            "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+             \"message\":\"",
+        );
+        expected.push_str(SECRET_FAILURE_MESSAGE);
+        expected.push_str(
+            "\",\"exit_code\":1},\"secondary_failures\":[],\
+             \"diagnostics\":[{\"level\":\"warning\",\"message\":\"",
+        );
+        expected.push_str(&label);
+        expected.push_str("\"}]}\n");
+        assert_eq!(outcome.stderr, expected, "{name}");
+        assert!(
+            !outcome.stderr.contains(SECRET_VALUE),
+            "{name}: secret bytes must never reach the document"
+        );
+        assert!(
+            !console_stderr_buffer().text().contains(SECRET_VALUE),
+            "{name}: secret bytes must never reach the sink"
+        );
+    }
 }
 
 #[cfg(not(feature = "json"))]
