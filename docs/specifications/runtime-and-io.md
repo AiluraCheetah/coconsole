@@ -588,22 +588,29 @@ and `cargo check -p coconsole --target x86_64-pc-windows-gnu --locked`.
 section is a proposal for the concrete activation API decided in outline
 by D12/D13: mixed global, per-call, and per-command-disable activation
 with precedence command > per-call > global > text. It is pending
-maintainer acceptance; merging the change that records it is the
-acceptance. No behavior exists until the implementing issue (06.11)
-lands it, and this proposal changes no code, framing, or error schema:
+maintainer acceptance through the ADR change process
+(`docs/decisions/change-process.md`); merging the change that records
+it only files the proposal and is not its acceptance. This section
+governs nothing until a numbered ADR recording this activation API is
+Accepted and the normative text is revised in that same change, and
+the syntax below is illustrative until the implementing issue adds
+compile-pass and compile-fail fixtures for `OutputMode`, the per-call
+siblings, and `#[command(machine = false)]`. No behavior exists until
+the implementing issue (06.11) lands it, and this proposal changes no
+code, framing, or error schema:
 ADR-15 (06.12/06.13) still owns machine framing and the structured error
 document, and package P2 owns the per-return-shape payload rules in
 SPEC-17 (decided inputs restated there: `()` and `ExitCode` emit no
 machine payload, a native `String` is verbatim, text-only custom output
 is rejected before the handler, and help/version stay display text on
-stdout — D14–D17). What this section decides is only how the resolved
+stdout — D14–D17). What this section proposes is only how the resolved
 mode — text or machine — is selected for one invocation. The identity
 of the global layer — a framework-reserved `--json` flag, not a
 composition-root setting — was confirmed by the maintainer via the
 stage coordinator on 2026-12-11, grounded in ADR-07 (JSON built in
 according to feature; global flags usable before or after subcommands,
 with collisions rejected); the concrete shapes below are this
-proposal's, pending the same acceptance.
+proposal's, pending that same ADR acceptance.
 
 The three layers, in precedence order:
 
