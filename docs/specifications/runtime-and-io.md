@@ -633,17 +633,18 @@ and installs it through `declare_console_globals`
 `crates/coconsole/src/commands.rs:158-173`), and that mechanism is for
 application flags a handler binds. `--json` binds to no handler
 parameter; it is framework output policy, so its descriptor is
-parser-neutral core metadata — a built-in switch input defined with the
-other core metadata beside the reserved `help`/`version` spellings —
+parser-neutral core metadata — a new built-in switch input, not an
+existing `help`/`version` descriptor (there is no such core
+metadata; reserved spellings live today in `Scope::validate`) —
 which the facade parser projects onto each scope (as it projects the
 built-in `--help` argument in `Scope::clap`) and collects as plain data
 on the normalized invocation: a boolean the dispatcher can read and no
 generated binder can consume, instead of an entry in the invocation's
 bindable options map (`Invocation`,
 `crates/coconsole/src/parser.rs:119-150`). The core defines the
-descriptor and the reservation; the facade consumes both — no parser
-type flows into the facade's rendering layer, and no facade type flows
-into the parser's inputs. The duplicate-globals
+descriptor and its spelling rule as plain data; the facade consumes
+both — no parser type flows into the facade's rendering layer, and no
+facade type flows into the parser's inputs. The duplicate-globals
 diagnostic is unaffected: the built-in flag is not installed through
 `DeclaredGlobals`, so it neither counts as the one declared group nor
 triggers the duplicate state.
@@ -654,7 +655,12 @@ argument: an undeclared `--json` is an ordinary unknown argument
 (invalid usage), and an application may still declare its own `--json`
 flag with its own meaning, which the framework then ignores for
 rendering. Repeating `--json` in one invocation is idempotent — the
-flag is present, once is enough — matching boolean global switches.
+flag is present, once is enough. Unlike an application boolean global,
+which the parser accepts only once (a second occurrence is invalid
+usage, exit 2), the built-in flag is resolved as present at any scope
+level and is never inserted into the bindable options map, where that
+once-only check lives; `tool --json subcommand --json` therefore still
+selects machine mode.
 
 When the feature is on, the spelling `json` is reserved at every scope:
 an application input — in the `#[cli]` globals group or in any command,
@@ -733,9 +739,11 @@ leaf's declaration is the only command layer.
 
 When the selected leaf declares `machine = false`, the resolved mode is
 text regardless of the per-call value and the flag. That is precedence
-resolution, not a conflict error: the invocation runs normally and
-renders as text (help/version rendering is text under every layer, D17,
-and is unaffected either way).
+resolution, not a conflict error, and the command-disable layer is
+evaluated before the `json` feature gate: the invocation runs normally
+and renders as text even when the feature is off (help/version
+rendering is text under every layer, D17, and is unaffected either
+way).
 
 #### Resolution point, defaults, and failure modes
 
@@ -763,7 +771,7 @@ Defaults and failures:
 | --- | --- |
 | No layer decides | Text (current behavior, unchanged) |
 | `machine = false` plus per-call `Machine` and/or `--json` | Text; invocation otherwise normal |
-| Per-call `Machine`, `json` feature off | Primary failure before the handler (no before-hooks or handler; finally hooks still finalize, as for a globals-binding failure), exit 1, text diagnostic on stderr, nothing on stdout |
+| Per-call `Machine` on a leaf that does not declare `machine = false`, `json` feature off | Primary failure before the handler (no before-hooks or handler; finally hooks still finalize, as for a globals-binding failure), exit 1, text diagnostic on stderr, nothing on stdout |
 | `--json` undeclared, `json` feature off | Ordinary unknown argument: invalid usage, exit 2 (existing parser behavior) |
 | Application declares `--json`/`json` alias, feature on | Reserved-spelling failure at parser construction, exit 1 (above) |
 | `machine = true`, non-boolean, or duplicate `machine` | Compile error at the declaration, no binary |
