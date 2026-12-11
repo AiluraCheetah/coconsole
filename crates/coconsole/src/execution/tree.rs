@@ -9,8 +9,8 @@ use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::metadata::PublicInput;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
+use crate::output::OutputMode;
 use crate::parser::{Invocation, Parser};
-use crate::text_output::OutputMode;
 use coconsole_container::FrozenServices;
 
 use crate::{CommandSet, HookSet};

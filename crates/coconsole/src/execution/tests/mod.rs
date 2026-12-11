@@ -18,8 +18,8 @@ use crate::core_contracts::lifecycle::ExecutionContext;
 use crate::core_contracts::lifecycle::LifecyclePhase;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
 use crate::machine_error::MachineDiagnostic;
+use crate::output::OutputMode;
 use crate::parser::Invocation;
-use crate::text_output::OutputMode;
 use std::pin::Pin;
 
 use coconsole_test_support::complete;

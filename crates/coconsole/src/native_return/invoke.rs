@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::outcome::CommandOutcome;
-use crate::text_output::OutputMode;
+use crate::output::OutputMode;
 
 use super::preserved::{PreservedNative, text_only_output_rejection};
 use super::traits::{MachineCapable, NativeReturn};
@@ -150,9 +150,9 @@ fn box_native_return<T: NativeReturn + 'static>(value: T) -> Box<dyn Any> {
             PreservedNative::Failure(error) => {
                 Box::new(PreservedNative::Failure(error)) as Box<dyn Any>
             }
-            _ => {
-                Box::new(PreservedNative::Failure(crate::secret::secret_failure())) as Box<dyn Any>
-            }
+            _ => Box::new(PreservedNative::Failure(
+                crate::input::secret::secret_failure(),
+            )) as Box<dyn Any>,
         };
     }
     if native_return_preserver(TypeId::of::<T>()).is_some() {

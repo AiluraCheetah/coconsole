@@ -6,7 +6,7 @@ use crate::core_contracts::{
     lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase},
     outcome::SecondaryFailure,
 };
-use crate::text_output::OutputMode;
+use crate::output::OutputMode;
 
 /// Feature-off rejection for a resolved machine mode: with
 /// the `json` feature absent, machine mode is unavailable, so a

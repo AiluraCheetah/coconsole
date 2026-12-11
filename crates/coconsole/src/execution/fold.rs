@@ -9,8 +9,8 @@ use crate::console::surface_dropped_diagnostics;
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::outcome::SecondaryFailure;
 use crate::machine_error::MachineDiagnostic;
+use crate::output::OutputMode;
 use crate::parser::{Invocation, ParseOutcome, Parser};
-use crate::text_output::OutputMode;
 
 use super::abi::SyncOutcome;
 

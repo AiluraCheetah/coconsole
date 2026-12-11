@@ -35,6 +35,6 @@ pub(super) fn normalize_sync_outcome(
         // A classified failure whose source chain carries a typed
         // secret is replaced by the fixed secret failure
         // before any stream write, in either rendering.
-        Err(error) => CommandOutcome::Failure(crate::secret::replace_secret_failure(error)),
+        Err(error) => CommandOutcome::Failure(crate::input::secret::replace_secret_failure(error)),
     }
 }

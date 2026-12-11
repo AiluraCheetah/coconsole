@@ -6,7 +6,7 @@ use crate::core_contracts::error::CommandError;
 use crate::core_contracts::metadata::{
     CommandName, FlagMode, InputKind, JSON_FLAG_INPUT, PublicInput,
 };
-use crate::flag_rules::validate_flag_definitions;
+use crate::input::flag_rules::validate_flag_definitions;
 
 use super::Scope;
 

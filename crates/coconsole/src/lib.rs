@@ -69,12 +69,12 @@ pub use console::{
     TerminalEnvironment,
 };
 pub use execution::{Confirmer, run_planned};
+pub use input::Secret;
 pub use machine_error::{
     MachineDiagnostic, MachineError, MachineErrorDocument, MachineErrorKind,
     MachineSecondaryFailure,
 };
-pub use secret::Secret;
-pub use text_output::OutputMode;
+pub use output::OutputMode;
 
 mod application;
 mod commands;
@@ -84,16 +84,12 @@ mod console;
 mod core_contracts;
 mod dispatch;
 mod execution;
-mod flag_bindings;
-mod flag_rules;
 mod hooks;
+mod input;
 mod machine_error;
 mod native_return;
+mod output;
 mod parser;
-mod secret;
-#[cfg(feature = "signals")]
-mod signals;
-mod text_output;
 
 #[doc(hidden)]
 pub mod __internal {
@@ -117,10 +113,10 @@ pub mod __internal {
     };
     #[cfg(feature = "tokio")]
     pub use crate::execution::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
-    pub use crate::flag_rules::{
+    pub use crate::hooks::{AsyncHookAdapter, HookDescriptor, SyncHookAdapter, generated_hook};
+    pub use crate::input::flag_rules::{
         PreparedValueFlag, bind_value_flag, prepare_value_flag, validate_flag_rules,
     };
-    pub use crate::hooks::{AsyncHookAdapter, HookDescriptor, SyncHookAdapter, generated_hook};
     pub use crate::parser::{Invocation, ParseOutcome, Parser};
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
@@ -134,7 +130,7 @@ pub mod __internal {
 
     #[cfg(feature = "json")]
     pub use crate::commands::command_output::serialize_json;
-    pub use crate::text_output::{
+    pub use crate::output::{
         MachineCapable, NativeReturn, NativeValue, OutputMode, PreservedNative, invoke_native,
         invoke_native_async, invoke_native_async_erased, invoke_native_async_with_mode,
         invoke_native_erased, invoke_native_with_mode, normalize_command_output,
@@ -157,8 +153,8 @@ pub mod __internal {
     };
     pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};
 
-    pub(crate) use crate::flag_bindings::parse_required;
-    pub use crate::flag_bindings::{
+    pub(crate) use crate::input::flag_bindings::parse_required;
+    pub use crate::input::flag_bindings::{
         ArgumentGroup, FlagInput, defaulted_flag, defaulted_repeatable_flag, flag_switch,
         generated_args, optional_flag, optional_repeatable_flag, repeatable_flag, required_flag,
         required_positional,

@@ -60,7 +60,7 @@ fn sync_dispatch<'a>(
         hooks,
         sync_adapter,
         mode_rejection,
-        output_mode: crate::text_output::OutputMode::Text,
+        output_mode: crate::output::OutputMode::Text,
     }
 }
 
@@ -81,7 +81,7 @@ fn async_dispatch<'a>(
         hooks,
         sync_adapter,
         async_adapter,
-        output_mode: crate::text_output::OutputMode::Text,
+        output_mode: crate::output::OutputMode::Text,
     }
 }
 
@@ -90,7 +90,7 @@ fn ok_sync(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
     _cancellation: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     Ok(Box::new("ok"))
 }
@@ -615,7 +615,7 @@ fn record_sync_handler(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&FrozenServices>,
     _token: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> Result<Box<dyn Any>, CommandError> {
     record_call("handler");
     Ok(Box::new("ok"))
@@ -629,7 +629,7 @@ fn cancelling_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
     token: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
         struct Guard;
@@ -752,7 +752,7 @@ fn record_async_handler<'a>(
     _bound: Option<Box<dyn Any>>,
     _services: Option<&'a FrozenServices>,
     _token: CancellationToken,
-    _output_mode: crate::text_output::OutputMode,
+    _output_mode: crate::output::OutputMode,
 ) -> HandlerFuture<'a> {
     Box::pin(async move {
         record_call("handler");

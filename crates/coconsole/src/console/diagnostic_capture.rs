@@ -13,7 +13,7 @@ use std::{
 use std::io::Write;
 
 use super::{MessageLevel, lock};
-use crate::{machine_error::MachineDiagnostic, text_output::OutputMode};
+use crate::{machine_error::MachineDiagnostic, output::OutputMode};
 
 /// Per-invocation capture state for handler diagnostics in machine mode.
 ///
@@ -161,7 +161,7 @@ pub(crate) fn surface_dropped_diagnostics(
     diagnostics: &[MachineDiagnostic],
 ) {
     for diagnostic in diagnostics {
-        let _ = crate::text_output::write_text_message(
+        let _ = crate::output::write_text_message(
             stderr,
             diagnostic.level(),
             diagnostic.message(),

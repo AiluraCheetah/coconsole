@@ -82,7 +82,7 @@ impl PreservedNative {
             Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
             Self::Status(code) => CommandOutcome::ExplicitExit(binary_exit_code(code)),
             Self::Failure(error) => {
-                CommandOutcome::Failure(crate::secret::replace_secret_failure(error))
+                CommandOutcome::Failure(crate::input::secret::replace_secret_failure(error))
             }
             Self::Custom { text, .. } => match text {
                 Some(text) => CommandOutcome::Success(terminate_once(text)),
@@ -108,7 +108,7 @@ impl PreservedNative {
             Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
             Self::Status(code) => CommandOutcome::ExplicitExit(binary_exit_code(code)),
             Self::Failure(error) => {
-                CommandOutcome::Failure(crate::secret::replace_secret_failure(error))
+                CommandOutcome::Failure(crate::input::secret::replace_secret_failure(error))
             }
             Self::Custom { text, json } => match json {
                 Some(json) => CommandOutcome::Success(terminate_once(json)),

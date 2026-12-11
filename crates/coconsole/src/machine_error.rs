@@ -24,7 +24,7 @@ use crate::core_contracts::{
 };
 
 use crate::console::MessageLevel;
-use crate::text_output::phase_label;
+use crate::output::phase_label;
 
 /// Failure category spelled from the existing core values.
 ///

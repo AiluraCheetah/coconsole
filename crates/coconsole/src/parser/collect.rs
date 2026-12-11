@@ -7,7 +7,7 @@ use clap::{ArgMatches, parser::ValueSource};
 use crate::__internal::FlagInput;
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::metadata::{FlagMode, InputKind, PublicInput};
-use crate::flag_rules::validate_flag_presence;
+use crate::input::flag_rules::validate_flag_presence;
 
 use super::Scope;
 

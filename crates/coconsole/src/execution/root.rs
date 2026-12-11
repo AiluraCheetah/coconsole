@@ -7,8 +7,8 @@ use crate::application::root_descriptor;
 use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
 use crate::core_contracts::command::ExecutionMode;
 use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
+use crate::output::OutputMode;
 use crate::parser::{Invocation, Parser};
-use crate::text_output::OutputMode;
 use std::ffi::OsString;
 
 use crate::RootApplication;

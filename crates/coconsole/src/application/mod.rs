@@ -10,11 +10,11 @@ use crate::{
     CommandSet, HookSet,
     commands::{CommandDescriptor, RegistrationError, validate_single_command},
     execution::{ExecOutcome, TreeExec},
-    text_output::OutputMode,
+    output::OutputMode,
 };
 
 #[cfg(feature = "signals")]
-use crate::text_output::PipelineRendering;
+use crate::output::PipelineRendering;
 
 #[cfg(feature = "tokio")]
 use crate::execution::TokioFlavor;

@@ -9,8 +9,8 @@ use crate::core_contracts::ApplicationIdentity;
 use crate::core_contracts::command::ExecutionMode;
 use crate::core_contracts::error::CommandError;
 use crate::core_contracts::lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase};
+use crate::output::OutputMode;
 use crate::parser::Invocation;
-use crate::text_output::OutputMode;
 use coconsole_container::{FrozenServices, ResolveError};
 
 /// Tokio runtime flavor selected declaratively before running.
@@ -116,7 +116,7 @@ pub fn generated_invocation_context(
     // installed handler cancels this invocation's token; a signal that
     // arrived before registration pre-cancels it here. No-op otherwise.
     #[cfg(feature = "signals")]
-    crate::signals::register(&context.cancellation_token());
+    crate::input::signals::register(&context.cancellation_token());
     context
 }
 

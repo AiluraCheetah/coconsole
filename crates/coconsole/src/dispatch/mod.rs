@@ -26,8 +26,8 @@ use coconsole_container::FrozenServices;
 use crate::{
     HookSet,
     execution::{AsyncAdapter, GlobalFlags, SyncAdapter},
+    output::OutputMode,
     parser::Invocation,
-    text_output::OutputMode,
 };
 
 /// Inputs for invoking the selected leaf on the synchronous path.

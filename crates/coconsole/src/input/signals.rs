@@ -27,7 +27,7 @@ use crate::CancellationToken;
 #[cfg(feature = "signals")]
 use crate::ProcessOutcome;
 #[cfg(feature = "signals")]
-use crate::text_output::PipelineRendering;
+use crate::output::PipelineRendering;
 
 /// Bridge state under one lock: a signal handler's
 /// read-decide-store sequence must be atomic with respect to
@@ -178,7 +178,7 @@ pub(crate) fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessO
     begin_signal_bridge(enabled).map_err(|error| {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
-        let exit_code = crate::text_output::render_captured_with_rendering(
+        let exit_code = crate::output::render_captured_with_rendering(
             Err(error),
             &[],
             &[],

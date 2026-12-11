@@ -424,7 +424,7 @@ impl Console {
         }
         let styled = self.stderr_styled();
         let mut stderr = lock(&self.inner.streams.stderr);
-        crate::text_output::write_text_message(&mut *stderr, level, text, styled)?;
+        crate::output::write_text_message(&mut *stderr, level, text, styled)?;
         stderr.flush()
     }
 
