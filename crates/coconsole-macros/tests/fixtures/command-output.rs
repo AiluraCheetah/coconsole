@@ -33,7 +33,7 @@ fn main() {
 
     // A text-only value renders through the single text pipeline.
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let status = render_text(normalize_command_output(Count(3)), &mut out, &mut err).unwrap();
+    let status = render_text(normalize_command_output(Count(3)), &mut out, &mut err);
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     assert_eq!(out, b"count: 3\n");
     assert!(err.is_empty());

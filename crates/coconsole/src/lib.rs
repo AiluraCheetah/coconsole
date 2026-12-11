@@ -100,6 +100,9 @@ mod text_output;
 mod machine_rendering_tests;
 
 #[cfg(test)]
+mod output_failure_probes;
+
+#[cfg(test)]
 mod secondary_failure_reporting_tests;
 
 #[cfg(all(test, feature = "tokio"))]

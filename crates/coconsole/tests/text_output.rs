@@ -6,7 +6,7 @@ use coconsole::__internal::{CommandError, CommandOutcome, normalize_native_retur
 
 fn render(outcome: CommandOutcome<String>) -> (ExitCode, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let status = render_text(outcome, &mut out, &mut err).unwrap();
+    let status = render_text(outcome, &mut out, &mut err);
     (status, out, err)
 }
 
@@ -127,8 +127,12 @@ fn unrepresentable_custom_status_is_rejected_at_construction() {
 
 #[test]
 fn write_failures_are_not_silently_reported_as_success() {
+    // 06.17: a zero-accept stdout maps to failure (1) with its
+    // diagnostic attempted on stderr — never to success, and the
+    // mapped status is returned instead of an `io` error (the
+    // diagnostic sink here discards it).
     let mut closed = &mut [][..];
     let outcome = CommandOutcome::Success("value".into());
-    let error = render_text(outcome, &mut closed, &mut io::sink()).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+    let status = render_text(outcome, &mut closed, &mut io::sink());
+    assert_eq!(status, ExitCode::FAILURE);
 }

@@ -21,7 +21,7 @@ use coconsole_test_support::complete;
 
 fn render_preserved(preserved: PreservedNative) -> (ExitCode, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let status = render_text(preserved.into_outcome(), &mut out, &mut err).unwrap();
+    let status = render_text(preserved.into_outcome(), &mut out, &mut err);
     (status, out, err)
 }
 

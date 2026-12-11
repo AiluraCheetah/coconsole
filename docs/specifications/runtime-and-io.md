@@ -1108,15 +1108,69 @@ return, by contrast, reduces to binary success/failure in both
 renderings (D25): status 0 for `ExitCode::SUCCESS` and status 1 for
 every non-zero code; this reduction applies to native `ExitCode`
 returns only and never rewrites a classified failure's code.
-Broken-pipe, partial-write, and flush-failure classes remain owned by
-06.17 (#27); the status mapping shared with this paragraph is that a
-general failure maps to 1 in both modes. Verify construction
+Broken-pipe, partial-write, and flush-failure classes are owned by
+06.17 (#27) in the output-failure paragraph below; they are not
+`CommandError` codes and never enter this mapping. Verify construction
 pass/fail per platform rule, the standard/custom document rows, and
 the text-mode reduction with
 `cargo test -p coconsole --features json --test output_failures --locked`
 and `cargo test -p coconsole --features json --test machine_output --locked`;
 both platform rules are unit-proven on any host and exercised through
 the public constructor on the host platform in CI (Linux and Windows).
+
+**Output failure handling (implemented, #27 / 06.17; D36-D37).** Framework
+pipeline writes — success and display payloads, primary and secondary
+diagnostics, and the machine error document — are classified at the
+rendering stage per stream and failure class, and each such write
+flushes after writing, so a returned write is a delivered write. The
+classes are an immediate write failure (no byte accepted), a partial
+write (bytes accepted, then an error; accepted bytes cannot be
+retracted), and a flush failure. Rendering failures of the pipeline
+itself are these stream failures: payloads and documents are built
+in memory before any write, so no other render error reaches a
+stream. The status/diagnostic matrix is:
+
+| Stream | Failure class | Status | Diagnostic |
+| --- | --- | --- | --- |
+| stdout | immediate `BrokenPipe` (write or flush) | 141 | class line (text) or folded field (machine) |
+| stdout | partial write, any error kind | 1 (failure) | partial-write line naming the accepted count |
+| stdout | other write or flush failure | 1 (failure) | write or flush line |
+| stderr | any class | the status already decided stands | none; no further write is attempted |
+
+Precedence: the invocation's intended status (primary `CommandError`
+code, else the first secondary's, else the binary outcome status) is
+decided before any write. A primary failure writes no stdout, so a
+stdout failure can only supersede a success or secondary status —
+the payload was not delivered — while secondary failures still
+report where stderr accepts writes. In text rendering the
+output-failure diagnostic leads the stderr reporting and secondary
+lines follow; in machine rendering the same diagnostic text folds
+into the versioned document's `diagnostics` as an `error` entry
+(appended after the handler diagnostics folded on failure), with
+`error: null` when no primary `CommandError` exists, so stderr
+stays the one parseable document. The 141/1 mapping is the process
+status this matrix fixes; it is distinct from a general failure
+(status 1 with no output diagnostic) even where the numbers meet.
+A stderr failure — writing a diagnostic, a secondary line, the
+document, or flushing any of them — stops all further framework
+writes with no retry (D37); attempting the diagnostic on the
+broken stream would only recurse. Detection is by
+`io::ErrorKind::BrokenPipe`, which the standard library maps from
+the operating system error on Linux, Windows, and macOS alike, so
+the matrix itself is platform-independent and 141 is representable
+on every platform (on Windows it is the one reserved code, D26);
+unrepresentable `CommandError` codes remain construction failures
+(06.14) and never enter this matrix. Consumer writes through the
+`Console` facade (`write_stdout`, `write_stderr`, messages) are
+not framework pipeline writes: their `io` errors propagate to the
+handler unchanged (06.03), and classifying them stays the
+handler's decision. Verify with
+`cargo test -p coconsole --features json --test output_failures --locked`
+and `cargo test -p coconsole --features json --test machine_output --locked`;
+the synthetic-sink matrix runs on every CI platform (Linux and
+Windows in CI, macOS by recorded manual evidence per D41, with any
+unavailable real-pipe coverage recorded as incomplete rather than
+claimed).
 
 **Single output pipeline (implemented internally, #10 / 06.02).** Every
 framework text write runs through one internal pipeline in the facade's

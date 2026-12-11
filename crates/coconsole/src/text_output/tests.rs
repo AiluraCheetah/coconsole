@@ -47,8 +47,7 @@ fn primary_failure_keeps_its_code_and_secondaries_follow_on_stderr() {
         &secondaries,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::from(2));
     assert!(stdout.is_empty());
     assert_eq!(
@@ -78,8 +77,7 @@ fn success_with_secondary_promotes_first_secondary_code() {
         &secondaries,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::from(2));
     assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
     assert_eq!(
@@ -104,8 +102,7 @@ fn explicit_exit_with_secondary_uses_first_secondary_code() {
         &secondaries,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::FAILURE);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
@@ -129,8 +126,7 @@ fn primary_custom_failure_keeps_its_code_and_secondaries_follow() {
         &secondaries,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::from(7));
     assert!(stdout.is_empty());
     assert_eq!(
@@ -152,8 +148,7 @@ fn secondary_message_ending_in_newline_is_not_doubled() {
         &secondaries,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::FAILURE);
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
@@ -172,8 +167,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(out).unwrap(), "help\n");
     assert!(err.is_empty());
@@ -189,8 +183,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(out).unwrap(), "value\n");
     assert!(err.is_empty());
@@ -206,8 +199,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::FAILURE);
     assert!(out.is_empty());
     assert!(
@@ -225,8 +217,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::from(2));
     assert!(out.is_empty());
     assert_eq!(String::from_utf8(err).unwrap(), "bad argument\n");
@@ -303,8 +294,7 @@ fn no_secondary_keeps_the_existing_rendering() {
         &[],
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     // D25: an explicit native ExitCode(7) reduces to FAILURE at
     // the status mapping; it is not a classified custom failure.
     assert_eq!(code, ExitCode::FAILURE);
@@ -315,8 +305,7 @@ fn no_secondary_keeps_the_existing_rendering() {
         &[],
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
     assert!(stderr.is_empty());
@@ -333,8 +322,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
         PipelineRendering::Machine,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(out).unwrap(), "help\n");
     assert!(err.is_empty());
@@ -361,8 +349,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
             PipelineRendering::Machine,
             &mut out,
             &mut err,
-        )
-        .unwrap();
+        );
         assert_eq!(code, expected_code);
         assert_eq!(String::from_utf8(out).unwrap(), expected_out);
         assert!(err.is_empty());
@@ -474,4 +461,80 @@ fn invoke_with_mode_rejects_text_only_before_the_handler_sync_and_async() {
     .expect_err("async text-only return must be rejected in machine mode");
     assert!(!ran.get(), "async handler closure must not evaluate");
     assert!(error.message().contains("no JSON capability"));
+}
+
+/// A stdout sink whose every write fails immediately (06.17).
+struct BrokenStdout {
+    kind: io::ErrorKind,
+}
+
+impl io::Write for BrokenStdout {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        Err(io::Error::new(self.kind, "sink closed"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A stderr sink counting write attempts (06.17 no-retry pin).
+struct CountingBrokenStderr {
+    write_calls: usize,
+}
+
+impl io::Write for CountingBrokenStderr {
+    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+        self.write_calls += 1;
+        Err(io::Error::new(io::ErrorKind::BrokenPipe, "sink closed"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn text_stdout_failure_reports_output_diagnostic_then_secondaries() {
+    // 06.17 text rendering: the output-failure line leads (it is
+    // the primary delivery failure), secondaries still follow on
+    // the working stderr, and the stdout class fixes the status.
+    let mut stdout = BrokenStdout {
+        kind: io::ErrorKind::BrokenPipe,
+    };
+    let mut stderr: Vec<u8> = Vec::new();
+    let secondaries = [secondary(
+        LifecyclePhase::Finally,
+        CommandError::general("finally boom"),
+    )];
+    let code = render_text_with_secondary(
+        CommandOutcome::Success("done\n".to_string()),
+        &secondaries,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::from(141));
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "could not write command result to stdout: sink closed\n\
+         finally hook failure: finally boom\n"
+    );
+}
+
+#[test]
+fn text_stderr_failure_skips_secondary_lines_without_retry() {
+    // D37: once stderr fails on the primary line, no secondary
+    // line is attempted and the primary code stands.
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr = CountingBrokenStderr { write_calls: 0 };
+    let secondaries = [secondary(
+        LifecyclePhase::Finally,
+        CommandError::general("finally boom"),
+    )];
+    let code = render_text_with_secondary(
+        CommandOutcome::Failure(CommandError::invalid_usage("handler failed")),
+        &secondaries,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::from(2));
+    assert_eq!(stderr.write_calls, 1);
 }

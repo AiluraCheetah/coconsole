@@ -58,7 +58,7 @@ impl CommandOutput for Quiet {
 
 fn render_through_pipeline<T: CommandOutput>(value: T) -> (ExitCode, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let status = render_text(normalize_command_output(value), &mut out, &mut err).unwrap();
+    let status = render_text(normalize_command_output(value), &mut out, &mut err);
     (status, out, err)
 }
 

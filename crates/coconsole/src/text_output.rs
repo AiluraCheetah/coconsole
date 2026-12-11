@@ -5,8 +5,17 @@
 //! rendering and stream write with secondary-failure reporting, then the
 //! process status those stages decide. There is no second rendering
 //! path: the process entry point and the in-process captured entry
-//! point share every stage and differ only in sink binding and in how a
-//! write failure at the boundary surfaces.
+//! point share every stage and differ only in sink binding.
+//!
+//! A write or flush failure at the rendering stage is classified
+//! per stream and failure class and mapped to a status here
+//! (06.17, #27, D36/D37): an immediate stdout broken pipe — at
+//! write or at flush — maps to 141, a partial stdout write and
+//! every other stdout failure map to failure (1), each class with
+//! its own diagnostic; a stderr failure is never retried and the
+//! status already decided stands. Consumer writes through
+//! `Console` keep propagating their `io` error to the handler
+//! unchanged (06.03); only framework pipeline writes classify.
 //!
 //! Typed native values reach the normalization stage preserved
 //! (06.08, #17) as a [`PreservedNative`]: a non-`String` success such as
@@ -42,10 +51,15 @@ pub use crate::native_return::{
 };
 
 /// Writes a native outcome to the appropriate stream and chooses its process
-/// status. Write failures propagate; no formatting or machine envelope is
-/// added here. Native `String` returns arrive already newline-terminated
-/// by normalization (see [`PreservedNative::into_outcome`]); display text
-/// (help/version) is written verbatim.
+/// status. Write and flush failures are classified per stream and
+/// failure class and mapped to a status (06.17, D36/D37) instead of
+/// propagating: stdout failures report their class on stderr where
+/// it accepts writes, and a stderr failure keeps the status already
+/// decided without any retry. No formatting or machine envelope is
+/// added here. Native `String` returns arrive already
+/// newline-terminated by normalization (see
+/// [`PreservedNative::into_outcome`]); display text (help/version)
+/// is written verbatim.
 ///
 /// This is the generated-code (`__internal`) entry into the pipeline's
 /// rendering stage for an already-normalized outcome, with no secondary
@@ -56,7 +70,7 @@ pub fn render_text(
     result: CommandOutcome<String>,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> io::Result<ExitCode> {
+) -> ExitCode {
     render_text_with_secondary(result, &[], stdout, stderr)
 }
 
@@ -68,6 +82,195 @@ pub fn render_text(
 /// `u8`; no late rejection or collapse remains at rendering.
 fn validated_exit_code(code: u16) -> ExitCode {
     ExitCode::from(u8::try_from(code).expect("error codes are validated at construction (06.14)"))
+}
+
+/// The framework stream a classified output failure came from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FailureStream {
+    Stdout,
+    Stderr,
+}
+
+impl FailureStream {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Stdout => "stdout",
+            Self::Stderr => "stderr",
+        }
+    }
+}
+
+/// Whether the failure happened while writing bytes or while
+/// flushing already-accepted bytes: distinct classes in the 06.17
+/// matrix, with distinct diagnostics.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FailureOperation {
+    Write,
+    Flush,
+}
+
+/// One framework write/flush failure, classified for the 06.17
+/// matrix (D36/D37): the stream, the operation, how many bytes the
+/// sink accepted before a write failed (`0` for an immediate or
+/// flush failure), and the underlying error.
+#[derive(Debug)]
+struct OutputFailure {
+    stream: FailureStream,
+    operation: FailureOperation,
+    accepted: usize,
+    error: io::Error,
+}
+
+impl OutputFailure {
+    /// The process status this failure fixes on the stdout role
+    /// (D36): an immediate broken pipe — at write, before any byte
+    /// was accepted, or at flush — maps to 141, the shell SIGPIPE
+    /// convention; a partial write (bytes already accepted cannot
+    /// be retracted, experiment 01-09) and every other failure map
+    /// to general failure. Never consulted for stderr failures,
+    /// where the status already decided stands (D37).
+    fn status(&self) -> ExitCode {
+        let broken_pipe = self.error.kind() == io::ErrorKind::BrokenPipe;
+        let immediate = self.operation == FailureOperation::Flush || self.accepted == 0;
+        if broken_pipe && immediate {
+            ExitCode::from(141)
+        } else {
+            ExitCode::FAILURE
+        }
+    }
+
+    /// The distinct diagnostic naming this class: one text line in
+    /// text rendering, the same text folded into the machine
+    /// document's diagnostics in machine rendering.
+    fn diagnostic(&self) -> String {
+        match self.operation {
+            FailureOperation::Flush => {
+                format!(
+                    "could not flush command result to {}: {}",
+                    self.stream.label(),
+                    self.error
+                )
+            }
+            FailureOperation::Write if self.accepted > 0 => {
+                let unit = if self.accepted == 1 { "byte" } else { "bytes" };
+                format!(
+                    "could not write command result to {}: partial write after {} {}: {}",
+                    self.stream.label(),
+                    self.accepted,
+                    unit,
+                    self.error
+                )
+            }
+            FailureOperation::Write => {
+                format!(
+                    "could not write command result to {}: {}",
+                    self.stream.label(),
+                    self.error
+                )
+            }
+        }
+    }
+}
+
+/// Writes all of `bytes` to one framework stream and flushes it, so
+/// a returned write is a delivered write (the `Console` write
+/// semantics). `Interrupted` retries in place, as `write_all`
+/// does; a zero-byte accept is a write failure; any failure is
+/// classified with the byte count accepted before it.
+fn write_all_classified(
+    stream: FailureStream,
+    sink: &mut impl Write,
+    bytes: &[u8],
+) -> Result<(), OutputFailure> {
+    let mut accepted = 0;
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        match sink.write(rest) {
+            Ok(0) => {
+                return Err(OutputFailure {
+                    stream,
+                    operation: FailureOperation::Write,
+                    accepted,
+                    error: io::Error::new(io::ErrorKind::WriteZero, "writer wrote zero bytes"),
+                });
+            }
+            Ok(count) => {
+                accepted += count;
+                rest = &rest[count..];
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => {
+                return Err(OutputFailure {
+                    stream,
+                    operation: FailureOperation::Write,
+                    accepted,
+                    error,
+                });
+            }
+        }
+    }
+    sink.flush().map_err(|error| OutputFailure {
+        stream,
+        operation: FailureOperation::Flush,
+        accepted: 0,
+        error,
+    })
+}
+
+/// Writes one terminated diagnostic line to the stderr role and
+/// flushes it, classified per [`write_all_classified`].
+fn write_stderr_line(stderr: &mut impl Write, text: &str) -> Result<(), OutputFailure> {
+    let owned;
+    let bytes: &[u8] = if text.ends_with('\n') || text.is_empty() {
+        if text.is_empty() {
+            owned = "\n".to_string();
+            owned.as_bytes()
+        } else {
+            text.as_bytes()
+        }
+    } else {
+        owned = format!("{text}\n");
+        owned.as_bytes()
+    };
+    write_all_classified(FailureStream::Stderr, stderr, bytes)
+}
+
+/// Writes every secondary-failure line to the stderr role in
+/// order, stopping at the first failure: after stderr itself has
+/// failed, no further write is attempted (D37).
+fn write_secondary_lines(
+    stderr: &mut impl Write,
+    secondary: &[SecondaryFailure],
+) -> Result<(), OutputFailure> {
+    for failure in secondary {
+        let line = format!(
+            "{} hook failure: {}",
+            phase_label(failure.phase()),
+            failure.error().message()
+        );
+        write_stderr_line(stderr, &line)?;
+    }
+    Ok(())
+}
+
+/// The status the invocation already decided before any stream
+/// write: a primary failure keeps its code, otherwise the first
+/// secondary fixes it, otherwise the outcome's own binary status
+/// (06.14, D25). Output failures on stderr keep this status
+/// (D37); stdout failures supersede it (D36).
+fn intended_status(result: &CommandOutcome<String>, secondary: &[SecondaryFailure]) -> ExitCode {
+    if let Some(error) = result.failure() {
+        return validated_exit_code(error.exit_code());
+    }
+    if let Some(first) = secondary.first() {
+        return validated_exit_code(first.error().exit_code());
+    }
+    match result {
+        CommandOutcome::Success(_) => ExitCode::SUCCESS,
+        CommandOutcome::ExplicitExit(code) => crate::native_return::binary_exit_code(*code),
+        // Already handled by the primary-failure return above.
+        CommandOutcome::Failure(_) => ExitCode::FAILURE,
+    }
 }
 
 /// Lowercase label naming the phase a secondary failure came from.
@@ -223,7 +426,7 @@ pub(crate) fn render_text_with_secondary(
     secondary: &[SecondaryFailure],
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> io::Result<ExitCode> {
+) -> ExitCode {
     render_with_secondary_and_rendering(
         result,
         secondary,
@@ -249,6 +452,17 @@ pub(crate) fn render_text_with_secondary(
 /// Custom codes were validated at construction (06.14), so the
 /// status the document reports is the status the process returns:
 /// no post-document collapse and never a second stderr line.
+///
+/// Output failures classify here (06.17, D36/D37): every framework
+/// write flushes after writing, and a failure names its stream,
+/// operation, and accepted-byte count via [`OutputFailure`]. On
+/// the stdout role the failure fixes the status itself (141 for an
+/// immediate broken pipe, 1 otherwise) and its diagnostic leads
+/// the stderr reporting — a text line, or a folded `error`
+/// diagnostic appended to the machine document (with `error: null`
+/// when no primary `CommandError` exists). On the stderr role the
+/// failure is never retried: writing stops and the status already
+/// decided stands.
 pub(crate) fn render_with_secondary_and_rendering(
     result: CommandOutcome<String>,
     secondary: &[SecondaryFailure],
@@ -256,61 +470,98 @@ pub(crate) fn render_with_secondary_and_rendering(
     rendering: PipelineRendering,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> io::Result<ExitCode> {
-    // Secondary-failure precedence (#209, SPEC-15/SPEC-17).
+) -> ExitCode {
+    // Secondary-failure precedence (#209, SPEC-15/SPEC-17), decided
+    // before any stream write so a stderr failure can keep it (D37).
+    let intended = intended_status(&result, secondary);
     let primary_is_failure = matches!(result, CommandOutcome::Failure(_));
     if rendering == PipelineRendering::Machine && (primary_is_failure || !secondary.is_empty()) {
-        if let CommandOutcome::Success(text) = &result {
-            stdout.write_all(text.as_bytes())?;
+        let stdout_failure = match &result {
+            CommandOutcome::Success(text) => {
+                write_all_classified(FailureStream::Stdout, stdout, text.as_bytes()).err()
+            }
+            _ => None,
+        };
+        let mut folded: Vec<MachineDiagnostic> = diagnostics.to_vec();
+        if let Some(failure) = &stdout_failure {
+            folded.push(MachineDiagnostic::new(
+                MessageLevel::Error,
+                failure.diagnostic(),
+            ));
         }
-        let primary = result.failure();
-        let document = MachineErrorDocument::new(primary, secondary, diagnostics);
-        let rendered = document.render_json();
-        stderr.write_all(rendered.as_bytes())?;
-        stderr.write_all(b"\n")?;
+        let document = MachineErrorDocument::new(result.failure(), secondary, &folded);
+        let rendered = format!("{}\n", document.render_json());
         // Every code in the document was validated at construction
-        // (06.14), so the reported status is returned directly: no
-        // collapse, and no second stderr line can follow the one
-        // document.
-        return Ok(match primary {
-            Some(error) => validated_exit_code(error.exit_code()),
-            None => validated_exit_code(
-                secondary
-                    .first()
-                    .expect("machine document requires a failure or a secondary")
-                    .error()
-                    .exit_code(),
-            ),
-        });
+        // (06.14), so a document failure's reported status is
+        // returned directly: no collapse, and no second stderr
+        // line can follow the one document. One write attempt: if
+        // it fails, the status already decided — the primary code,
+        // or the stdout mapping — stands and nothing retries (D37).
+        let _ = write_all_classified(FailureStream::Stderr, stderr, rendered.as_bytes());
+        return match stdout_failure {
+            Some(failure) => failure.status(),
+            None => intended,
+        };
     }
-    let mut code = match result {
+    match &result {
         CommandOutcome::Success(text) => {
-            stdout.write_all(text.as_bytes())?;
-            Ok(ExitCode::SUCCESS)
+            match write_all_classified(FailureStream::Stdout, stdout, text.as_bytes()) {
+                Ok(()) => {
+                    let _ = write_secondary_lines(stderr, secondary);
+                    intended
+                }
+                Err(failure) => {
+                    if rendering == PipelineRendering::Machine {
+                        // Machine success fallthrough has no primary
+                        // failure and no secondaries, but an
+                        // undelivered payload is a failure: fold the
+                        // output diagnostic into one document.
+                        let mut folded: Vec<MachineDiagnostic> = diagnostics.to_vec();
+                        folded.push(MachineDiagnostic::new(
+                            MessageLevel::Error,
+                            failure.diagnostic(),
+                        ));
+                        let document =
+                            MachineErrorDocument::new(result.failure(), secondary, &folded);
+                        let rendered = format!("{}\n", document.render_json());
+                        let _ = write_all_classified(
+                            FailureStream::Stderr,
+                            stderr,
+                            rendered.as_bytes(),
+                        );
+                        return failure.status();
+                    }
+                    // The output diagnostic leads; secondaries still
+                    // follow where stderr accepts writes. If the
+                    // diagnostic itself fails, stderr has failed:
+                    // stop without retrying (D37).
+                    if write_stderr_line(stderr, &failure.diagnostic()).is_err() {
+                        return failure.status();
+                    }
+                    let _ = write_secondary_lines(stderr, secondary);
+                    failure.status()
+                }
+            }
         }
         // Native ExitCode returns reduce to binary success/failure
         // (06.14, D25) in both renderings; the conversion in the
         // normalization stage already reduced preserved returns, and
         // reducing again here keeps directly constructed explicit
         // exits on the same rule.
-        CommandOutcome::ExplicitExit(code) => Ok(crate::native_return::binary_exit_code(code)),
-        CommandOutcome::Failure(error) => {
-            write_terminated_message(stderr, error.message())?;
-            Ok(validated_exit_code(error.exit_code()))
+        CommandOutcome::ExplicitExit(_) => {
+            let _ = write_secondary_lines(stderr, secondary);
+            intended
         }
-    };
-    for failure in secondary {
-        let line = format!(
-            "{} hook failure: {}",
-            phase_label(failure.phase()),
-            failure.error().message()
-        );
-        write_terminated_message(stderr, &line)?;
+        CommandOutcome::Failure(error) => {
+            // Once stderr fails, no secondary line is attempted
+            // and the primary code stands (D37).
+            if write_stderr_line(stderr, error.message()).is_err() {
+                return intended;
+            }
+            let _ = write_secondary_lines(stderr, secondary);
+            intended
+        }
     }
-    if !primary_is_failure && let Some(first) = secondary.first() {
-        code = Ok(validated_exit_code(first.error().exit_code()));
-    }
-    code
 }
 
 /// Normalization stage of the single output pipeline (#10 / 06.02): maps
@@ -349,8 +600,7 @@ fn normalize_sync_outcome(
 /// The single output pipeline (#10 / 06.02): normalization first, then
 /// rendering and stream write (including secondary-failure reporting),
 /// yielding the process status those stages decide. Entry points differ
-/// only in sink binding and in how an `io` failure at this boundary is
-/// surfaced; no other code renders a native outcome.
+/// only in sink binding; no other code renders a native outcome.
 /// The single pipeline under an explicit rendering and folded
 /// diagnostics: the seam mode activation (#20) selects machine
 /// rendering through, without a second pipeline. The text entry
@@ -363,7 +613,7 @@ pub(crate) fn run_text_pipeline_with_rendering(
     rendering: PipelineRendering,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> io::Result<ExitCode> {
+) -> ExitCode {
     render_with_secondary_and_rendering(
         normalize_sync_outcome(result, rendering),
         secondary,
@@ -379,7 +629,10 @@ pub(crate) fn run_text_pipeline_with_rendering(
 /// mode activation wiring, #20): the primary outcome is rendered
 /// first, secondaries follow on stderr in deterministic order, and
 /// the exit status follows the secondary-failure precedence rule
-/// (see [`render_text_with_secondary`]).
+/// (see [`render_text_with_secondary`]). The pipeline flushes
+/// every framework write it performs and classifies write/flush
+/// failures itself (06.17); this boundary only binds the locked
+/// process streams — it never retries a failed stream.
 pub(crate) fn write_process_result_full_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
@@ -389,7 +642,7 @@ pub(crate) fn write_process_result_full_with_rendering(
     // Secondary-failure precedence (#209).
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
-    match run_text_pipeline_with_rendering(
+    run_text_pipeline_with_rendering(
         result,
         secondary,
         diagnostics,
@@ -397,17 +650,6 @@ pub(crate) fn write_process_result_full_with_rendering(
         &mut stdout,
         &mut stderr,
     )
-    .and_then(|code| {
-        stdout.flush()?;
-        stderr.flush()?;
-        Ok(code)
-    }) {
-        Ok(code) => code,
-        Err(error) => {
-            let _ = writeln!(stderr, "could not write command result: {error}");
-            ExitCode::FAILURE
-        }
-    }
 }
 
 /// Renders a process result into captured buffers instead of process
@@ -421,17 +663,7 @@ pub(crate) fn render_captured_with_rendering(
     stdout: &mut Vec<u8>,
     stderr: &mut Vec<u8>,
 ) -> ExitCode {
-    match run_text_pipeline_with_rendering(
-        result,
-        secondary,
-        diagnostics,
-        rendering,
-        stdout,
-        stderr,
-    ) {
-        Ok(code) => code,
-        Err(_) => ExitCode::FAILURE,
-    }
+    run_text_pipeline_with_rendering(result, secondary, diagnostics, rendering, stdout, stderr)
 }
 
 #[cfg(test)]
