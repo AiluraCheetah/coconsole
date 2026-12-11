@@ -7,13 +7,13 @@ use std::collections::HashMap;
 struct Service;
 
 #[command]
-fn build(#[flag(short = 'j')] jobs: u16, service: Service, #[flag] release: bool) -> (u16, bool) {
+fn build(#[flag(short = 'j')] jobs: u16, service: Service, #[flag] release: bool) -> String {
     let _ = service;
-    (jobs, release)
+    format!("{jobs}:{release}")
 }
 
 // Spellings are resolved from generated metadata instead of fixture aliases being hard-coded.
-fn run(args: &[&str]) -> Result<(u16, bool), CommandError> {
+fn run(args: &[&str]) -> Result<String, CommandError> {
     let declaration = build::COMMAND.__typed();
     let inputs = declaration.declaration().meta().inputs();
     let mut found = HashMap::new();
@@ -71,10 +71,10 @@ fn main() {
         .collect();
     assert_eq!(help, ["--jobs, -j <VALUE>", "--release"]);
     // The declared long and short spellings must bind the same typed value.
-    assert_eq!(run(&["--jobs", "8", "--release"]).unwrap(), (8, true));
-    assert_eq!(run(&["-j", "8", "--release"]).unwrap(), (8, true));
+    assert_eq!(run(&["--jobs", "8", "--release"]).unwrap(), "8:true");
+    assert_eq!(run(&["-j", "8", "--release"]).unwrap(), "8:true");
     // An omitted Boolean switch binds false without consuming a value.
-    assert_eq!(run(&["-j", "8"]).unwrap(), (8, false));
+    assert_eq!(run(&["-j", "8"]).unwrap(), "8:false");
     // Text that cannot be converted to the declared numeric type is rejected.
     assert_eq!(
         run(&["-j", "nope"]).unwrap_err().message(),
@@ -109,5 +109,5 @@ fn main() {
         "option '--release' does not take a value"
     );
     // The annotated function can still be called directly with Rust values.
-    assert_eq!(build(8, Service, true), (8, true));
+    assert_eq!(build(8, Service, true), "8:true");
 }

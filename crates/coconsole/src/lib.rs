@@ -113,8 +113,9 @@ pub mod __internal {
     };
 
     pub use crate::text_output::{
-        invoke_native, invoke_native_async, normalize_command_output, normalize_native_return,
-        render_text,
+        NativeReturn, NativeValue, PreservedNative, invoke_native, invoke_native_async,
+        invoke_native_async_erased, invoke_native_erased, normalize_command_output,
+        normalize_native_return, preserve_erased_native_return, render_text,
     };
     pub use coconsole_container::{
         CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,

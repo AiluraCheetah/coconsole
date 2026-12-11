@@ -12,17 +12,19 @@ use coconsole::__internal::{
     CommandError, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
     CommandSpellingCollision, FlagInput, FlagMode, FlagRules, GlobalFlags, InputKind, Invocation,
     PreparedValueFlag, PublicInput, ResolveError, SchemaVersion, Validation, generated_globals,
-    invoke_native, invoke_native_async, missing_service_registry, normalize_native_return,
-    prepare_value_flag, resolve_service_error, take_globals, validate_command_spellings,
+    invoke_native, invoke_native_async, invoke_native_async_erased, invoke_native_erased,
+    missing_service_registry, normalize_native_return, prepare_value_flag, resolve_service_error,
+    take_globals, validate_command_spellings,
 };
 use coconsole_test_support::complete;
 
 #[test]
 fn invoke_native_rejects_unsupported_return_before_handler_runs() {
-    // D28 runtime guard: an unsupported return type fails before the
-    // generated handler closure is evaluated.
+    // D28 runtime guard: an unsupported erased return type fails before
+    // the handler closure is evaluated. The compile-checked generated
+    // path is `invoke_native` (06.08 bound); this pins the erased layer.
     let ran = Cell::new(false);
-    let result = invoke_native(|| {
+    let result = invoke_native_erased(|| {
         ran.set(true);
         Ok(17_u16)
     });
@@ -51,7 +53,7 @@ fn invoke_native_boxes_supported_return_into_the_erasure_chain() {
 #[test]
 fn invoke_native_async_rejects_unsupported_return_before_handler_future() {
     let ran = Cell::new(false);
-    let result = complete(invoke_native_async(|| {
+    let result = complete(invoke_native_async_erased(|| {
         ran.set(true);
         async move { Ok(17_u16) }
     }));

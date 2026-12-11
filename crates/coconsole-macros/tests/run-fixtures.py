@@ -288,6 +288,28 @@ def main():
                 ("no method named `tokio_multithread` found for struct `CommandApplication` in the current scope", 16, b"tokio_multithread"),
             },
         )
+        # 06.08/#17: native returns compile-check against the internal
+        # NativeReturn seam; unsupported shapes and overlapping impls fail.
+        run_case(work / "native-returns", work / "target", "renamed_facade", "native-returns.rs")
+        run_case(
+            work / "invalid-returns", work / "target", "renamed_facade",
+            "invalid-returns.rs",
+            # The async unsupported shape is covered by the pass-case
+            # async handler and command_output; its duplicate
+            # elaboration diagnostic is not stable across runners.
+            errors={
+                ("the trait bound `u32: coconsole::__internal::NativeReturn` is not satisfied", 4, b"#[command]"),
+                ("the trait bound `Result<String, String>: coconsole::__internal::NativeReturn` is not satisfied", 9, b"#[command]"),
+                ("the trait bound `Result<Result<String, CommandError>, CommandError>: coconsole::__internal::NativeReturn` is not satisfied", 14, b"#[command]"),
+            },
+        )
+        run_case(
+            work / "overlapping-return", work / "target", "renamed_facade",
+            "overlapping-return.rs",
+            errors={
+                ("only traits defined in the current crate can be implemented for types defined outside of the crate", 3, b"impl NativeReturn for String"),
+            },
+        )
         # #18: facade CommandOutput trait — text-only and JSON-capable
         # implementations compile with and without the `json` feature;
         # an implementation without text rendering fails to compile.
