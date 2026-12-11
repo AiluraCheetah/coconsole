@@ -17,6 +17,9 @@ use super::traits::ServiceDescriptorMetadata as _;
 pub struct Services {
     /// Registered entries in registration order.
     pub(crate) entries: Vec<Entry>,
+    /// Wait-graph coordinator shared by every slot this composition
+    /// creates; handed to the frozen registry at freeze.
+    pub(crate) coordinator: Coordinator,
 }
 
 impl core::fmt::Debug for Services {
@@ -31,9 +34,10 @@ impl core::fmt::Debug for Services {
 impl Services {
     /// Creates an empty service composition.
     #[doc(hidden)]
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             entries: Vec::new(),
+            coordinator: Coordinator::new(),
         }
     }
 
@@ -58,7 +62,9 @@ impl Services {
             name,
             payload: EntryPayload::Service {
                 metadata: Box::new(service),
-                singleton: Box::new(SingletonSlot::new()),
+                singleton: Box::new(SingletonSlot::new_with_coordinator(
+                    self.coordinator.clone(),
+                )),
             },
         });
         self.entries
@@ -181,16 +187,10 @@ impl Services {
     #[must_use]
     #[doc(hidden)]
     pub fn freeze(self) -> FrozenServices {
-        let coordinator = Coordinator::new();
-        for entry in &self.entries {
-            if let EntryPayload::Service { singleton, .. } = &entry.payload {
-                singleton.set_coordinator(&coordinator);
-            }
-        }
         FrozenServices {
             entries: self.entries,
             graph_validation: OnceLock::new(),
-            coordinator,
+            coordinator: self.coordinator,
         }
     }
 

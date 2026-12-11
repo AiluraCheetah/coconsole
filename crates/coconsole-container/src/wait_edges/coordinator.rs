@@ -54,6 +54,12 @@ pub(crate) struct Coordinator {
     next_attempt: Arc<AtomicU64>,
 }
 
+impl Default for Coordinator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Coordinator {
     /// Creates an empty coordinator; attempt and edge ids start at 1.
     pub(crate) fn new() -> Self {

@@ -49,14 +49,23 @@ pub(crate) struct SingletonSlot {
     /// Synchronous waiters park here until publication or lease release.
     pub(crate) condvar: std::sync::Condvar,
     /// Wait-graph coordinator this slot's leases belong to, used to retire
-    /// wait edges when a lease publishes or ends. Set at freeze time; the
-    /// slot's own coordinator is replaced by the registry's.
-    pub(crate) coordinator: Mutex<Coordinator>,
+    /// wait edges when a lease publishes or ends. Shared with every other
+    /// slot of the same frozen registry.
+    pub(crate) coordinator: Coordinator,
 }
 
 impl SingletonSlot {
-    /// Creates an idle slot with its own coordinator (replaced at freeze).
+    /// Creates an idle slot with its own coordinator.
+    ///
+    /// Registry composition uses [`new_with_coordinator`](Self::new_with_coordinator)
+    /// so every slot of one registry shares the registry's coordinator
+    /// from the start; standalone slots (tests) keep a private one.
     pub(crate) fn new() -> Self {
+        Self::new_with_coordinator(Coordinator::new())
+    }
+
+    /// Creates an idle slot sharing the given registry coordinator.
+    pub(crate) fn new_with_coordinator(coordinator: Coordinator) -> Self {
         Self {
             state: Mutex::new(SingletonState {
                 value: None,
@@ -70,24 +79,16 @@ impl SingletonSlot {
                 next_waiter_token: 0,
             }),
             condvar: std::sync::Condvar::new(),
-            coordinator: Mutex::new(Coordinator::new()),
+            coordinator,
         }
-    }
-
-    /// Adopts the frozen registry's wait-graph coordinator (called at freeze).
-    pub(crate) fn set_coordinator(&self, coordinator: &Coordinator) {
-        *self.coordinator.lock().unwrap_or_else(|p| p.into_inner()) = coordinator.clone();
     }
 
     /// Retires wait edges awaiting this slot's lease `token`.
     fn invalidate_edges(&self, token: u64) {
-        self.coordinator
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .invalidate_edges_for_lease(LeaseKey {
-                slot: self as *const SingletonSlot as usize,
-                token,
-            });
+        self.coordinator.invalidate_edges_for_lease(LeaseKey {
+            slot: self as *const SingletonSlot as usize,
+            token,
+        });
     }
 
     /// The lease key edges waiting on this slot's current attempt carry.
