@@ -49,7 +49,6 @@ impl Drop for ResolutionDepthGuard {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_RESOLUTION_DEPTH, ResolutionDepthGuard};
 
     #[test]
     fn resolution_depth_guard_drop_restores_capacity() {
