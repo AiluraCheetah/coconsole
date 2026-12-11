@@ -69,6 +69,7 @@ mod execution;
 mod flag_rules;
 mod hooks;
 mod machine_error;
+mod native_return;
 mod parser;
 #[cfg(feature = "signals")]
 mod signals;
