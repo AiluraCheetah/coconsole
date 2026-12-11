@@ -148,6 +148,11 @@ fn secret_result_cmd() -> Result<Secret<String>, CommandError> {
     Ok(Secret::new(SECRET_VALUE.to_string()))
 }
 
+#[command]
+fn secret_result_err_cmd() -> Result<Secret<String>, CommandError> {
+    Err(CommandError::invalid_usage("--user is required"))
+}
+
 /// Custom output carrying a typed secret beside a public field: its
 /// rendering (negligently) exposes the wrapped value, so only the
 /// pipeline's typed detection can stop it.
@@ -242,6 +247,7 @@ fn app() -> coconsole::CommandApplication {
         commands.register(positional_json_cmd::COMMAND);
         commands.register(secret_cmd::COMMAND);
         commands.register(secret_result_cmd::COMMAND);
+        commands.register(secret_result_err_cmd::COMMAND);
         commands.register(secret_note_cmd::COMMAND);
         commands.register(public_note_cmd::COMMAND);
         commands.register(secret_source_cmd::COMMAND);
@@ -932,6 +938,32 @@ fn secret_typed_error_source_fails_as_one_machine_document_without_secret_bytes(
              \"message\":\"{SECRET_FAILURE_MESSAGE}\",\"exit_code\":1}},\
              \"secondary_failures\":[],\"diagnostics\":[]}}\n"
         )
+    );
+    assert_secret_absent(&outcome);
+}
+
+#[test]
+fn secret_result_handler_error_keeps_its_kind_message_and_exit_code() {
+    // A genuine Err from a Result<Secret<_>, CommandError> handler is
+    // not a secret reaching output: it keeps invalid_usage/exit 2.
+    let outcome = app().try_run_with_args(["tool", "secret-result-err-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::from(2));
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, "--user is required\n");
+    assert_secret_absent(&outcome);
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn secret_result_handler_error_keeps_its_machine_document() {
+    let outcome = app().try_run_with_args(["tool", "--json", "secret-result-err-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::from(2));
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"invalid_usage\",\
+         \"message\":\"--user is required\",\"exit_code\":2},\
+         \"secondary_failures\":[],\"diagnostics\":[]}\n"
     );
     assert_secret_absent(&outcome);
 }

@@ -325,3 +325,24 @@ fn secret_returns_box_the_fixed_failure_in_both_modes_sync_and_async() {
         PreservedNative::Failure(CommandError::general("typed secret reached command output"))
     );
 }
+
+/// A genuine `Err` from a `Result<Secret<_>, CommandError>` return
+/// keeps its own classification at the invoke seam (#26, Kodus):
+/// only the success form becomes the fixed secret failure.
+#[test]
+fn secret_result_err_boxes_its_own_failure() {
+    use coconsole::Secret;
+
+    let boxed = invoke_native(|| {
+        Ok(Err::<Secret<String>, CommandError>(
+            CommandError::invalid_usage("--user is required"),
+        ))
+    })
+    .expect("handler Err reaches preservation");
+    assert_eq!(
+        *boxed
+            .downcast::<PreservedNative>()
+            .expect("err boxes preserved failure"),
+        PreservedNative::Failure(CommandError::invalid_usage("--user is required"))
+    );
+}

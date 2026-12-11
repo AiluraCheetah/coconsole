@@ -334,7 +334,9 @@ pub fn invoke_native<T: NativeReturn + MachineCapable + 'static>(
 /// is machine (#20): a return type without JSON capability is rejected
 /// before the handler closure is evaluated, so the handler never runs
 /// (D16). The capability is the return type's associated constant,
-/// consultable without an instance.
+/// consultable without an instance. A secret-carrying return (#26) is
+/// exempt from this pre-handler rejection: its handler runs and the
+/// invocation fails at normalization with the fixed secret message.
 #[doc(hidden)]
 pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
     mode: OutputMode,
@@ -362,7 +364,9 @@ pub async fn invoke_native_async<
 
 /// Asynchronous counterpart of [`invoke_native_with_mode`]; the guard
 /// runs before the handler closure evaluates, so an async text-only
-/// return in machine mode never constructs the handler future.
+/// return in machine mode never constructs the handler future. As in
+/// the synchronous form, a secret-carrying return (#26) is exempt and
+/// fails at normalization with the fixed secret message.
 #[doc(hidden)]
 pub async fn invoke_native_async_with_mode<
     T: NativeReturn + MachineCapable + 'static,
@@ -405,12 +409,21 @@ pub async fn invoke_native_async_erased<T: 'static, F: Future<Output = Result<T,
 }
 
 fn box_native_return<T: NativeReturn + 'static>(value: T) -> Box<dyn Any> {
-    // Typed-secret boundary (#26, D23): a secret-carrying return is
-    // replaced by the fixed secret failure here, at the normalization
-    // stage and before any rendering is captured or written — its
-    // `preserved()` rendering never runs.
+    // Typed-secret boundary (#26, D23): only the success form is
+    // replaced by the fixed secret failure, here at normalization and
+    // before any rendering is written. A genuine `Err` from a
+    // `Result<Secret<_>, CommandError>` return keeps its own failure
+    // (kind, message, exit code) so source-chain replacement downstream
+    // can still inspect it.
     if T::CONTAINS_SECRET {
-        return Box::new(PreservedNative::Failure(crate::secret::secret_failure())) as Box<dyn Any>;
+        return match value.preserved() {
+            PreservedNative::Failure(error) => {
+                Box::new(PreservedNative::Failure(error)) as Box<dyn Any>
+            }
+            _ => {
+                Box::new(PreservedNative::Failure(crate::secret::secret_failure())) as Box<dyn Any>
+            }
+        };
     }
     if native_return_preserver(TypeId::of::<T>()).is_some() {
         Box::new(value) as Box<dyn Any>
