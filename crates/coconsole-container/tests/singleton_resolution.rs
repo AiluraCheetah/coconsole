@@ -94,11 +94,6 @@ fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
     );
 }
 
-fn build_failing() -> Result<Cache, &'static str> {
-    BUILDS.fetch_add(1, Ordering::SeqCst);
-    Err("boom")
-}
-
 #[test]
 fn resolving_transient_as_singleton_fails_clearly() {
     let _guard = TEST_LOCK
