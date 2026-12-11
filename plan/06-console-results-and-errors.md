@@ -62,7 +62,7 @@ Stage 06 work extends what exists; it must not add a parallel output API.
 
 | Already implemented | Reserved wiring only | Not implemented |
 | --- | --- | --- |
-| `CommandOutcome`/`CommandError` contracts (`coconsole-core`) | `json` cargo feature (declared, serializes nothing) | `Console` facade beyond the minimal input read (06.04) |
+| `CommandOutcome`/`CommandError` contracts (`coconsole-core`) | `json` cargo feature (derived-output serializer since #19; machine consumption reserved) | `Console` facade beyond the minimal input read (06.04) |
 | Native-return normalization and text rendering (`crates/coconsole/src/text_output.rs`) | | terminal detection, styling |
 | Minimal `Console` stdin read over `ConsoleInput` (`crates/coconsole/src/console.rs`) | | |
 | Single process-result policy for standalone/hierarchical runs | | `CommandOutput` trait and derive |

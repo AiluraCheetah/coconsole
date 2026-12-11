@@ -892,8 +892,10 @@ handler parameter and use the framework flag; an application that must
 keep incompatible `--json` semantics keeps the feature off, where the
 spelling is unreserved and its own flag works. Enabling the feature is
 therefore the breaking step, and it is already sequenced: the facade
-`Cargo.toml` currently carries `json` in `default` as reserved wiring
-(its comment says it serializes nothing), and 06.11/package P8 removes
+`Cargo.toml` currently carries `json` in `default` backing the
+serializer for derived JSON-capable custom output (#19) while its
+machine-output consumption stays reserved wiring, and 06.11/package
+P8 removes
 it from the default feature set (`json` opt-in only, D18) — until that
 lands, the built-in flag exists in default builds once 06.11
 implements this section. The `cli-migration` macro fixture from the

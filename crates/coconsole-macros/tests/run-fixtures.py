@@ -343,6 +343,15 @@ def main():
             work / "output-derive-json", work / "target", "renamed_facade",
             "output-derive-json.rs", features=["json"], extra_deps=serde_dep,
         )
+        # #19 loud failure: a JSON-opted type without the facade `json`
+        # feature fails to compile instead of degrading to text.
+        run_case(
+            work / "output-derive-json-off", work / "target", "renamed_facade",
+            "output-derive-json.rs", extra_deps=serde_dep,
+            errors={
+                ("cannot find function `serialize_json` in module `::renamed_facade::__internal`", 5, b"Status"),
+            },
+        )
         run_case(
             work / "invalid-output-derive", work / "target", "renamed_facade",
             "invalid-output-derive.rs", features=["json"], extra_deps=serde_dep,
