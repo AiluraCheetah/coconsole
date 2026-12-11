@@ -31,7 +31,7 @@ impl ErasedConstructorError {
         if payload.downcast_ref::<Self>().is_some() {
             return match payload.downcast::<Self>() {
                 Ok(erased) => *erased,
-                Err(_) => Self::from_message("constructor returned an error".to_owned()),
+                Err(_) => Self::generic(),
             };
         }
         if payload.downcast_ref::<ErasedDependencyFailure>().is_some() {
@@ -47,7 +47,7 @@ impl ErasedConstructorError {
                         source_messages,
                     }
                 }
-                Err(_) => Self::from_message("constructor returned an error".to_owned()),
+                Err(_) => Self::generic(),
             };
         }
         if payload
@@ -56,7 +56,7 @@ impl ErasedConstructorError {
         {
             return match payload.downcast::<binding::failure::ConstructorFailure>() {
                 Ok(failure) => Self::from_constructor_failure(*failure),
-                Err(_) => Self::from_message("constructor returned an error".to_owned()),
+                Err(_) => Self::generic(),
             };
         }
         if payload
@@ -65,7 +65,7 @@ impl ErasedConstructorError {
         {
             return match payload.downcast::<Box<dyn std::error::Error + Send + Sync>>() {
                 Ok(error) => Self::from_source(*error),
-                Err(_) => Self::from_message("constructor returned an error".to_owned()),
+                Err(_) => Self::generic(),
             };
         }
         if payload
@@ -77,7 +77,7 @@ impl ErasedConstructorError {
             // more, so unwrap both layers to reach the error.
             return match payload.downcast::<Box<Box<dyn std::error::Error + Send + Sync>>>() {
                 Ok(error) => Self::from_source(**error),
-                Err(_) => Self::from_message("constructor returned an error".to_owned()),
+                Err(_) => Self::generic(),
             };
         }
         if let Some(error) = payload.downcast_ref::<Box<dyn std::error::Error>>() {
@@ -86,10 +86,15 @@ impl ErasedConstructorError {
         if let Some(error) = payload.downcast_ref::<Box<Box<dyn std::error::Error>>>() {
             return Self::from_message(format!("{error}"));
         }
-        Self::from_message("constructor returned an error".to_owned())
+        Self::generic()
     }
 
     /// Message-only erased error (no retained source).
+    /// Generic fallback when a payload carries no usable message.
+    fn generic() -> Self {
+        Self::from_message("constructor returned an error".to_owned())
+    }
+
     pub(crate) fn from_message(message: String) -> Self {
         Self {
             message,

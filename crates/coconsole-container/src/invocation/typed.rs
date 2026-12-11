@@ -74,22 +74,28 @@ pub struct TypedServiceInvoker<T, E>(pub fn(&FrozenServices) -> Result<T, TypedI
 // these traits without bounds on `T` or `E`, and descriptors inherit the
 // conditional implementations from the invocation type. Deriving would
 // impose `T`/`E` bounds the fn-pointer contract never had.
-#[allow(clippy::non_canonical_clone_impl)]
-impl<T, E> Clone for TypedServiceInvoker<T, E> {
-    fn clone(&self) -> Self {
-        Self(self.0)
-    }
+macro_rules! invoker_fn_traits {
+    ($name:ident) => {
+        #[allow(clippy::non_canonical_clone_impl)]
+        impl<T, E> Clone for $name<T, E> {
+            fn clone(&self) -> Self {
+                Self(self.0)
+            }
+        }
+
+        impl<T, E> Copy for $name<T, E> {}
+
+        impl<T, E> PartialEq for $name<T, E> {
+            fn eq(&self, other: &Self) -> bool {
+                ::std::ptr::fn_addr_eq(self.0, other.0)
+            }
+        }
+
+        impl<T, E> Eq for $name<T, E> {}
+    };
 }
 
-impl<T, E> Copy for TypedServiceInvoker<T, E> {}
-
-impl<T, E> PartialEq for TypedServiceInvoker<T, E> {
-    fn eq(&self, other: &Self) -> bool {
-        ::std::ptr::fn_addr_eq(self.0, other.0)
-    }
-}
-
-impl<T, E> Eq for TypedServiceInvoker<T, E> {}
+invoker_fn_traits!(TypedServiceInvoker);
 
 impl<T, E> core::fmt::Debug for TypedServiceInvoker<T, E> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -121,22 +127,7 @@ pub struct TypedAsyncServiceInvoker<T, E>(
 // these traits without bounds on `T` or `E`, and descriptors inherit the
 // conditional implementations from the invocation type. Deriving would
 // impose `T`/`E` bounds the fn-pointer contract never had.
-#[allow(clippy::non_canonical_clone_impl)]
-impl<T, E> Clone for TypedAsyncServiceInvoker<T, E> {
-    fn clone(&self) -> Self {
-        Self(self.0)
-    }
-}
-
-impl<T, E> Copy for TypedAsyncServiceInvoker<T, E> {}
-
-impl<T, E> PartialEq for TypedAsyncServiceInvoker<T, E> {
-    fn eq(&self, other: &Self) -> bool {
-        ::std::ptr::fn_addr_eq(self.0, other.0)
-    }
-}
-
-impl<T, E> Eq for TypedAsyncServiceInvoker<T, E> {}
+invoker_fn_traits!(TypedAsyncServiceInvoker);
 
 impl<T, E> core::fmt::Debug for TypedAsyncServiceInvoker<T, E> {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
