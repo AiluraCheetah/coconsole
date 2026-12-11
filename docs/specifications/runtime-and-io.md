@@ -584,6 +584,313 @@ with
 `cargo test -p coconsole --features json --test console_streams --locked`
 and `cargo check -p coconsole --target x86_64-pc-windows-gnu --locked`.
 
+**Mixed-mode activation (proposed amendment, #21 / package P1).** This
+section is a proposal for the concrete activation API decided in outline
+by D12/D13: mixed global, per-call, and per-command-disable activation
+with precedence command > per-call > global > text. It is pending
+maintainer acceptance through the ADR change process
+(`docs/decisions/change-process.md`); merging the change that records
+it only files the proposal and is not its acceptance. This section
+governs nothing until a numbered ADR recording this activation API is
+Accepted and the normative text is revised in that same change, and
+the syntax below is illustrative until the implementing issue adds
+compile-pass and compile-fail fixtures for `OutputMode`, the per-call
+siblings, and `#[command(machine = false)]`. No behavior exists until
+the implementing issue (06.11) lands it, and this proposal changes no
+code, framing, or error schema:
+ADR-15 (06.12/06.13) still owns machine framing and the structured error
+document, and package P2 owns the per-return-shape payload rules in
+SPEC-17 (decided inputs restated there: `()` and `ExitCode` emit no
+machine payload, a native `String` is verbatim, text-only custom output
+is rejected before the handler, and help/version stay display text on
+stdout — D14–D17). What this section proposes is only how the resolved
+mode — text or machine — is selected for one invocation. The identity
+of the global layer — a framework-reserved `--json` flag, not a
+composition-root setting — was confirmed by the maintainer via the
+stage coordinator on 2026-12-11, grounded in ADR-07 (JSON built in
+according to feature; global flags usable before or after subcommands,
+with collisions rejected); the concrete shapes below are this
+proposal's, pending that same ADR acceptance.
+
+The three layers, in precedence order:
+
+| Layer | Source | Effect when it decides |
+| --- | --- | --- |
+| Command | `#[command(machine = false)]` on the selected leaf | Text, whatever the lower layers say |
+| Per-call | `OutputMode` passed to an execution entry point | That mode, for this invocation only |
+| Global | Reserved `--json` global flag present in argv | Machine |
+| Default | Neither layer above decides | Text |
+
+#### Global layer: the reserved `--json` flag
+
+Machine mode is selected for a process invocation by a
+framework-reserved boolean global flag, `--json`: long spelling only, no
+short alias in this proposal (short spellings stay available to
+applications; `-h`/`-V` already belong to help/version). It is usable
+before or after the subcommand and on a standalone root application,
+like every other global flag, because the facade parser projects each
+global on each scope node rather than relying on Clap propagation
+(`crates/coconsole/src/parser.rs`, `Scope::clap` / `clap_arg`).
+
+The flag is built in, not declared. It is not part of the
+`#[cli(globals = FlagGroup)]` declaration: the renamed `#[cli]`
+attribute requires exactly one globals option naming a flag-group type
+and installs it through `declare_console_globals`
+(`crates/coconsole-macros/src/cli.rs:9-56`,
+`crates/coconsole/src/commands.rs:158-173`), and that mechanism is for
+application flags a handler binds. `--json` binds to no handler
+parameter; it is framework output policy, so its descriptor is
+parser-neutral core metadata — a new built-in switch input, not an
+existing `help`/`version` descriptor (there is no such core
+metadata; reserved spellings live today in `Scope::validate`) —
+which the facade parser projects onto each scope (as it projects the
+built-in `--help` argument in `Scope::clap`) and collects as plain data
+on the normalized invocation: a boolean the dispatcher can read and no
+generated binder can consume, instead of an entry in the invocation's
+bindable options map (`Invocation`,
+`crates/coconsole/src/parser.rs:119-150`). The core defines the
+descriptor and its spelling rule as plain data; the facade consumes
+both — no parser type flows into the facade's rendering layer, and no
+facade type flows into the parser's inputs. The duplicate-globals
+diagnostic is unaffected: the built-in flag is not installed through
+`DeclaredGlobals`, so it neither counts as the one declared group nor
+triggers the duplicate state.
+
+The flag (and its reservation, below) exists only with the `json`
+cargo feature. In a text-only build there is no built-in `--json`
+argument: an undeclared `--json` is an ordinary unknown argument
+(invalid usage), and an application may still declare its own `--json`
+flag with its own meaning, which the framework then ignores for
+rendering. Repeating `--json` in one invocation is idempotent — the
+flag is present, once is enough. Unlike an application boolean global,
+which the parser accepts only once (a second occurrence is invalid
+usage, exit 2), the built-in flag is resolved as present at any scope
+level and is never inserted into the bindable options map, where that
+once-only check lives; `tool --json subcommand --json` therefore still
+selects machine mode.
+
+When the feature is on, the spelling `json` is reserved at every scope:
+an application input — in the `#[cli]` globals group or in any command,
+including grouped members — whose long name or alias is `json` fails
+parser construction with the existing reserved-spelling failure
+(`reserved option '--json' in scope '<name>'`, general failure, exit 1,
+before parsing, hooks, services, or handler), exactly as `--help` at
+any scope and `--version` at the root are already reserved in
+`Scope::validate` (`crates/coconsole/src/parser.rs`). Reserving at
+parser construction covers the standalone root (which has no
+`#[cli]` function and no globals group) and every command tree through
+the one site that already owns reserved spellings; a second,
+compose-time check is not proposed.
+
+#### Per-call layer: an `OutputMode` at the execution boundary
+
+Embedding callers select the mode per invocation with a new facade enum
+`OutputMode { Text, Machine }` (text is the type's default), passed to
+additive sibling entry points on both composed application types —
+never by changing an existing signature:
+
+| Existing entry point | Per-call sibling |
+| --- | --- |
+| `run(self)` | `run_with_output_mode(self, mode)` |
+| `run_async(self)` | `run_async_with_output_mode(self, mode)` |
+| `run_tokio(self)` (tokio feature) | `run_tokio_with_output_mode(self, mode)` |
+| `try_run_with_args(&self, args)` | `try_run_with_args_and_output_mode(&self, args, mode)` |
+
+(`RootApplication` and `CommandApplication` in
+`crates/coconsole/src/application.rs`: `run`/`run_async`/`run_tokio`/
+`try_run_with_args` pairs.) The siblings cover the process entry points
+(synchronous, caller-polled asynchronous, and framework-owned Tokio)
+and the captured in-process entry point (which keeps its current
+synchronous/Tokio-multithread flavor dispatch); resolution is identical
+on every path and only sink binding differs, as on the single pipeline
+today (SPEC-17). An application whose entry point must always answer in
+machine mode (for example a stdio tool) calls the sibling with
+`Machine` from its own `main` — that is the composition-root intent,
+expressed per call, without adding a fourth activation layer the
+decided precedence does not enumerate.
+
+Absence is not `Text`. The existing entry points pass no per-call layer
+at all, so `--json` still decides on those paths (a process caller of
+`run()` must be able to be selected by the flag); only an explicit
+sibling with `OutputMode::Text` overrides the flag back to text, and an
+explicit `Machine` selects machine mode even when argv has no `--json`
+(the shape in-process tests and persistent consumers in SPEC-23 use,
+instead of forging argv). Internally the crate-private `execute_*_full`
+executors gain one `Option<OutputMode>` layer (`None` from the existing
+entry points), following the `__internal` inventory rule of package
+D38 before any such signature moves.
+
+#### Command layer: `#[command(machine = false)]` disables machine mode
+
+A leaf command opts out of machine mode by declaring
+`machine = false` in its existing `#[command(...)]` options, beside
+`name`/`aliases` (`Naming::parse` in
+`crates/coconsole-macros/src/command.rs` today accepts exactly those
+two name-value options and rejects duplicates and unknown options with
+spanned diagnostics; `machine` joins that grammar). Only the boolean
+literal `false` is accepted: `machine = true`, a non-boolean value, a
+duplicate `machine` option, and any unknown option are compile errors,
+so there is no declaration that force-enables machine mode at command
+level in this proposal — activation belongs to the flag and per-call
+layers, and a command can only refuse it. The macro emits the choice
+into the generated `CommandMetadata` (core,
+`crates/coconsole-core/src/metadata.rs`) as a `machine_disabled` flag
+defaulting to `false`, chained onto the metadata construction the way
+`resolve_names` is chained today, so every existing descriptor keeps
+its current meaning unchanged. The named-reuse registration form
+(`#[command(reuse = ..., name = "...")]` on a unit struct) accepts the
+same option and applies it to that registration only; the reused
+handler's own declaration is unchanged for other registrations. Groups
+declare no disable: a group is a scope, not a leaf, and the selected
+leaf's declaration is the only command layer.
+
+When the selected leaf declares `machine = false`, the resolved mode is
+text regardless of the per-call value and the flag. That is precedence
+resolution, not a conflict error, and the command-disable layer is
+evaluated before the `json` feature gate: the invocation runs normally
+and renders as text even when the feature is off (help/version
+rendering is text under every layer, D17, and is unaffected either
+way).
+
+#### Resolution point, defaults, and failure modes
+
+Resolution happens in the facade after parsing selects a leaf and its
+descriptor is known, before before-hooks and the handler: the resolved
+mode is a named field on the synchronous and asynchronous dispatch
+inputs (`SyncDispatch`/`AsyncDispatch` in
+`crates/coconsole/src/dispatch.rs`, which already carry per-path named
+fields such as the sync path's precomputed `mode_rejection`), and the
+rendering stage receives it with the outcome after finalization, on
+the existing render-after-finalization boundary (SPEC-15; the POC-04
+commit-order question is untouched). The core `ExecutionContext` is
+not extended: its `mode` is the synchronous/asynchronous
+`ExecutionMode`, the context is never passed to hooks or adapters, and
+output mode is a facade rendering policy, not dispatch metadata
+consumers observe. Two consequences are owned elsewhere and only
+bounded here: the text-only-custom-output rejection before the handler
+(D16) reads the resolved mode, and machine mode making `Console` reads
+noninteractive (06.15) consumes it when that slice wires the injected
+facade; neither mechanism is specified by this proposal.
+
+Defaults and failures:
+
+| Case | Outcome |
+| --- | --- |
+| No layer decides | Text (current behavior, unchanged) |
+| `machine = false` plus per-call `Machine` and/or `--json` | Text; invocation otherwise normal |
+| Per-call `Machine` on a leaf that does not declare `machine = false`, `json` feature off | Primary failure before the handler (no before-hooks or handler; finally hooks still finalize, as for a globals-binding failure), exit 1, text diagnostic on stderr, nothing on stdout |
+| `--json` undeclared, `json` feature off | Ordinary unknown argument: invalid usage, exit 2 (existing parser behavior) |
+| Application declares `--json`/`json` alias, feature on | Reserved-spelling failure at parser construction, exit 1 (above) |
+| `machine = true`, non-boolean, or duplicate `machine` | Compile error at the declaration, no binary |
+| Parse failure with a `--json` token present | Invalid-usage text path, unchanged; no argv pre-scan selects the error rendering (a value or a token after `--` could forge it), and machine error documents are ADR-15/06.12 scope |
+| Help or version under any layer selection | Display text on stdout, no hooks, services, handler, or runtime (D17, existing) |
+| Resolved machine mode with text-only custom output | Rejected before the handler (D16; mechanics owned by P2/06.11) |
+
+#### Composition with the facade, the parser, and `ColorChoice::Machine`
+
+Nothing crosses a crate boundary it does not already cross. The core
+carries only plain data — the reserved `--json` descriptor and spelling
+rule, the metadata `machine_disabled` flag, and the invocation's
+flag-present boolean — with no rendering, styling, or serialization
+added to `coconsole-core` (crate ownership, plan/06): the parser
+projects the reserved core metadata, and the facade consumes it. The
+facade parser module, which today imports Clap and core metadata and
+neither `Console` nor the text pipeline
+(`crates/coconsole/src/parser.rs` imports), gains no facade rendering
+dependency: it reports presence, and resolution lives in execution and
+dispatch. The resolved mode selects the machine stage of the one
+output pipeline in `crates/coconsole/src/text_output.rs`
+(`run_text_pipeline` behind `write_process_result_full` and
+`render_captured`); no parallel machine pipeline is introduced, and
+the synchronous/asynchronous and process/captured paths share the
+resolution exactly as they share rendering today.
+
+`ColorChoice::Machine` (`crates/coconsole/src/console.rs`, owned by
+06.07 as facade-local staging until this API) keeps its current
+contract and public name: a `Console` composed with it never styles,
+whatever the environment says, because machine outranks every signal
+in the D34 precedence (`styling_decision` returns false for it before
+consulting force variables). Invocation mode selection neither reads
+nor writes any handler's `Console` choice, and never mutates the
+shared composition-root `Console` singleton to carry a per-invocation
+mode — concurrent invocations could not observe each other's mode
+otherwise (SPEC-13's no-shared-context rule). Under a resolved machine
+mode the staging value becomes redundant for pipeline output — machine
+disposition (suppression on success, folding into the error document
+on failure, per the 06.05 routing table above) already forbids styling
+— and this proposal neither deprecates nor removes
+`ColorChoice::Machine`; removing a public staging value, if ever
+wanted, is a separate breaking record, not a clause of this amendment.
+
+#### Migration
+
+Existing composition files need no change: `#[cli]` globals groups,
+`#[command]` declarations without the new option, and every current
+entry-point call keep their meaning (absent option, absent per-call
+layer). The one intentional break is the reserved spelling: an
+application that today declares its own `--json` flag (or a `json`
+alias) breaks when the `json` feature is enabled, by design of the
+reservation. Migration is to delete the application's flag and its
+handler parameter and use the framework flag; an application that must
+keep incompatible `--json` semantics keeps the feature off, where the
+spelling is unreserved and its own flag works. Enabling the feature is
+therefore the breaking step, and it is already sequenced: the facade
+`Cargo.toml` currently carries `json` in `default` as reserved wiring
+(its comment says it serializes nothing), and 06.11/package P8 removes
+it from the default feature set (`json` opt-in only, D18) — until that
+lands, the built-in flag exists in default builds once 06.11
+implements this section. The `cli-migration` macro fixture from the
+`#[console]` → `#[cli]` rename (#13) is unaffected; the implementing
+issue adds compile-pass and compile-fail macro fixtures for
+`machine = false` beside the existing ones.
+
+#### Alternatives considered and rejected
+
+D12/D13 already rejected each single layer alone; this proposal records
+why, in the concrete shapes above:
+
+- **Composition-root-only** (a declarative setter on the `Application`
+  draft, parallel to `signals()`/`tokio_multithread()` in
+  `crates/coconsole/src/application.rs`): rejected alone because the
+  end user of a released binary — the consumer machine mode exists
+  for — has no process-level caller to pass anything, and a
+  developer-fixed mode cannot answer per invocation. The always-machine
+  composition intent remains available per call from the application's
+  own `main`, without a fourth layer.
+- **Global-flag-only**: rejected alone because in-process consumers
+  (captured runs, tests, SPEC-23 persistent loops) select behavior
+  programmatically; forcing them to forge a `--json` argv token to get
+  the rendering they are capturing couples the embedding API to argv
+  spelling and gives programmatic callers no typed override — including
+  forcing text over a flag present in recorded argv.
+- **Per-call-only**: rejected alone because a real CLI invocation has
+  no embedding caller: the flag is the process invocation's only
+  selection channel, and without it every application would hand-roll
+  its own `--json` parsing — the parallel manual API ADR-01 forbids.
+- **An options-struct parameter** replacing the entry-point signatures:
+  rejected as a breaking generalization for one field; additive
+  siblings keep every existing call compiling.
+- **A separate `#[no_machine]` attribute**: rejected because
+  `#[command(...)]` already owns a validated options grammar with
+  spanned duplicate/unknown diagnostics; a second activation attribute
+  would need new activation-count rules beside the existing
+  `#[command]`/`#[before]`/`#[after]`/`#[finally]` exclusivity checks.
+- **`machine = true` force-enable at command level**: rejected in this
+  proposal because only disable was decided, and a command force-enable
+  would outrank an explicit per-call `Text` from the embedding caller
+  that is driving the invocation (tests, harnesses).
+- **Environment-variable or argv pre-scan activation**: rejected
+  because per-read process-global lookup contradicts the injected
+  snapshot pattern (D30), and pre-scanning argv for `--json` before
+  parsing is forgeable by flag-like values and tokens after `--`.
+
+When 06.11 implements this section, its slice gate is the
+`machine_output` target named in plan/06 (Slice C), extended with the
+activation cases above: reserved-spelling rejection, flag
+before/after the subcommand and on a standalone root, per-call forcing
+in both directions on process and captured paths, command disable
+outranking both, help/version unchanged, and the feature-off rows.
+
 #### SPEC-17
 
 **Results and status.** Support native `()`, `String`, `ExitCode`, and
