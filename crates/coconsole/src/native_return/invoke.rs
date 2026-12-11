@@ -10,7 +10,7 @@ use crate::core_contracts::outcome::CommandOutcome;
 use crate::text_output::OutputMode;
 
 use super::preserved::{PreservedNative, text_only_output_rejection};
-use super::traits::{MachineCapable, NativeReturn, NativeValue};
+use super::traits::{MachineCapable, NativeReturn};
 
 /// Preserves an erased native return to its typed form by Rust
 /// identity, without comparing source spellings. A type alias
