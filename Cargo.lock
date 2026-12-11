@@ -71,6 +71,7 @@ dependencies = [
  "coconsole-test-support",
  "ctrlc",
  "tokio",
+ "windows-sys",
 ]
 
 [[package]]

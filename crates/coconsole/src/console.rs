@@ -14,7 +14,9 @@
 //! stderr role's lock like every other facade call. Terminal
 //! detection (06.06) is captured into a snapshot at composition and
 //! carried beside the streams; styling (06.07, #16) decides per
-//! stream from that snapshot under the D34 precedence.
+//! stream from that snapshot under the D34 precedence, and on
+//! Windows activates VT only for composition-owned process
+//! terminals, with save/restore (D35).
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -87,10 +89,17 @@ impl ConsoleInput for StdinInput {
 /// Construction performs no I/O: binding the process roles neither
 /// reads nor writes anything, and no read can block until a
 /// [`Console`] actually reads.
+///
+/// A value from [`Streams::process`] is composition-owned: the
+/// facade owns the real terminals behind it, which is what licenses
+/// the Windows VT save/activate/restore exception (D35). A value
+/// from [`Streams::new`] wraps caller-supplied streams the facade
+/// does not own, so it never triggers a console-mode mutation.
 pub struct Streams {
     input: Mutex<Box<dyn ConsoleInput>>,
     stdout: Mutex<Box<dyn Write + Send>>,
     stderr: Mutex<Box<dyn Write + Send>>,
+    process_owned: bool,
 }
 
 impl Streams {
@@ -103,6 +112,7 @@ impl Streams {
             input: Mutex::new(Box::new(StdinInput(io::stdin()))),
             stdout: Mutex::new(Box::new(io::stdout())),
             stderr: Mutex::new(Box::new(io::stderr())),
+            process_owned: true,
         }
     }
 
@@ -117,7 +127,15 @@ impl Streams {
             input: Mutex::new(Box::new(input)),
             stdout: Mutex::new(Box::new(stdout)),
             stderr: Mutex::new(Box::new(stderr)),
+            process_owned: false,
         }
+    }
+
+    /// Whether these roles are the composition-owned process
+    /// streams ([`Streams::process`]) rather than injected ones.
+    /// Only composition-owned terminals may be mutated (D35).
+    pub(crate) fn is_process_owned(&self) -> bool {
+        self.process_owned
     }
 }
 
@@ -373,6 +391,10 @@ impl TerminalCapabilities {
     }
 }
 
+mod vt_activation;
+
+use vt_activation::VtRestore;
+
 /// Composed console facade: the handler-facing owner of the
 /// framework's terminal streams, capability snapshot and terminal
 /// snapshot (SPEC-16, substage 06.04 / #13; terminal snapshot
@@ -416,6 +438,10 @@ struct ConsoleInner {
     capabilities: Vec<CapabilityBoundary>,
     terminal_capabilities: TerminalCapabilities,
     color_choice: ColorChoice,
+    // Held only for its Drop: releases this facade's Windows VT
+    // registrations; a handle's saved mode restores when its last
+    // holder drops (D35).
+    _vt_restore: Arc<VtRestore>,
 }
 
 impl Console {
@@ -527,12 +553,32 @@ impl Console {
         if color_choice == self.inner.color_choice {
             return self;
         }
+        let terminal_capabilities = self.inner.terminal_capabilities.clone();
+        // Register the derived choice's handles with the shared
+        // VT registry (D35): handles the base facade already
+        // activated gain a holder, newly styled handles are
+        // activated now — never skipped just because the base
+        // guard is active on some other handle.
+        let vt_restore = Arc::new(VtRestore::enable(
+            self.inner.streams.is_process_owned(),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stdout_is_terminal(),
+            ),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stderr_is_terminal(),
+            ),
+        ));
         Self {
             inner: Arc::new(ConsoleInner {
                 streams: Arc::clone(&self.inner.streams),
                 capabilities: self.inner.capabilities.clone(),
-                terminal_capabilities: self.inner.terminal_capabilities.clone(),
+                terminal_capabilities,
                 color_choice,
+                _vt_restore: vt_restore,
             }),
         }
     }
@@ -543,12 +589,30 @@ impl Console {
         terminal_capabilities: TerminalCapabilities,
         color_choice: ColorChoice,
     ) -> Self {
+        let streams = Arc::new(streams);
+        // VT activates only for a styled, composition-owned
+        // terminal; injected streams never reach the console-mode
+        // mutation (D35). Non-Windows: always a no-op guard.
+        let vt_restore = Arc::new(VtRestore::enable(
+            streams.is_process_owned(),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stdout_is_terminal(),
+            ),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stderr_is_terminal(),
+            ),
+        ));
         Self {
             inner: Arc::new(ConsoleInner {
-                streams: Arc::new(streams),
+                streams,
                 capabilities,
                 terminal_capabilities,
                 color_choice,
+                _vt_restore: vt_restore,
             }),
         }
     }
@@ -729,104 +793,4 @@ impl Default for Console {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn capabilities(
-        terminal: bool,
-        no_color: Option<&str>,
-        term: Option<&str>,
-        clicolor: Option<&str>,
-        clicolor_force: Option<&str>,
-        force_color: Option<&str>,
-    ) -> TerminalCapabilities {
-        TerminalCapabilities::new(
-            terminal,
-            terminal,
-            terminal,
-            TerminalEnvironment::new(
-                no_color.map(str::to_owned),
-                term.map(str::to_owned),
-                clicolor.map(str::to_owned),
-                clicolor_force.map(str::to_owned),
-                force_color.map(str::to_owned),
-            ),
-        )
-    }
-
-    fn decide(capabilities: &TerminalCapabilities, choice: ColorChoice, terminal: bool) -> bool {
-        styling_decision(capabilities, choice, terminal)
-    }
-
-    #[test]
-    fn machine_mode_never_styles_even_with_every_force_variable_set() {
-        let caps = capabilities(
-            true,
-            Some(""),
-            Some("xterm-256color"),
-            Some("1"),
-            Some("1"),
-            Some("3"),
-        );
-        assert!(!decide(&caps, ColorChoice::Machine, true));
-        assert!(!decide(&caps, ColorChoice::Machine, false));
-    }
-
-    #[test]
-    fn force_variables_beat_override_no_color_and_a_pipe() {
-        // CLICOLOR_FORCE non-"0" forces on above Never, NO_COLOR
-        // and a non-terminal stream.
-        let caps = capabilities(false, Some(""), None, None, Some("1"), None);
-        assert!(decide(&caps, ColorChoice::Never, false));
-        // FORCE_COLOR non-"0" likewise.
-        let caps = capabilities(false, Some("1"), None, None, None, Some("2"));
-        assert!(decide(&caps, ColorChoice::Never, false));
-    }
-
-    #[test]
-    fn clicolor_force_zero_falls_through_to_force_color() {
-        // "0" forces nothing from CLICOLOR_FORCE; FORCE_COLOR then
-        // decides the slot.
-        let caps = capabilities(false, None, None, None, Some("0"), Some("1"));
-        assert!(decide(&caps, ColorChoice::Auto, false));
-        let caps = capabilities(false, None, None, None, Some("0"), Some("0"));
-        assert!(!decide(&caps, ColorChoice::Always, false));
-    }
-
-    #[test]
-    fn force_color_zero_forces_off_above_an_explicit_always() {
-        let caps = capabilities(true, None, None, None, None, Some("0"));
-        assert!(!decide(&caps, ColorChoice::Always, true));
-    }
-
-    #[test]
-    fn explicit_override_beats_no_color_clicolor_term_and_pipe_state() {
-        let caps = capabilities(false, Some(""), Some("dumb"), Some("0"), None, None);
-        assert!(decide(&caps, ColorChoice::Always, false));
-        let caps = capabilities(true, None, None, None, None, None);
-        assert!(!decide(&caps, ColorChoice::Never, true));
-    }
-
-    #[test]
-    fn no_color_presence_alone_forces_off() {
-        // Present-but-empty NO_COLOR is still present (06.06).
-        let caps = capabilities(true, Some(""), None, None, None, None);
-        assert!(!decide(&caps, ColorChoice::Auto, true));
-    }
-
-    #[test]
-    fn clicolor_zero_and_term_dumb_force_off_below_no_color() {
-        let caps = capabilities(true, None, None, Some("0"), None, None);
-        assert!(!decide(&caps, ColorChoice::Auto, true));
-        let caps = capabilities(true, None, Some("dumb"), None, None, None);
-        assert!(!decide(&caps, ColorChoice::Auto, true));
-    }
-
-    #[test]
-    fn the_stream_terminal_flag_is_the_last_signal() {
-        let caps = capabilities(true, None, Some("xterm"), Some("1"), None, None);
-        assert!(decide(&caps, ColorChoice::Auto, true));
-        // CLICOLOR="1" does not force onto a pipe: capability wins.
-        assert!(!decide(&caps, ColorChoice::Auto, false));
-    }
-}
+mod tests;

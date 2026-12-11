@@ -28,6 +28,11 @@ tokio-multithread = ["tokio", "tokio/rt-multi-thread"]
 # no handler; `coconsole-core` never depends on one either way.
 signals = ["dep:ctrlc"]
 
+[target.'cfg(windows)'.dependencies]
+# Windows console-mode save/restore for VT activation (D35, #16): the
+# facade's only `unsafe` site, confined to the VT module in console.rs.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+
 [dependencies]
 clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }
 coconsole-container = { path = "../coconsole-container" }

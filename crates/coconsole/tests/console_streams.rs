@@ -112,9 +112,27 @@ fn invalid_utf8_from_an_injected_stream_is_an_io_error() {
 }
 
 #[test]
-fn the_default_console_is_constructible_without_reading() {
-    // Construction alone must not read (or block on) process stdin; the
+fn an_injected_console_is_constructible_without_reading() {
+    // Construction alone must not read (or block on) stdin; the
     // injected-stream cases above are how reads are tested.
+    // Injected streams, not `Console::new()`: composing a
+    // process-owned console may activate Windows VT (D35), and
+    // this suite must never mutate the runner's real console mode.
+    let _ = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        Vec::<u8>::new(),
+        Vec::<u8>::new(),
+    ));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn the_default_console_is_constructible_without_reading() {
+    // Construction alone must not read (or block on) process stdin;
+    // reading happens only through an explicit `read_line` call.
+    // Non-Windows only: on Windows, composing a process-owned
+    // console may activate VT (D35), and this suite never mutates
+    // the runner's real console mode.
     let _ = Console::new();
     let _ = Console::default();
 }
@@ -326,8 +344,10 @@ fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
 fn process_streams_are_constructible_without_touching_them() {
     // Binding the process roles must not read or write anything; reads
     // and writes happen only through the call the consumer makes.
+    // Binding only — no `Console` is composed over the process
+    // streams here, because composition can activate Windows VT
+    // (D35) and this suite never mutates the real console mode.
     let _ = Streams::process();
-    let _ = Console::with_streams(Streams::process());
 }
 
 #[test]
@@ -641,8 +661,9 @@ fn blocked_stdout_write_does_not_block_stderr() {
 // CLICOLOR_FORCE/FORCE_COLOR > explicit override > NO_COLOR >
 // CLICOLOR/TERM > stream capability — decided from the injected
 // 06.06 snapshot plus the facade-local ColorChoice. Every case
-// runs over injected streams, so no process-global state is ever
-// touched here.
+// runs over injected streams, so real console mode is never
+// touched (D35); the Windows VT gate itself is pinned in the
+// console unit tests.
 
 fn styling_env(
     no_color: Option<&str>,
