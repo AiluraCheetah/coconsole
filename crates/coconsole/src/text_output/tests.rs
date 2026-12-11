@@ -1,3 +1,4 @@
+use super::mode::PipelineRendering;
 use super::*;
 use crate::console::MessageLevel;
 use crate::core_contracts::error::CommandError;

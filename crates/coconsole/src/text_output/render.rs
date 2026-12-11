@@ -4,8 +4,6 @@
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use crate::core_contracts::error::CommandError;
-use crate::core_contracts::lifecycle::LifecyclePhase;
 use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
 use crate::machine_error::{MachineDiagnostic, MachineErrorDocument};
 
