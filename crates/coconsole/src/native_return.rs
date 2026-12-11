@@ -91,9 +91,11 @@ impl PreservedNative {
     /// Machine-mode outcome for this preserved value (06.11, SPEC-17
     /// truth table): `()`/`ExitCode` emit no machine payload, a native
     /// `String` is verbatim, and a JSON-capable custom value emits its
-    /// JSON payload. Payloads are terminated once (added only when
-    /// missing) as interim framing pending ADR-15 machine framing
-    /// (#22); help/version display text never reaches this stage.
+    /// JSON payload. Payloads are terminated exactly once (added only
+    /// when missing) — the final framing ratified by the maintainer
+    /// via the stage coordinator on 2026-12-11 (06.13, #23), with the
+    /// ADR-28 error document (#22) as the failure-side framing;
+    /// help/version display text never reaches this stage.
     /// A text-only custom payload that somehow reaches rendering
     /// (the generated-adapter guard normally rejects it before the
     /// handler runs) fails as a general failure instead of leaking

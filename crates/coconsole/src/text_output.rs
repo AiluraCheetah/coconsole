@@ -114,10 +114,13 @@ fn level_color(level: MessageLevel) -> &'static str {
 /// In text mode every level is a diagnostic, so info, warning and
 /// error all land on stderr, whatever the invocation result; the
 /// primary-results sink is never touched. Machine-mode disposition
-/// (folding into the versioned error document) is recorded in the
-/// SPEC-16 table and implemented with 06.13, alongside the mode API
-/// that selects it — the facade-local `Machine` styling choice
-/// (06.07) already guarantees no ANSI is emitted on this path.
+/// is recorded in the SPEC-16 table and implemented (06.13, #23)
+/// at the `Console::message` capture seam, not here: during a
+/// machine-mode invocation messages are captured per invocation
+/// for folding into the versioned error document (suppressed on
+/// success) and never reach this write path. The facade-local
+/// `Machine` styling choice (06.07) guarantees no ANSI on this
+/// path either way.
 ///
 /// When `styled` is set (the facade's D34 decision for the stderr
 /// role), the text is wrapped in the level color and reset before

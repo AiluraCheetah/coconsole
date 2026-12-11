@@ -21,8 +21,12 @@
 //! with the classified outcome before reading (D30/D44); interactive
 //! reads may block and only test harnesses bound them (D31).
 
+use std::cell::RefCell;
+use std::future::Future;
 use std::io::{self, BufRead, IsTerminal, Write};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::{Context, Poll};
 
 use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 
@@ -46,6 +50,136 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Per-invocation capture state for handler diagnostics in machine
+/// mode (06.13, #23; maintainer decision via the stage coordinator
+/// 2026-12-11, with per-invocation isolation semantics).
+///
+/// The execution boundary creates one capture per invocation whose
+/// resolved mode is machine and enters it around dispatch (see
+/// [`DiagnosticCaptureFuture`] for the asynchronous paths).
+/// [`Console::message`] records into the innermost entered capture
+/// on the executing thread instead of writing to its sink, so
+/// concurrent invocations never mix and the composed `Console`
+/// singleton — identity, frozen services, and per-stream locks —
+/// is unchanged. The pipeline folds the taken diagnostics into
+/// the versioned error document on failure and drops them on
+/// success (SPEC-16 routing table, D5). A disabled capture (text
+/// mode) never records: entering it is a no-op and messages keep
+/// their text-mode write-through behavior exactly.
+#[derive(Clone)]
+pub(crate) struct DiagnosticCapture {
+    enabled: bool,
+    buffer: Arc<Mutex<Vec<crate::machine_error::MachineDiagnostic>>>,
+}
+
+impl DiagnosticCapture {
+    /// A capture active exactly when `mode` is machine.
+    pub(crate) fn for_mode(mode: crate::text_output::OutputMode) -> Self {
+        Self {
+            enabled: mode.is_machine(),
+            buffer: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Takes the diagnostics recorded into this capture, in
+    /// recording order. Later takes see only later recordings.
+    pub(crate) fn take(&self) -> Vec<crate::machine_error::MachineDiagnostic> {
+        lock(&self.buffer).drain(..).collect()
+    }
+
+    /// Enters this capture on the current thread until the guard
+    /// drops. A disabled capture enters nothing.
+    pub(crate) fn enter(&self) -> DiagnosticCaptureGuard {
+        if self.enabled {
+            CAPTURE_STACK.with(|stack| stack.borrow_mut().push(self.clone()));
+        }
+        DiagnosticCaptureGuard {
+            capture: self.enabled.then(|| self.clone()),
+        }
+    }
+}
+
+/// Guard removing one entered [`DiagnosticCapture`] from the
+/// current thread's capture stack on drop (including unwinding).
+pub(crate) struct DiagnosticCaptureGuard {
+    capture: Option<DiagnosticCapture>,
+}
+
+impl Drop for DiagnosticCaptureGuard {
+    fn drop(&mut self) {
+        if let Some(capture) = &self.capture {
+            CAPTURE_STACK.with(|stack| {
+                let mut stack = stack.borrow_mut();
+                if let Some(position) = stack
+                    .iter()
+                    .rposition(|entered| Arc::ptr_eq(&entered.buffer, &capture.buffer))
+                {
+                    stack.remove(position);
+                }
+            });
+        }
+    }
+}
+
+thread_local! {
+    /// Captures of the machine-mode invocations executing on this
+    /// thread, innermost last. Execution enters one capture per
+    /// poll segment (asynchronous paths) or per synchronous
+    /// dispatch, so interleaved invocations on one thread each
+    /// record into their own buffer and nested invocations record
+    /// into the innermost.
+    static CAPTURE_STACK: RefCell<Vec<DiagnosticCapture>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Records one framed diagnostic into the innermost capture entered
+/// on this thread, when any. Returns whether the message was
+/// captured (and therefore must not also be written to a sink).
+/// The buffer lock is held only for the push, never across an
+/// await point (no stream lock is involved at all).
+fn record_diagnostic(level: MessageLevel, text: &str) -> bool {
+    let capture = CAPTURE_STACK.with(|stack| stack.borrow().last().cloned());
+    match capture {
+        Some(capture) => {
+            lock(&capture.buffer).push(crate::machine_error::MachineDiagnostic::new(level, text));
+            true
+        }
+        None => false,
+    }
+}
+
+/// Future wrapper entering `capture` around every poll of the
+/// inner future (06.13 per-invocation isolation): an asynchronous
+/// invocation may migrate threads and interleave with others
+/// between polls, so capture follows poll segments on whichever
+/// thread is polling, never ambient state held across an await.
+/// The guard drops at the end of each poll (and on unwind), so
+/// other work polled on the same thread between segments is
+/// never captured into this invocation.
+pub(crate) struct DiagnosticCaptureFuture<F> {
+    capture: DiagnosticCapture,
+    inner: Pin<Box<F>>,
+}
+
+impl<F> DiagnosticCaptureFuture<F> {
+    pub(crate) fn new(capture: DiagnosticCapture, future: F) -> Self {
+        Self {
+            capture,
+            inner: Box::pin(future),
+        }
+    }
+}
+
+impl<F: Future> Future for DiagnosticCaptureFuture<F> {
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+        // Both fields are `Unpin`, so the projection is safe.
+        let this = self.get_mut();
+        let _guard = this.capture.enter();
+        this.inner.as_mut().poll(cx)
+    }
 }
 
 /// Input interface over std streams: the source behind [`Console`]'s
@@ -772,6 +906,12 @@ impl Console {
     /// In text mode every level — info, warning and error — is a
     /// diagnostic and goes to stderr; stdout is reserved for primary
     /// results and stays untouched, whatever the invocation result.
+    /// During a machine-mode invocation (06.13, #23) the message is
+    /// instead captured into that invocation's folded diagnostics —
+    /// suppressed on success, folded into the versioned error
+    /// document on failure (SPEC-16 routing table) — and nothing is
+    /// written to any sink; capture follows the invocation's own
+    /// execution flow, so concurrent invocations never mix.
     /// The message is terminated with exactly one `\n`: added when
     /// missing, never doubled when present; an empty message is a
     /// single blank line. This termination policy covers messages
@@ -790,6 +930,14 @@ impl Console {
     /// Propagates the injected stderr sink's `io` error unchanged,
     /// whether it fails while writing or while flushing.
     pub fn message(&self, level: MessageLevel, text: &str) -> io::Result<()> {
+        // Machine-mode capture (06.13): inside a machine-mode
+        // invocation this message is recorded into that
+        // invocation's folded diagnostics instead of reaching any
+        // sink, so a failing invocation's stderr stays the one
+        // parseable document and a successful one's stays clean.
+        if record_diagnostic(level, text) {
+            return Ok(());
+        }
         let styled = self.stderr_styled();
         let mut stderr = lock(&self.inner.streams.stderr);
         crate::text_output::write_text_message(&mut *stderr, level, text, styled)?;

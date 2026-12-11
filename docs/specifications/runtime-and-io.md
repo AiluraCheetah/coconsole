@@ -578,9 +578,11 @@ stays one parseable document; on success no error document exists to fold
 into and successful payloads carry no mandatory envelope (SPEC-17), so
 messages are suppressed rather than mixed into the machine stream. The
 machine cells are recorded policy here and are implemented, with tests per
-level and mode, alongside that document and the mode API that selects it
-(ADR-15, 06.13; P1) — neither exists yet, and no mode activation is
-introduced by this slice.
+level and mode, alongside that document (#22) and the mode API that selects
+it (#20): handler `Console` messages during a machine-mode invocation are
+captured per invocation (06.13, #23; maintainer decision via the stage
+coordinator, 2026-12-11) and reach the pipeline as folded diagnostics,
+suppressed on success and folded into the error document on failure.
 
 The implemented text surface is `MessageLevel` (`Info`, `Warning`,
 `Error`) behind `Console`: `Console::message(level, text)` plus `info` /
@@ -988,10 +990,11 @@ rows initially staged by #20 as text diagnostics were migrated at
 ordered-merge integration to the ADR-28 structured document seam
 (#22): one versioned (`1.0.0`) document as the whole stderr
 payload, folded secondaries/diagnostics, `error: null` when only
-secondaries exist, and no document on success. One interim
-framing remains: success payloads are terminated once (added only
-when missing), consistent with the text path, pending ADR-15
-success framing. The proposal caveat above is unchanged: this
+secondaries exist, and no document on success. Success payloads
+are terminated exactly once (added only when missing), consistent
+with the text path; that framing was ratified as final by the
+maintainer via the stage coordinator on 2026-12-11 (06.13, #23).
+The proposal caveat above is unchanged: this
 section governs nothing until a numbered ADR recording this
 activation API is Accepted and the normative text is revised in
 that same change. Verify with
@@ -1058,10 +1061,16 @@ diagnostic on stderr with general-failure status. Machine-mode payload
 cells for these shapes were implemented by 06.11 (#20) through the
 same pipeline: `()`/empty `String`/`ExitCode` emit no payload, a
 native `String` is verbatim, and a JSON-capable custom value emits
-its JSON payload, each terminated once as interim framing pending
-ADR-15 success framing; error cells emit the ADR-28 structured
-document (#22, migrated at ordered-merge integration; see the
-SPEC-16 implementation note). Verify with
+its JSON payload, each terminated exactly once by the pipeline
+(added only when missing, never doubled). This success framing —
+one payload per invocation, terminated once — was ratified as the
+final framing by the maintainer via the stage coordinator on
+2026-12-11 (06.13, #23); no new framing, field, or schema is
+introduced by that ratification. Error cells emit the ADR-28
+structured document (#22, migrated at ordered-merge integration;
+see the SPEC-16 implementation note); ADR-28 remains Proposed in
+the register, and its acceptance is the maintainer's merge-time
+act, not effected by recording the ratification here. Verify with
 `cargo test -p coconsole --features json --test command_output --locked`,
 `cargo test -p coconsole --features json --test text_output --locked`,
 and `python3 crates/coconsole-macros/tests/run-fixtures.py`.
@@ -1172,7 +1181,12 @@ consumers tolerate unknown fields. The facade owns the document
 type and mapping (`MachineErrorDocument` in `machine_error`);
 core stays serialization-free (D21). Mode activation that
 selects machine rendering is #20; handler `Console` diagnostics
-capture into the folded set rides that activation wiring.
+capture into the folded set is implemented by 06.13 (#23) behind
+that activation: each machine-mode invocation captures only its
+own handler diagnostics (per-invocation isolation; maintainer
+decision via the stage coordinator, 2026-12-11) — suppressed on
+success, folded on failure — while text mode keeps the
+write-through routing above unchanged.
 Verify with
 `cargo test -p coconsole --features json --test machine_output --locked`.
 
