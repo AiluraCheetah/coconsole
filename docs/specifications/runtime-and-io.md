@@ -496,8 +496,9 @@ noninteractive through `Console::with_interactive(false)` is
 noninteractive regardless of the injected terminal snapshot — detection
 never decides this — and every facade is interactive by default.
 A noninteractive `read_line` refuses before the source is touched
-with the classified unavailable-input outcome (D44; maintainer decision
-via the stage coordinator, 2026-12-11): an `std::io::Error` of kind
+with the classified unavailable-input outcome (D44; [ADR-28](../decisions/ADR-28.md),
+maintainer decision via the stage coordinator, 2026-12-11): an
+`std::io::Error` of kind
 `Unsupported` carrying the fixed message
 `input unavailable: noninteractive mode`, pinned by the
 `noninteractive` tests. The read keeps its `io::Result` signature; no
