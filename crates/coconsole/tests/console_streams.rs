@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use coconsole::{Console, ConsoleInput, Streams};
+use coconsole::{Console, ConsoleInput, MessageLevel, Streams};
 use coconsole_test_support::{BlockingReader, SharedBuffer, complete_within};
 
 /// A source that is not a `std::io::BufRead`: it proves the input
@@ -228,4 +228,119 @@ fn a_panicked_worker_is_not_mistaken_for_a_timeout() {
     // bounding must fail loudly, not surface as the same `None` a
     // genuine deadline produces.
     let _ = complete_within(Duration::from_secs(5), || panic!("worker boom"));
+}
+
+/// Builds a `Console` over injected streams and returns the handles
+/// the test keeps to observe the stdout/stderr roles separately.
+fn injected_console() -> (Console, SharedBuffer, SharedBuffer) {
+    let stdout = SharedBuffer::new();
+    let stderr = SharedBuffer::new();
+    let console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        stdout.clone(),
+        stderr.clone(),
+    ));
+    (console, stdout, stderr)
+}
+
+// Text messages (06.05, #14): every level is a diagnostic, so in text
+// mode info, warning and error all route to stderr — never stdout,
+// which is reserved for primary results — and stdout stays empty.
+
+#[test]
+fn info_messages_route_to_stderr_not_stdout() {
+    let (mut console, stdout, stderr) = injected_console();
+
+    console.info("ready").unwrap();
+
+    assert_eq!(stderr.text(), "ready\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn warning_messages_route_to_stderr_not_stdout() {
+    let (mut console, stdout, stderr) = injected_console();
+
+    console.warning("careful").unwrap();
+
+    assert_eq!(stderr.text(), "careful\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn error_messages_route_to_stderr_not_stdout() {
+    let (mut console, stdout, stderr) = injected_console();
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "boom\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn the_level_entry_point_routes_every_level_to_stderr() {
+    let (mut console, stdout, stderr) = injected_console();
+
+    console.message(MessageLevel::Info, "note").unwrap();
+    console.message(MessageLevel::Warning, "heads up").unwrap();
+    console.message(MessageLevel::Error, "broken").unwrap();
+
+    assert_eq!(stderr.text(), "note\nheads up\nbroken\n");
+    assert_eq!(stdout.text(), "");
+}
+
+// Message termination (06.05 owns it): a message ends with exactly
+// one `\n` — added when missing, never doubled when present.
+
+#[test]
+fn a_message_without_a_newline_is_terminated_once() {
+    let (mut console, _stdout, stderr) = injected_console();
+
+    console.info("ready").unwrap();
+
+    assert_eq!(stderr.text(), "ready\n");
+}
+
+#[test]
+fn a_message_with_a_newline_is_not_terminated_twice() {
+    let (mut console, _stdout, stderr) = injected_console();
+
+    console.warning("careful\n").unwrap();
+
+    assert_eq!(stderr.text(), "careful\n");
+}
+
+#[test]
+fn interior_newlines_survive_and_only_the_end_is_terminated() {
+    let (mut console, _stdout, stderr) = injected_console();
+
+    console.error("failed\ncause").unwrap();
+
+    assert_eq!(stderr.text(), "failed\ncause\n");
+}
+
+#[test]
+fn an_empty_message_is_a_single_newline() {
+    // The same policy the pipeline applies to an empty primary or
+    // secondary diagnostic: one terminated (blank) line, never silence
+    // that would leave the next output sharing the line.
+    let (mut console, stdout, stderr) = injected_console();
+
+    console.info("").unwrap();
+
+    assert_eq!(stderr.text(), "\n");
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn message_write_failures_propagate_the_io_error_unchanged() {
+    let mut console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        Vec::new(),
+        FailingWriter,
+    ));
+
+    let error = console.error("boom").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert!(error.to_string().contains("injected write failure"));
 }

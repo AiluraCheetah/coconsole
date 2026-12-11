@@ -25,6 +25,7 @@ use coconsole_core::{
     outcome::{CommandOutcome, CommandResult},
 };
 
+use crate::console::MessageLevel;
 use crate::execution::SyncOutcome;
 
 /// Normalizes native return types by their Rust identity without comparing
@@ -168,6 +169,42 @@ fn phase_label(phase: LifecyclePhase) -> &'static str {
     }
 }
 
+/// Writes `text` to a diagnostics sink with exactly one trailing
+/// `\n`: added when missing, never doubled when present, so an empty
+/// text is a single blank line and interior bytes pass unchanged.
+///
+/// This is the message-termination policy (06.05); it belongs to the
+/// pipeline so `Console` messages and the pipeline's own primary and
+/// secondary diagnostics terminate identically. It does not cover
+/// native returns, whose termination is a separate policy (06.08).
+fn write_terminated_message(stderr: &mut impl Write, text: &str) -> io::Result<()> {
+    stderr.write_all(text.as_bytes())?;
+    if !text.ends_with('\n') {
+        stderr.write_all(b"\n")?;
+    }
+    Ok(())
+}
+
+/// Routes one text message by level and writes it, terminated once,
+/// to the diagnostics sink (06.05, SPEC-16 routing table).
+///
+/// In text mode every level is a diagnostic, so info, warning and
+/// error all land on stderr, whatever the invocation result; the
+/// primary-results sink is never touched. Machine-mode disposition
+/// (folding into the versioned error document) is recorded in the
+/// SPEC-16 table and implemented with 06.13, alongside the mode API
+/// that selects it — there is no mode to switch on yet.
+pub(crate) fn write_text_message(
+    stderr: &mut impl Write,
+    level: MessageLevel,
+    text: &str,
+) -> io::Result<()> {
+    match level {
+        MessageLevel::Info | MessageLevel::Warning | MessageLevel::Error => {}
+    }
+    write_terminated_message(stderr, text)
+}
+
 /// Writes a native primary outcome plus any secondary after/finally
 /// failures, and chooses the process status.
 ///
@@ -198,21 +235,17 @@ pub(crate) fn render_text_with_secondary(
         }
         CommandOutcome::ExplicitExit(code) => Ok(code),
         CommandOutcome::Failure(error) => {
-            stderr.write_all(error.message().as_bytes())?;
-            if !error.message().ends_with('\n') {
-                stderr.write_all(b"\n")?;
-            }
+            write_terminated_message(stderr, error.message())?;
             portable_exit_code(error.exit_code())
         }
     };
     for failure in secondary {
-        let message = failure.error().message();
-        stderr.write_all(
-            format!("{} hook failure: {message}", phase_label(failure.phase())).as_bytes(),
-        )?;
-        if !message.ends_with('\n') {
-            stderr.write_all(b"\n")?;
-        }
+        let line = format!(
+            "{} hook failure: {}",
+            phase_label(failure.phase()),
+            failure.error().message()
+        );
+        write_terminated_message(stderr, &line)?;
     }
     if !primary_is_failure && let Some(first) = secondary.first() {
         code = portable_exit_code(first.error().exit_code());
@@ -489,6 +522,27 @@ mod tests {
         assert_eq!(code, ExitCode::from(2));
         assert!(out.is_empty());
         assert_eq!(String::from_utf8(err).unwrap(), "bad argument\n");
+    }
+
+    #[test]
+    fn text_messages_route_every_level_to_the_diagnostics_sink_terminated_once() {
+        // The 06.05 routing table, text column: info, warning and
+        // error are all diagnostics, so the helper writes each level
+        // to the diagnostics sink it is handed, terminated exactly
+        // once (added when missing, kept when present).
+        for level in [
+            MessageLevel::Info,
+            MessageLevel::Warning,
+            MessageLevel::Error,
+        ] {
+            let mut stderr: Vec<u8> = Vec::new();
+            write_text_message(&mut stderr, level, "note").unwrap();
+            assert_eq!(String::from_utf8(stderr).unwrap(), "note\n", "{level:?}");
+
+            let mut stderr: Vec<u8> = Vec::new();
+            write_text_message(&mut stderr, level, "note\n").unwrap();
+            assert_eq!(String::from_utf8(stderr).unwrap(), "note\n", "{level:?}");
+        }
     }
 
     #[test]

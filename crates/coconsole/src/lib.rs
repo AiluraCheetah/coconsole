@@ -46,7 +46,7 @@ pub use coconsole_container::{
 };
 pub use coconsole_macros::console;
 pub use composition_error::CompositionError;
-pub use console::{Console, ConsoleInput, Streams};
+pub use console::{Console, ConsoleInput, MessageLevel, Streams};
 pub use execution::{Confirmer, run_planned};
 
 mod application;
