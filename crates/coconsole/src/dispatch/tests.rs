@@ -39,6 +39,48 @@ fn take_calls() -> Vec<&'static str> {
     CALLS.with(|calls| core::mem::take(&mut *calls.borrow_mut()))
 }
 
+fn sync_dispatch<'a>(
+    context: &'a mut ExecutionContext,
+    input: &'a Invocation,
+    globals: Option<&'a GlobalFlags>,
+    services: Option<&'a FrozenServices>,
+    hooks: Option<&'a HookSet>,
+    sync_adapter: Option<SyncAdapter>,
+    mode_rejection: Option<String>,
+) -> SyncDispatch<'a> {
+    SyncDispatch {
+        context,
+        input,
+        globals,
+        services,
+        hooks,
+        sync_adapter,
+        mode_rejection,
+        output_mode: crate::text_output::OutputMode::Text,
+    }
+}
+
+fn async_dispatch<'a>(
+    context: &'a mut ExecutionContext,
+    input: &'a Invocation,
+    globals: Option<&'a GlobalFlags>,
+    services: Option<&'a FrozenServices>,
+    hooks: Option<&'a HookSet>,
+    sync_adapter: Option<SyncAdapter>,
+    async_adapter: Option<AsyncAdapter>,
+) -> AsyncDispatch<'a> {
+    AsyncDispatch {
+        context,
+        input,
+        globals,
+        services,
+        hooks,
+        sync_adapter,
+        async_adapter,
+        output_mode: crate::text_output::OutputMode::Text,
+    }
+}
+
 fn ok_sync(
     _input: &Invocation,
     _bound: Option<Box<dyn Any>>,
@@ -248,16 +290,15 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes() {
     })
     .unwrap();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: Some(&flags),
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(ok_sync),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    })
+    let error = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        Some(&flags),
+        None,
+        Some(&hooks),
+        Some(ok_sync),
+        None,
+    ))
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
@@ -299,16 +340,15 @@ fn globals_binding_failure_runs_no_after_hooks_but_finalizes_async() {
     })
     .unwrap();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
-    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: Some(&flags),
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(record_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let (primary, secondary) = complete(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        Some(&flags),
+        None,
+        Some(&hooks),
+        None,
+        Some(record_async_handler),
+    )));
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "bind failed");
     assert!(secondary.is_empty());
@@ -325,16 +365,15 @@ fn globals_binding_failure_precedes_missing_sync_adapter() {
     let flags = generated_globals(&[], bind_fails);
     let hooks = sync_finally_set();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: Some(&flags),
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    })
+    let error = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        Some(&flags),
+        None,
+        Some(&hooks),
+        None,
+        None,
+    ))
     .0
     .unwrap_err();
     assert_eq!(error.message(), "bind failed");
@@ -347,16 +386,15 @@ fn missing_sync_adapter_finalizes() {
     let input = Invocation::default();
     let hooks = sync_finally_set();
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
-    let error = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    })
+    let error = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        None,
+    ))
     .0
     .unwrap_err();
     assert!(
@@ -629,16 +667,15 @@ fn pre_cancelled_invocation_skips_before_hooks_and_handler_but_finalizes() {
     context.cancellation_token().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(record_sync_handler),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    });
+    let (primary, secondary) = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        Some(record_sync_handler),
+        None,
+    ));
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
@@ -653,16 +690,15 @@ fn before_hook_cancellation_skips_handler_but_finalizes() {
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Sync);
     let hooks = before_and_finally_set(cancelling_sync_before as SyncHookAdapter);
 
-    let (primary, _secondary) = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(record_sync_handler),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    });
+    let (primary, _secondary) = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        Some(record_sync_handler),
+        None,
+    ));
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
@@ -676,16 +712,15 @@ fn async_handler_wakes_on_cancellation_during_await_and_drops_its_guard() {
     let mut context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     let source = context.cancellation_token();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
-    let mut future = Box::pin(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(cancelling_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let mut future = Box::pin(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        Some(cancelling_async_handler),
+    )));
 
     let mut waker_context = Context::from_waker(Waker::noop());
     assert!(matches!(
@@ -728,16 +763,15 @@ fn pre_cancelled_async_invocation_skips_before_hooks_and_handler_but_finalizes()
     context.cancellation_token().cancel();
     let hooks = before_and_finally_set(record_sync_before as SyncHookAdapter);
 
-    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(record_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let (primary, secondary) = complete(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        Some(record_async_handler),
+    )));
 
     let error = primary.unwrap_err();
     assert_eq!(error.message(), "invocation cancelled");
@@ -785,16 +819,15 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_sync() {
     assert!(context.set_phase(LifecyclePhase::After));
     let hooks = before_after_finally_set();
 
-    let (primary, secondary) = invoke(SyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: Some(record_sync_handler),
-        mode_rejection: None,
-        output_mode: crate::text_output::OutputMode::Text,
-    });
+    let (primary, secondary) = invoke(sync_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        Some(record_sync_handler),
+        None,
+    ));
 
     let error = primary.unwrap_err();
     assert_eq!(
@@ -814,16 +847,15 @@ fn failed_handler_phase_transition_is_primary_and_still_finalizes_async() {
     assert!(context.set_phase(LifecyclePhase::After));
     let hooks = before_after_finally_set();
 
-    let (primary, secondary) = complete(invoke_async(AsyncDispatch {
-        context: &mut context,
-        input: &input,
-        globals: None,
-        services: None,
-        hooks: Some(&hooks),
-        sync_adapter: None,
-        async_adapter: Some(record_async_handler),
-        output_mode: crate::text_output::OutputMode::Text,
-    }));
+    let (primary, secondary) = complete(invoke_async(async_dispatch(
+        &mut context,
+        &input,
+        None,
+        None,
+        Some(&hooks),
+        None,
+        Some(record_async_handler),
+    )));
 
     let error = primary.unwrap_err();
     assert_eq!(
