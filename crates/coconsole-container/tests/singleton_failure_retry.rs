@@ -24,7 +24,6 @@
 use std::any::Any;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
 
 use coconsole_container::{
     ConstructorMode, ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor,
@@ -42,130 +41,10 @@ struct RetryCache(usize);
 
 type BuildResult = Result<RetryCache, &'static str>;
 
-/// Deterministic owner/waiter rendezvous (same protocol as the erased
-/// recovery tests): attempt 1 blocks until the test releases it, so the
-/// competing callers are queued on the singleton slot while it runs.
-struct Gate {
-    state: std::sync::Mutex<GateState>,
-    changed: std::sync::Condvar,
-}
-
-#[derive(Clone, Copy)]
-struct GateState {
-    owner_blocked: bool,
-    waiters_ready: usize,
-    released: bool,
-}
-
-impl Gate {
-    const fn new() -> Self {
-        Self {
-            state: std::sync::Mutex::new(GateState {
-                owner_blocked: false,
-                waiters_ready: 0,
-                released: false,
-            }),
-            changed: std::sync::Condvar::new(),
-        }
-    }
-
-    fn reset(&self) {
-        *self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner()) = GateState {
-            owner_blocked: false,
-            waiters_ready: 0,
-            released: false,
-        };
-    }
-
-    fn owner_block(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.owner_blocked = true;
-        self.changed.notify_all();
-        while !state.released {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn wait_owner_blocked(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        while !state.owner_blocked {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn waiter_ready(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.waiters_ready += 1;
-        self.changed.notify_all();
-    }
-
-    fn wait_waiters_ready(&self, count: usize) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        while state.waiters_ready < count {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn release(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.released = true;
-        self.changed.notify_all();
-    }
-}
+mod common;
+use common::{gate::Gate, run_bounded};
 
 static GATE: Gate = Gate::new();
-
-/// Upper bound for one concurrent scenario.
-///
-/// The rendezvous completes in microseconds, so the bound never fires on a
-/// healthy run; it only turns a hypothetical deadlock into an explicit test
-/// failure. On expiry the scenario thread is detached: it owns everything it
-/// touches, so the panic is sound and the process can still exit.
-const SCENARIO_BOUND: Duration = Duration::from_secs(10);
-
-fn run_bounded<R: Send + 'static>(scenario: impl FnOnce() -> R + Send + 'static) -> R {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let handle = std::thread::spawn(move || {
-        let _ = sender.send(scenario());
-    });
-    match receiver.recv_timeout(SCENARIO_BOUND) {
-        Ok(value) => {
-            handle.join().expect("scenario thread finished");
-            value
-        }
-        Err(_) => panic!(
-            "concurrent scenario did not finish within {SCENARIO_BOUND:?}: \
-             an owner or waiter is stuck (possible deadlock)"
-        ),
-    }
-}
 
 fn build_retry_cache() -> BuildResult {
     let attempt = BUILDS.fetch_add(1, Ordering::SeqCst) + 1;

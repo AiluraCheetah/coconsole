@@ -3,6 +3,9 @@
 //! The descriptor contract compiles and can be inspected without executing
 //! constructor code.
 
+mod common;
+use common::required_dep;
+
 use std::any::{Any, TypeId};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash as _, Hasher as _};
@@ -71,11 +74,7 @@ fn async_shared_descriptor_distinguishes_dependency_requirements() {
     const DB_ID: ServiceIdentity<Database> = ServiceIdentity::new("database");
     const CACHE_ID: ServiceIdentity<Arc<Cache>> = ServiceIdentity::new("cache");
     const DEPS: &[DependencyRequest] = &[
-        DependencyRequest::required_typed(
-            DB_ID.as_ref(),
-            TypeId::of::<Database>(),
-            coconsole_container::DependencyOwnership::Owned,
-        ),
+        required_dep(DB_ID.as_ref(), TypeId::of::<Database>()),
         DependencyRequest::optional_typed(
             ServiceIdentity::<String>::new("feature-flag").as_ref(),
             TypeId::of::<String>(),

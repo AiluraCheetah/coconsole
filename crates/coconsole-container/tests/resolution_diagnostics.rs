@@ -10,6 +10,10 @@ use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod common;
+use common::required_dep;
+use common::{OuterError, RootCause};
+
 use coconsole_container::{
     ConstructorMode, DependencyGraphError, DependencyOwnership, DependencyRequest,
     ErasedConstructorError, ErasedInvokeError, FrozenServices, GeneratedBinding, ResolveError,
@@ -23,32 +27,6 @@ struct A;
 struct B;
 #[derive(Debug)]
 struct Local;
-
-#[derive(Debug)]
-struct RootCause;
-
-impl core::fmt::Display for RootCause {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str("root cause")
-    }
-}
-
-impl Error for RootCause {}
-
-#[derive(Debug)]
-struct OuterError(RootCause);
-
-impl core::fmt::Display for OuterError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str("outer failure")
-    }
-}
-
-impl Error for OuterError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(&self.0)
-    }
-}
 
 fn chain_messages(error: &(dyn Error + 'static)) -> Vec<String> {
     let mut messages = Vec::new();
@@ -72,10 +50,9 @@ fn build_outer() -> Result<Local, OuterError> {
 fn missing_dependency_names_service_and_dependency_at_graph_and_runtime() {
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
-    const B_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+    const B_DEPS: &[DependencyRequest] = &[required_dep(
         ServiceIdentityRef::new("missing"),
         TypeId::of::<A>(),
-        DependencyOwnership::Owned,
     )];
 
     let mut services = Services::new();
@@ -253,11 +230,7 @@ fn incompatible_dependency_diagnostics_attribute_both_sides() {
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
 
     // Registered type identity differs from the declared request.
-    const TYPE_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        A_ID.as_ref(),
-        TypeId::of::<Other>(),
-        DependencyOwnership::Owned,
-    )];
+    const TYPE_DEPS: &[DependencyRequest] = &[required_dep(A_ID.as_ref(), TypeId::of::<Other>())];
     let mut services = Services::new();
     services
         .register(ServiceDescriptor::generated(
@@ -358,11 +331,8 @@ fn sync_to_async_chain_renders_the_attributable_path() {
         TypeId::of::<S2>(),
         DependencyOwnership::Owned,
     )];
-    const S2_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        ASYNC_ID.as_ref(),
-        TypeId::of::<AsyncTarget>(),
-        DependencyOwnership::Owned,
-    )];
+    const S2_DEPS: &[DependencyRequest] =
+        &[required_dep(ASYNC_ID.as_ref(), TypeId::of::<AsyncTarget>())];
 
     let mut services = Services::new();
     services
@@ -628,11 +598,7 @@ struct DepB;
 
 const DEP_A_ID: ServiceIdentity<DepA> = ServiceIdentity::new("a");
 const DEP_B_ID: ServiceIdentity<DepB> = ServiceIdentity::new("b");
-const DEP_B_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-    DEP_A_ID.as_ref(),
-    TypeId::of::<DepA>(),
-    DependencyOwnership::Owned,
-)];
+const DEP_B_DEPS: &[DependencyRequest] = &[required_dep(DEP_A_ID.as_ref(), TypeId::of::<DepA>())];
 
 fn erase_dep_a(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {
     let boxed: Box<dyn Error + Send + Sync> = Box::new(OuterError(RootCause));

@@ -4,7 +4,7 @@ use std::{
     any::Any,
     error::Error,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -111,106 +111,8 @@ fn erased_transient_constructs_each_time_and_singleton_shares_the_typed_cache() 
 static RETRY_BUILDS: AtomicUsize = AtomicUsize::new(0);
 static PANIC_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
-/// Deterministic owner/waiter rendezvous for the recovery tests.
-///
-/// The build owner blocks until the test signals that a waiter thread is
-/// entering resolution, so the waiter reaches the singleton wait path while
-/// the owner is still building; releasing the owner then proves the blocked
-/// waiter wakes and obtains the recovered instance. No sleeps.
-struct Gate {
-    state: Mutex<GateState>,
-    changed: Condvar,
-}
-
-#[derive(Clone, Copy)]
-struct GateState {
-    owner_blocked: bool,
-    waiter_ready: bool,
-    released: bool,
-}
-
-impl Gate {
-    const fn new() -> Self {
-        Self {
-            state: Mutex::new(GateState {
-                owner_blocked: false,
-                waiter_ready: false,
-                released: false,
-            }),
-            changed: Condvar::new(),
-        }
-    }
-
-    fn reset(&self) {
-        *self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner()) = GateState {
-            owner_blocked: false,
-            waiter_ready: false,
-            released: false,
-        };
-    }
-
-    fn owner_block(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.owner_blocked = true;
-        self.changed.notify_all();
-        while !state.released {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn wait_owner_blocked(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        while !state.owner_blocked {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn waiter_ready(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.waiter_ready = true;
-        self.changed.notify_all();
-    }
-
-    fn wait_waiter_ready(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        while !state.waiter_ready {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(|poison| poison.into_inner());
-        }
-    }
-
-    fn release(&self) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        state.released = true;
-        self.changed.notify_all();
-    }
-}
+mod common;
+use common::{OuterError, RootCause, gate::Gate};
 
 static GATE: Gate = Gate::new();
 
@@ -294,7 +196,7 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
             GATE.waiter_ready();
             registry.resolve_singleton_erased(RETRY_ID)
         });
-        GATE.wait_waiter_ready();
+        GATE.wait_waiters_ready(1);
         GATE.release();
         vec![owner.join().unwrap(), waiter.join().unwrap()]
     });
@@ -321,7 +223,7 @@ fn erased_singleton_retries_after_owner_failure_and_panic() {
             GATE.waiter_ready();
             registry.resolve_singleton_erased(PANIC_ID)
         });
-        GATE.wait_waiter_ready();
+        GATE.wait_waiters_ready(1);
         GATE.release();
         (
             owner.join().is_err(),
@@ -366,32 +268,6 @@ fn erased_string_failure_payload_keeps_its_message() {
         erased.source().is_none(),
         "string payload carries no source"
     );
-}
-
-#[derive(Debug)]
-struct RootCause;
-
-impl core::fmt::Display for RootCause {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str("root cause")
-    }
-}
-
-impl Error for RootCause {}
-
-#[derive(Debug)]
-struct OuterError(RootCause);
-
-impl core::fmt::Display for OuterError {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        formatter.write_str("outer failure")
-    }
-}
-
-impl Error for OuterError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(&self.0)
-    }
 }
 
 fn erase_boxed_failure(_services: &FrozenServices) -> Result<Box<dyn Any>, ErasedInvokeError> {

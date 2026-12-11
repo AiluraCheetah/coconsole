@@ -1,5 +1,8 @@
 //! Freeze semantics for the service registry.
 
+mod common;
+use common::required_dep;
+
 use std::any::TypeId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -29,11 +32,7 @@ fn freeze_seals_lookups_and_preserves_the_same_descriptors_without_running_const
 
     const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
     const DB_ID: ServiceIdentity<Db> = ServiceIdentity::new("db");
-    const DB_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        CACHE_ID.as_ref(),
-        TypeId::of::<Cache>(),
-        coconsole_container::DependencyOwnership::Owned,
-    )];
+    const DB_DEPS: &[DependencyRequest] = &[required_dep(CACHE_ID.as_ref(), TypeId::of::<Cache>())];
 
     let cache = ServiceDescriptor::generated(
         CACHE_ID,

@@ -143,6 +143,9 @@ fn registry() -> FrozenServices {
     services.freeze()
 }
 
+mod common;
+use common::required_dep;
+
 fn poll<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
     future
         .as_mut()
@@ -421,12 +424,10 @@ fn async_services_resolve_async_dependencies_transitively() {
             .with_erased_async_invoker(erase_async_transient as ErasedAsyncServiceInvoker),
         )
         .unwrap();
-    const DEPS: &[coconsole_container::DependencyRequest] =
-        &[coconsole_container::DependencyRequest::required_typed(
-            ASYNC_TRANSIENT_ID.as_ref(),
-            std::any::TypeId::of::<Local>(),
-            coconsole_container::DependencyOwnership::Owned,
-        )];
+    const DEPS: &[coconsole_container::DependencyRequest] = &[required_dep(
+        ASYNC_TRANSIENT_ID.as_ref(),
+        std::any::TypeId::of::<Local>(),
+    )];
     services
         .register(
             ServiceDescriptor::generated(

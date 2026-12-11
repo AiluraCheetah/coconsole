@@ -1,5 +1,8 @@
 //! Static declared dependency graph projection.
 
+mod common;
+use common::required_dep;
+
 use std::any::TypeId;
 use std::future::Future;
 use std::pin::Pin;
@@ -36,11 +39,7 @@ fn mixed_graph_preserves_identity_ownership_edges_and_absence() {
     const CACHE: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
     const FLAG: ServiceIdentity<i32> = ServiceIdentity::new("flag");
     const DEPS: &[DependencyRequest] = &[
-        DependencyRequest::required_typed(
-            DB.as_ref(),
-            TypeId::of::<Db>(),
-            coconsole_container::DependencyOwnership::Owned,
-        ),
+        required_dep(DB.as_ref(), TypeId::of::<Db>()),
         DependencyRequest::optional_typed(
             FLAG.as_ref(),
             TypeId::of::<i32>(),
@@ -152,11 +151,10 @@ fn missing_required_target_is_rejected() {
 
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
-    // The b service requires "missing", which is not registered.
-    const B_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+    // b requires "missing", which is not registered
+    const B_DEPS: &[DependencyRequest] = &[required_dep(
         ServiceIdentityRef::new("missing"),
         TypeId::of::<A>(),
-        coconsole_container::DependencyOwnership::Owned,
     )];
 
     let mut services = Services::new();
@@ -273,11 +271,7 @@ fn sync_sync_async_precise_failing_path() {
     const IA: ServiceIdentity<A> = ServiceIdentity::new("a");
     const ROOT_ID: ServiceIdentity<S1> = ServiceIdentity::new("root");
 
-    const S2_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        IA.as_ref(),
-        TypeId::of::<A>(),
-        coconsole_container::DependencyOwnership::Owned,
-    )];
+    const S2_DEPS: &[DependencyRequest] = &[required_dep(IA.as_ref(), TypeId::of::<A>())];
     const ROOT_DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
         I2.as_ref(),
         TypeId::of::<S2>(),
@@ -339,11 +333,7 @@ fn successful_mixed_graph_validates() {
     }
     const DB_ID: ServiceIdentity<Db> = ServiceIdentity::new("db");
     const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
-    const DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
-        DB_ID.as_ref(),
-        TypeId::of::<Db>(),
-        coconsole_container::DependencyOwnership::Owned,
-    )];
+    const DEPS: &[DependencyRequest] = &[required_dep(DB_ID.as_ref(), TypeId::of::<Db>())];
     let mut services = Services::new();
     services
         .register(ServiceDescriptor::generated(

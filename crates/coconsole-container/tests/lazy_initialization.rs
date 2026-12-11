@@ -5,13 +5,16 @@
 //! reachable dependencies; an unused branch and an absent optional stay
 //! untouched.
 
+mod common;
+use common::{required_dep, shared_dep};
+
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole_container::{
-    ConstructorMode, DependencyOwnership, DependencyRequest, ServiceDescriptor, ServiceIdentity,
-    ServiceIdentityRef, ServiceLifetime, Services,
+    ConstructorMode, DependencyOwnership, DependencyRequest, FrozenServices, ServiceDescriptor,
+    ServiceIdentity, ServiceIdentityRef, ServiceLifetime, Services,
 };
 
 struct Left;
@@ -76,15 +79,13 @@ const UNUSED_ID: ServiceIdentity<Unused> = ServiceIdentity::new("unused");
 const OPTIONAL_ID: ServiceIdentity<OptionalDep> = ServiceIdentity::new("optional");
 
 const ROOT_DEPS: &[DependencyRequest] = &[
-    DependencyRequest::required_typed(
+    required_dep(
         ServiceIdentityRef::new("left"),
         std::any::TypeId::of::<Left>(),
-        DependencyOwnership::Owned,
     ),
-    DependencyRequest::required_typed(
+    shared_dep(
         ServiceIdentityRef::new("right"),
         std::any::TypeId::of::<Right>(),
-        DependencyOwnership::Shared,
     ),
     DependencyRequest::optional_typed(
         ServiceIdentityRef::new("optional"),
@@ -93,11 +94,7 @@ const ROOT_DEPS: &[DependencyRequest] = &[
     ),
 ];
 
-#[test]
-fn registration_freeze_and_validation_construct_nothing() {
-    let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    reset();
-
+fn lazy_services() -> FrozenServices {
     let mut services = Services::new();
     services
         .register(ServiceDescriptor::generated(
@@ -136,7 +133,15 @@ fn registration_freeze_and_validation_construct_nothing() {
         ))
         .unwrap();
 
-    let registry = services.freeze();
+    services.freeze()
+}
+
+#[test]
+fn registration_freeze_and_validation_construct_nothing() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    reset();
+
+    let registry = lazy_services();
     assert!(registry.validate().is_ok());
 
     assert_eq!(LEFT_BUILDS.load(Ordering::SeqCst), 0);
@@ -150,44 +155,7 @@ fn resolving_reachable_dependencies_constructs_only_them() {
     let _guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     reset();
 
-    let mut services = Services::new();
-    services
-        .register(ServiceDescriptor::generated(
-            LEFT_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            &[],
-            build_left as fn() -> Left,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            RIGHT_ID,
-            ServiceLifetime::Singleton,
-            ConstructorMode::Sync,
-            &[],
-            build_right as fn() -> Right,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            UNUSED_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            &[],
-            build_unused as fn() -> Unused,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            ROOT_ID,
-            ServiceLifetime::Singleton,
-            ConstructorMode::Sync,
-            ROOT_DEPS,
-            build_root_entry as fn(&coconsole_container::FrozenServices) -> Root,
-        ))
-        .unwrap();
-    let registry = services.freeze();
+    let registry = lazy_services();
     registry.validate().unwrap();
 
     // Absent optional resolves to None without construction.
