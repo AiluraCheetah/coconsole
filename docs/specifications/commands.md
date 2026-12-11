@@ -181,7 +181,7 @@ default validation remain binding concerns. Root/subcommand coexistence stays
 outside this slice.
 
 For a hierarchical application, define a single flag-only `#[derive(Args)]`
-group and add `#[coconsole::console(globals = GlobalFlags)]` to the root
+group and add `#[coconsole::cli(globals = GlobalFlags)]` to the root
 registration function in `console.rs`. Use the existing
 `Commands::compose(console::register)` path. A command can opt in to the typed
 group with a single `#[globals] flags: GlobalFlags` parameter; its other inputs

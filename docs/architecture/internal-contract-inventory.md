@@ -29,7 +29,7 @@ re-exported (`:81-126`) plus 11 defined locally (`:128-294`).
 
 Resolver: `facade_path` (`crates/coconsole-macros/src/support.rs:118`)
 builds the (possibly aliased) absolute facade path. Callers:
-`command.rs:42,206`, `console.rs:48`, `derive_args.rs:69`,
+`command.rs:42,206`, `cli.rs:48`, `derive_args.rs:69`,
 `hook.rs:58`, `service.rs:113`, `container.rs:132,268,289,320`.
 
 | Macro (file) | Emitted `__internal` symbols |
@@ -37,7 +37,7 @@ builds the (possibly aliased) absolute facade path. Callers:
 | `#[command]` (`command.rs:63,86-87,123-124`; `descriptor.rs:55-61`) | `CommandMetadata`, `CommandIdentity`/`CommandName`/`SchemaVersion`, `PublicInput`, `CommandDescriptor`, `generated_command`, `SyncCommand`/`AsyncCommand`, `SyncInvoker`/`AsyncInvoker`, `CommandDeclaration`; struct reuse (`command.rs:213-214`): `generated_registration` |
 | `#[derive(Args)]` (`derive_args.rs:80-91`; `inputs.rs:317-394`; `inputs/bind_impl.rs:28-184`) | `GlobalFlags`, `generated_globals`, `ArgumentGroup`, `generated_args`; `InputKind`, `ShortFlag`, `FlagRules`, `FlagMode`, `Validation`, `CommandName`, `PublicInput::new`, `validate_flag_rules`, `input_conflicts_with_previous`; `CommandError`, `FlagInput`, `required_positional`, `flag_switch`, `required/optional/defaulted_flag`, `repeatable/optional_repeatable/defaulted_repeatable_flag` |
 | Handler adapter (`inputs.rs:493-535,607,642-707`) | `ServiceIdentity`, `resolve_service_error`, `erase_trait_resolution_error`, `missing_service_registry`, `take_globals`, `validate_sync_handler`, `Invocation`, `FrozenServices`, `CancellationToken`, `invoke_native` (`:707`), `invoke_native_async` (`:684`). Adapter signatures are spelled inline, **not** via the `SyncAdapter`/`AsyncAdapter` type names |
-| `#[console]` (`console.rs:53`) | `declare_console_globals` |
+| `#[cli]` (`cli.rs:53`) | `declare_console_globals` |
 | `#[before/after/finally]` (`hook.rs:83-153,220-316,465`) | `HookKind`, `HookMetadata`, `SyncHook`/`AsyncHook`, `HookDeclaration`, `SyncInvoker`/`AsyncInvoker`, `HookDescriptor`, `generated_hook`, `ExecutionMode`, `ServiceIdentity`, `resolve_service_error`, `erase_trait_resolution_error`, `missing_service_registry`, `FrozenServices`, `CancellationToken`, `validate_sync_handler`, `CommandError` |
 | `#[service]`/`#[singleton]` (`service.rs:127-645`) | `DependencyOwnership`, `DependencyRequest`, `ServiceIdentity`, `ConstructorMode`, `erase_trait_resolution_error`, `ErasedInvokeError`, `erase_dependency_error`, `TypedInvokeError`, `ErasedErrorValue`, `Typed[Async]ServiceInvoker`, `Erased[Async]ServiceInvoker`, `CaptureConstructorFailure`, `ConstructorFailureValue`, `erase_binding`, `erase_binding_async`, `erase_binding_none`, `ResolveError`, `ServiceDescriptor`, `ServiceLifetime`, `generated_binding[_with_async]`, `EraseErrorMessage/Payload` |
 | `#[services]`/`#[commands]`/`#[hooks]`/`app!`/`compose_*` (`container.rs:132-382`) | **No `__internal` emission** — public facade paths only (`#facade::Services`, `#facade::Commands`, `#facade::Hooks`, `compose_services!`/`compose_hooks!`) |
