@@ -60,3 +60,12 @@ workspace checks per `docs/quality.md`.
 - L7: Native assess over `3e3f57c..HEAD` (committed-only): risk
   `medium`, `review_due=false` (`under_budget`, executable test
   change). No review started; boundary stays pending per RDD.
+- L8: Draft PR #34 opened from fork branch
+  `AiluraCheetah/test-internal-contract-inventory` (renamed from the
+  Orca worktree branch for branch-naming compliance; pushed to the
+  `AiluraCheetah` fork, upstream push denied 403). PR labels
+  (`type:task`, `complexity:medium`) could not be applied:
+  `AiluraCheetah` lacks upstream label permission. Checks on the
+  draft head: Socket pending, policy/triage skipping. Maintainer
+  next: set issue `status:ready`, apply the two PR labels, then
+  mark PR ready and re-verify checks on that SHA.
