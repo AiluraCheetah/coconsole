@@ -1,5 +1,5 @@
 pub struct Watts(u32);
-pub type Reply = u32;
+pub type Reply = String;
 
 mod api {
     pub use ::renamed_facade::command as publish;
@@ -16,21 +16,21 @@ mod handlers {
     // The re-exported attribute preserves public access and super-relative types.
     #[publish]
     pub fn power_on(watts: super::Watts) -> super::Reply {
-        watts.0 + 1
+        (watts.0 + 1).to_string()
     }
 
     // An enabled conditional async command remains accessible at crate scope.
     #[publish]
     #[cfg_attr(all(), cfg(all()))]
     pub(crate) async fn power_off(watts: super::Watts) -> super::Reply {
-        watts.0 - 1
+        (watts.0 - 1).to_string()
     }
 
     // Restricted visibility follows the handler through its companion module.
     #[publish]
     #[cfg(any(unix, windows))]
     pub(super) fn inspect(watts: super::Watts) -> super::Reply {
-        watts.0
+        watts.0.to_string()
     }
 
     // Both private surfaces remain available from inside the defining module.

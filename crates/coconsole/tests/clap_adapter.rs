@@ -16,8 +16,8 @@ fn invocation(outcome: ParseOutcome) -> Invocation {
 }
 
 #[command]
-fn calculate(#[arg] value: u16, #[flag(short = 'j')] jobs: u16) -> u32 {
-    u32::from(value) * u32::from(jobs)
+fn calculate(#[arg] value: u16, #[flag(short = 'j')] jobs: u16) -> String {
+    (u32::from(value) * u32::from(jobs)).to_string()
 }
 
 #[derive(Args)]
@@ -106,7 +106,7 @@ fn standalone_help_and_results_use_declared_inputs() {
     let (jobs,) = calculate::COMMAND
         .__parse_flags(|name| inputs.option(name))
         .unwrap();
-    assert_eq!(calculate(value, jobs), 42);
+    assert_eq!(calculate(value, jobs), "42");
 
     // A malformed CLI produces usage, before a caller can invoke a handler.
     let error = parser.parse(["scale", "14", "--unknown"]).unwrap_err();

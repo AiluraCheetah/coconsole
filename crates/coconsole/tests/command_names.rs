@@ -6,13 +6,13 @@ use coconsole::{
 };
 
 #[command]
-fn build_project() -> &'static str {
-    "build"
+fn build_project() -> String {
+    "build".to_owned()
 }
 
 #[command]
-fn inspect_project() -> &'static str {
-    "inspect"
+fn inspect_project() -> String {
+    "inspect".to_owned()
 }
 
 fn routes<'a>(scope: &'a [CommandMetadata<'_>], token: &str) -> Result<Option<&'a str>, String> {

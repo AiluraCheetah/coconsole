@@ -606,6 +606,34 @@ rejects unsupported native return types before invoking the selected handler;
 help and version remain display-only. Panics and write failures are not
 ordinary command results. Custom output and machine framing are separate work.
 
+**Native returns and line termination (06.08, #17; P2 amendment).** The
+compatible native handler returns are `()`, `String`, `ExitCode`, and
+`Result<T, CommandError>` where `T` is one of those three; no other error
+type is compatible. A type alias behaves exactly like its underlying type
+by Rust type identity. The typed handler value reaches the output layer
+preserved, not stringified: an `ExitCode` success arrives as an explicit
+status, never as text. Compatibility is rejected at compile time at the
+generated adapter and, for erased registrations that bypass that adapter,
+by a runtime guard before the handler runs, so an unsupported shape
+never invokes the handler.
+
+Native-return termination belongs to this slice and covers the text path
+only: a non-empty `String` is written verbatim with exactly one trailing
+`\n` added only when it is missing — interior bytes and an existing
+terminator are unchanged and never doubled. `()` and an empty `String`
+write nothing, and `ExitCode` writes nothing and yields its explicit
+status. The text-mode truth-table inputs recorded for the machine-mode
+table in 06.11 are: `()` → no stdout, status 0; non-empty `String` →
+terminated text on stdout, status 0; empty `String` → no stdout, status
+0; `ExitCode(c)` → no stdout, status `c`; `Ok(T)` → the row for `T`;
+`Err(CommandError)` → the terminated diagnostic on stderr with its
+classified status; an unsupported erased shape → the unsupported-return
+diagnostic on stderr with general-failure status. Machine-mode payload
+cells for these shapes remain with 06.11/ADR-15. Verify with
+`cargo test -p coconsole --features json --test command_output --locked`,
+`cargo test -p coconsole --features json --test text_output --locked`,
+and `python3 crates/coconsole-macros/tests/run-fixtures.py`.
+
 **Single output pipeline (implemented internally, #10 / 06.02).** Every
 framework text write runs through one internal pipeline in the facade's
 `text_output` module: the dispatch result is normalized to the core
@@ -616,10 +644,10 @@ process entry point and the in-process captured entry point share every
 stage and differ only in sink binding and failure surfacing, so no second
 rendering path exists. `__internal::render_text` remains the
 generated-code entry into the rendering stage for an already-normalized
-outcome. This slice adds no public output interface: typed values
-reaching the output layer unchanged (06.08) and the typed-secret
-redaction boundary (06.16) attach at the normalization stage and are
-not implemented here. Injectable streams landed separately on the
+outcome. This slice adds no public output interface: typed native values
+reach the normalization stage preserved since 06.08 (above), and the
+typed-secret redaction boundary (06.16) attaches at the same stage and
+is not implemented here. Injectable streams landed separately on the
 `Console` facade in 06.03 without changing this pipeline's sink
 binding; wiring them into the application entry points is 06.04.
 Verify with

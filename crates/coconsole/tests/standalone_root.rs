@@ -6,8 +6,8 @@ use coconsole::{
 };
 
 #[command]
-fn sum_values(#[arg] left: i32, #[arg] right: i32) -> i64 {
-    i64::from(left) + i64::from(right)
+fn sum_values(#[arg] left: i32, #[arg] right: i32) -> String {
+    (i64::from(left) + i64::from(right)).to_string()
 }
 
 fn usage(name: &str, metadata: &CommandMetadata<'_>) -> String {
@@ -41,7 +41,7 @@ fn binds_typed_arguments_at_the_root() {
     // The first token is data, not a subcommand or a prefix naming the handler.
     assert_eq!(fixture(&["2", "40"]).unwrap(), "42");
     assert_eq!(fixture(&["-5", "3"]).unwrap(), "-2");
-    assert_eq!(sum_values(2, 40), 42);
+    assert_eq!(sum_values(2, 40), "42");
 }
 
 #[test]

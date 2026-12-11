@@ -315,25 +315,10 @@ fn natural_async_handler_panics_are_not_caught() {
     let _ = complete(execute_root_async(&app, None, ["tool"]));
 }
 
-#[test]
-fn unsupported_async_return_type_is_rejected_before_the_handler_runs() {
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    #[command]
-    async fn weird() -> u32 {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        42
-    }
-
-    let app = Application::new("tool").root(weird::COMMAND).unwrap();
-    let err = complete(execute_root_async(&app, None, ["tool"])).unwrap_err();
-    assert_eq!(err.exit_code(), 1);
-    assert!(
-        err.message().contains("unsupported handler return"),
-        "{err}"
-    );
-    assert_eq!(CALLS.load(Ordering::SeqCst), 0);
-}
+// The unsupported async `#[command]` return shape (`u32`) is now a
+// compile-time rejection under the 06.08 bound; the macro fixture
+// `invalid-returns.rs` pins it, and the erased runtime guard (handler
+// never invoked) is pinned by `command_output` and `internal_contract`.
 
 #[test]
 fn async_handler_resolves_async_singleton_through_a_trait_binding() {
