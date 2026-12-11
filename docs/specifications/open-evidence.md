@@ -89,7 +89,12 @@ macOS. Host-runtime embedding stays deferred.
 **Status:** evidence collected (experiments 01-08–01-09, consolidated in 01.16; full ordering remained open there).
 
 - hook ordering and failure propagation — recorded (SPEC-15; implemented 05.08–05.13)
-- output-commit/finalization boundary — pending; trigger: stage:06.18 (coordination slice with 05.19)
+- output-commit/finalization boundary — evidence collected per candidate
+  order (#29 spike: merged-stream traces from the current code plus an
+  isolated candidate-order model probe, consolidated in the SPEC-15 P4
+  proposal in [runtime-and-io.md](runtime-and-io.md#spec-15));
+  decision pending maintainer acceptance of that proposal (merge
+  accepts); trigger: stage:06.18 (coordination slice with 05.19)
 - real writer failures / streaming output modes — pending; trigger: ADR-15
 
 [Plan 01.08–01.09](../../plan/01-research-and-proofs-of-concept.md#substages);
@@ -105,10 +110,19 @@ Secondary-error reporting and exit-status precedence were decided in #209
 reported on stderr after the primary outcome; with no primary failure the
 first secondary fixes the exit status.
 
-**Open conflict:** early success output can be irrevocable if cleanup subsequently
-fails; output deferred until finalization may affect explicit output and streaming.
-No approved order remains between committing stdout and running finally.
-Capture both streams and the exit code for these cases before choosing a policy.
+**Open conflict (evidence collected, choice pending acceptance):** early
+success output can be irrevocable if cleanup subsequently fails; output
+deferred until finalization may affect explicit output and streaming.
+The #29 spike captured both streams and the exit code for handler
+success/failure × finally-failure, finally-failure with no primary
+error, after-hook interplay, and explicit handler output, under the
+current code and under candidate orders in an isolated model probe.
+Completed triples are identical across orders; the discriminating
+observable is commit position (bytes exposed before the finally verdict
+exists, and irrevocable in every order for explicit consumer writes).
+The SPEC-15 P4 proposal recommends retaining render-after-finalization;
+no approved order exists between committing stdout and running finally
+until that proposal is accepted.
 
 ### POC-05
 
