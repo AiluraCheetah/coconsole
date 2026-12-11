@@ -172,7 +172,7 @@ fn async_handler_wakes_during_await_and_releases_its_guard() {
         Poll::Pending => panic!("handler stayed pending after cancellation"),
     };
     // A handler returning `Err` surfaces at this layer as a returned
-    // `CommandResult` value; the output layer renders it as the error.
+    // `Result<_, CommandError>` value; the output layer renders it as the error.
     let SyncOutcome::Returned(value) = outcome.expect("executor outcome") else {
         panic!("expected the handler result to be returned");
     };

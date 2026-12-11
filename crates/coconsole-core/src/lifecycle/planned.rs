@@ -25,7 +25,6 @@
 //! facade (`coconsole::run_planned`).
 
 use crate::error::CommandError;
-use crate::outcome::CommandResult;
 
 /// Runtime-owned authorization inputs for one planned invocation.
 ///
@@ -146,7 +145,7 @@ pub fn confirmation_declined() -> CommandError {
 pub fn planned_decision<P: Plan + ?Sized>(
     plan: &P,
     authorization: Authorization,
-) -> CommandResult<PlannedDecision> {
+) -> Result<PlannedDecision, CommandError> {
     if authorization.dry_run() {
         return Ok(PlannedDecision::Simulate);
     }

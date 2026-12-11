@@ -22,9 +22,10 @@ use std::{
 use coconsole_core::{
     error::CommandError,
     lifecycle::{LifecyclePhase, SecondaryFailure},
-    outcome::{CommandOutcome, CommandResult},
+    outcome::CommandOutcome,
 };
 
+use crate::command_output::CommandOutput;
 use crate::console::MessageLevel;
 use crate::execution::SyncOutcome;
 
@@ -35,6 +36,34 @@ pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
     match native_return_renderer(value.as_ref().type_id()) {
         Some(render) => render(value),
         None => CommandOutcome::Failure(unsupported_return()),
+    }
+}
+
+/// Terminates native/custom text payloads exactly once: one trailing
+/// `\n` is added when missing, an existing terminator is never doubled,
+/// and an empty payload stays empty (silent, like `()`).
+fn terminate_once(mut text: String) -> String {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text
+}
+
+/// Normalization stage for a custom [`CommandOutput`] value on the text
+/// path (#18 / 06.09): borrows the typed value for its text payload,
+/// terminates that payload once (`None` stays silent), and yields the
+/// same core outcome native returns normalize to, so rendering still
+/// goes through the single pipeline below — never a parallel path.
+///
+/// This is the seam typed-preservation work (#17) rebases onto: it is
+/// the text-path normalization of a `CommandOutput` value, while JSON
+/// preservation of the typed value itself attaches at this same stage
+/// before any stringification.
+#[doc(hidden)]
+pub fn normalize_command_output<T: CommandOutput>(value: T) -> CommandOutcome<String> {
+    match value.render_text() {
+        Some(text) => CommandOutcome::Success(terminate_once(text)),
+        None => CommandOutcome::Success(String::new()),
     }
 }
 
@@ -69,9 +98,9 @@ fn native_return_renderer(id: TypeId) -> Option<NativeReturnRenderer> {
         renderer_for::<()>(),
         renderer_for::<String>(),
         renderer_for::<ExitCode>(),
-        renderer_for::<CommandResult<()>>(),
-        renderer_for::<CommandResult<String>>(),
-        renderer_for::<CommandResult<ExitCode>>(),
+        renderer_for::<Result<(), CommandError>>(),
+        renderer_for::<Result<String, CommandError>>(),
+        renderer_for::<Result<ExitCode, CommandError>>(),
     ]
     .into_iter()
     .find_map(|(candidate, render)| (candidate == id).then_some(render))
@@ -86,7 +115,7 @@ fn renderer_for<T: NativeText + 'static>() -> (TypeId, NativeReturnRenderer) {
 
 fn unsupported_return() -> CommandError {
     CommandError::general(
-        "unsupported handler return; use (), String, ExitCode or CommandResult of one of those types",
+        "unsupported handler return; use (), String, ExitCode or Result of one of those types with CommandError",
     )
 }
 
@@ -101,14 +130,11 @@ impl NativeText for () {
 }
 
 impl NativeText for String {
-    fn outcome(mut self) -> CommandOutcome<String> {
+    fn outcome(self) -> CommandOutcome<String> {
         // Terminal text ends with a newline. Terminate exactly once,
         // preserving interior bytes and an existing terminator; an empty
         // String stays silent like ().
-        if !self.is_empty() && !self.ends_with('\n') {
-            self.push('\n');
-        }
-        CommandOutcome::Success(self)
+        CommandOutcome::Success(terminate_once(self))
     }
 }
 
@@ -118,7 +144,7 @@ impl NativeText for ExitCode {
     }
 }
 
-impl<T: NativeText> NativeText for CommandResult<T> {
+impl<T: NativeText> NativeText for Result<T, CommandError> {
     fn outcome(self) -> CommandOutcome<String> {
         match self {
             Ok(value) => value.outcome(),

@@ -288,6 +288,24 @@ def main():
                 ("no method named `tokio_multithread` found for struct `CommandApplication` in the current scope", 16, b"tokio_multithread"),
             },
         )
+        # #18: facade CommandOutput trait — text-only and JSON-capable
+        # implementations compile with and without the `json` feature;
+        # an implementation without text rendering fails to compile.
+        run_case(work / "command-output", work / "target", "renamed_facade", "command-output.rs")
+        run_case(
+            work / "command-output-json", work / "target", "renamed_facade",
+            "command-output.rs", features=["json"],
+        )
+        run_case(
+            work / "invalid-command-output", work / "target", "renamed_facade",
+            "invalid-command-output.rs",
+            errors={("not all trait items implemented, missing: `render_text`", 5, b"impl CommandOutput for Count")},
+        )
+        run_case(
+            work / "removed-command-result", work / "target", "renamed_facade",
+            "removed-command-result.rs",
+            errors={("unresolved import `renamed_facade::__internal::CommandResult`", 1, b"::renamed_facade::__internal::CommandResult")},
+        )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")
 
 

@@ -13,8 +13,7 @@ use std::{
 
 use coconsole::{
     __internal::{
-        CommandError, CommandResult, SyncOutcome, execute_nested, execute_nested_async,
-        execute_root_async,
+        CommandError, SyncOutcome, execute_nested, execute_nested_async, execute_root_async,
     },
     Application, Commands, Services, command,
 };
@@ -172,7 +171,7 @@ fn sync_leaf_runs_on_the_async_path() {
 #[test]
 fn async_handler_error_is_returned_as_the_command_result() {
     #[command]
-    async fn failing() -> CommandResult<String> {
+    async fn failing() -> Result<String, CommandError> {
         Err(CommandError::invalid_usage("definitely nope"))
     }
 
@@ -181,7 +180,7 @@ fn async_handler_error_is_returned_as_the_command_result() {
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
-    let result = *value.downcast::<CommandResult<String>>().unwrap();
+    let result = *value.downcast::<Result<String, CommandError>>().unwrap();
     assert_eq!(result.unwrap_err().exit_code(), 2);
 }
 

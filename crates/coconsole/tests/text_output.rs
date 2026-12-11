@@ -2,9 +2,7 @@
 
 use std::{io, process::ExitCode};
 
-use coconsole::__internal::{
-    CommandError, CommandOutcome, CommandResult, normalize_native_return, render_text,
-};
+use coconsole::__internal::{CommandError, CommandOutcome, normalize_native_return, render_text};
 
 fn render(outcome: CommandOutcome<String>) -> (ExitCode, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -14,7 +12,7 @@ fn render(outcome: CommandOutcome<String>) -> (ExitCode, Vec<u8>, Vec<u8>) {
 
 #[test]
 fn native_strings_are_newline_terminated_once_and_unit_or_status_stay_silent() {
-    type AppResult = CommandResult<String>;
+    type AppResult = Result<String, CommandError>;
 
     // Native aliases use their Rust identity; no result envelope. A String
     // return is newline-terminated exactly once: interior bytes are
@@ -88,7 +86,7 @@ fn classified_failures_and_unsupported_returns_use_only_stderr() {
         ),
         (23, CommandError::custom(23, "rejected"), "rejected\n"),
     ] {
-        let returned: CommandResult<()> = Err(failure);
+        let returned: Result<(), CommandError> = Err(failure);
         assert_eq!(
             render(normalize_native_return(Box::new(returned))),
             (

@@ -46,6 +46,7 @@ pub use coconsole_container::{
     SyncTransientConstructor, TraitResolveError, TypedInvokeError,
 };
 pub use coconsole_macros::console;
+pub use command_output::CommandOutput;
 pub use composition_error::CompositionError;
 pub use console::{
     ColorChoice, Console, ConsoleInput, MessageLevel, Streams, TerminalCapabilities,
@@ -54,6 +55,7 @@ pub use console::{
 pub use execution::{Confirmer, run_planned};
 
 mod application;
+mod command_output;
 mod commands;
 mod compose;
 mod composition_error;
@@ -111,7 +113,8 @@ pub mod __internal {
     };
 
     pub use crate::text_output::{
-        invoke_native, invoke_native_async, normalize_native_return, render_text,
+        invoke_native, invoke_native_async, normalize_command_output, normalize_native_return,
+        render_text,
     };
     pub use coconsole_container::{
         CaptureConstructorFailure, ConstructorFailureValue, ConstructorMode, DependencyKind,
@@ -127,7 +130,7 @@ pub mod __internal {
         AsyncHook, CancellationToken, ExecutionContext, HookDeclaration, HookKind, HookMetadata,
         LifecyclePhase, SecondaryFailure, SyncHook,
     };
-    pub use coconsole_core::outcome::{CommandOutcome, CommandResult};
+    pub use coconsole_core::outcome::CommandOutcome;
 
     type GroupBinder<T> = for<'a> fn(
         &mut dyn Iterator<Item = &'a str>,
