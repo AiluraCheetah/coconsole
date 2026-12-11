@@ -217,105 +217,102 @@ pub(crate) fn expand(
                 let call = resolve_call(dep, async_mode);
                 let carried = carried_of(dep);
                 let dep_name = &dep.name;
-                if erased {
+                let dependency_error = if erased {
                     quote! {
-                        let #arg_name = match #call {
-                            ::core::result::Result::Ok(value) => value,
-                            ::core::result::Result::Err(error) => {
-                                return ::core::result::Result::Err(
-                                    #facade::__internal::ErasedInvokeError::Dependency(
-                                        #facade::__internal::erase_dependency_error(
-                                            #dep_name,
-                                            #carried,
-                                        ),
-                                    ),
-                                );
-                            }
-                        };
+                        #facade::__internal::ErasedInvokeError::Dependency(
+                            #facade::__internal::erase_dependency_error(#dep_name, #carried),
+                        )
                     }
                 } else {
                     quote! {
-                        let #arg_name = match #call {
-                            ::core::result::Result::Ok(value) => value,
-                            ::core::result::Result::Err(error) => {
-                                return ::core::result::Result::Err(
-                                    #facade::__internal::TypedInvokeError::Dependency(
-                                        #dep_name,
-                                        #carried,
-                                    ),
-                                );
-                            }
-                        };
+                        #facade::__internal::TypedInvokeError::Dependency(#dep_name, #carried)
                     }
+                };
+                quote! {
+                    let #arg_name = match #call {
+                        ::core::result::Result::Ok(value) => value,
+                        ::core::result::Result::Err(error) => {
+                            return ::core::result::Result::Err(#dependency_error);
+                        }
+                    };
                 }
             })
             .collect()
     };
     let constructor_body = |erased: bool| -> TokenStream {
         let call = quote!(#name(#(#dep_arg_names),*) #await_suffix);
-        match (result_success_type(&output).is_some(), erased) {
-            (true, false) => quote! {
+        let (ok_value, err_value) = if erased {
+            (
+                quote!(::std::boxed::Box::new(value) as ::std::boxed::Box<dyn ::core::any::Any>),
+                quote!(
+                    #facade::__internal::ErasedInvokeError::Constructor(
+                        #facade::__internal::ErasedErrorValue(error).erase_error_payload(),
+                    )
+                ),
+            )
+        } else {
+            (
+                quote!(value),
+                quote!(#facade::__internal::TypedInvokeError::Constructor(error)),
+            )
+        };
+        if result_success_type(&output).is_some() {
+            quote! {
                 match #call {
-                    ::core::result::Result::Ok(value) => ::core::result::Result::Ok(value),
-                    ::core::result::Result::Err(error) => ::core::result::Result::Err(
-                        #facade::__internal::TypedInvokeError::Constructor(error),
-                    ),
+                    ::core::result::Result::Ok(value) => ::core::result::Result::Ok(#ok_value),
+                    ::core::result::Result::Err(error) => ::core::result::Result::Err(#err_value),
                 }
-            },
-            (false, false) => quote!(::core::result::Result::Ok(#call)),
-            (true, true) => quote! {
-                match #call {
-                    ::core::result::Result::Ok(value) => ::core::result::Result::Ok(
-                        ::std::boxed::Box::new(value) as ::std::boxed::Box<dyn ::core::any::Any>,
-                    ),
-                    ::core::result::Result::Err(error) => ::core::result::Result::Err(
-                        #facade::__internal::ErasedInvokeError::Constructor(
-                            #facade::__internal::ErasedErrorValue(error).erase_error_payload(),
-                        ),
-                    ),
-                }
-            },
-            (false, true) => quote! {
+            }
+        } else if erased {
+            quote! {
                 ::core::result::Result::Ok(
                     ::std::boxed::Box::new(#call) as ::std::boxed::Box<dyn ::core::any::Any>,
                 )
-            },
+            }
+        } else {
+            quote!(::core::result::Result::Ok(#call))
         }
     };
     let typed_wrapper = |resolves: &[TokenStream], body: &TokenStream| -> TokenStream {
-        if asynchronous {
-            quote! {
-                #(#gates)*
-                #[doc(hidden)]
-                #[allow(non_snake_case)]
-                fn #wrapper(
-                    #registry: &#facade::FrozenServices,
-                ) -> ::core::pin::Pin<
-                    ::std::boxed::Box<dyn ::core::future::Future<
-                        Output = ::core::result::Result<
-                            #service_identity_ty,
-                            #facade::__internal::TypedInvokeError<#error_ty>,
-                        >,
-                    > + ::core::marker::Send + '_>,
-                > {
+        let (return_ty, wrapped_body) = if asynchronous {
+            (
+                quote! {
+                    -> ::core::pin::Pin<
+                        ::std::boxed::Box<dyn ::core::future::Future<
+                            Output = ::core::result::Result<
+                                #service_identity_ty,
+                                #facade::__internal::TypedInvokeError<#error_ty>,
+                            >,
+                        > + ::core::marker::Send + '_>,
+                    >
+                },
+                quote! {
                     ::std::boxed::Box::pin(async move {
                         #(#resolves)*
                         #body
                     })
-                }
-            }
+                },
+            )
         } else {
-            quote! {
-                #(#gates)*
-                #[doc(hidden)]
-                #[allow(non_snake_case)]
-                fn #wrapper(#registry: &#facade::FrozenServices) -> ::core::result::Result<
-                    #service_identity_ty,
-                    #facade::__internal::TypedInvokeError<#error_ty>,
-                > {
+            (
+                quote! {
+                    -> ::core::result::Result<
+                        #service_identity_ty,
+                        #facade::__internal::TypedInvokeError<#error_ty>,
+                    >
+                },
+                quote! {
                     #(#resolves)*
                     #body
-                }
+                },
+            )
+        };
+        quote! {
+            #(#gates)*
+            #[doc(hidden)]
+            #[allow(non_snake_case)]
+            fn #wrapper(#registry: &#facade::FrozenServices) #return_ty {
+                #wrapped_body
             }
         }
     };
@@ -422,15 +419,20 @@ pub(crate) fn expand(
             let raw = binding.name.to_string();
             let name = syn::LitStr::new(raw.trim_start_matches("r#"), binding.name.span());
             let object = &binding.object;
-            let (sync_resolver, async_resolver) = if sig.asyncness.is_some() {
-                let capture = quote! {
+            let capture_for = |async_call: bool| -> TokenStream {
+                let (method, await_suffix) = if async_call {
+                    (quote!(resolve_singleton_async), quote!(.await))
+                } else {
+                    (quote!(resolve_singleton), TokenStream::new())
+                };
+                quote! {
                     use #facade::__internal::CaptureConstructorFailure as _;
                     #[allow(unreachable_code)]
                     let original = services
-                        .resolve_singleton_async::<#service_identity_ty, #invocation_ty>(
+                        .#method::<#service_identity_ty, #invocation_ty>(
                             #facade::__internal::ServiceIdentity::new(#service_name),
                         )
-                        .await
+                        #await_suffix
                         .map_err(|error| {
                             error.map_constructor(|failure| {
                                 #facade::__internal::ConstructorFailureValue::new(failure)
@@ -439,7 +441,11 @@ pub(crate) fn expand(
                         })?;
                     let shared: ::std::sync::Arc<#object> = original;
                     ::core::result::Result::Ok(shared)
-                };
+                }
+            };
+            let capture_sync = capture_for(false);
+            let capture_async = capture_for(true);
+            let (sync_resolver, async_resolver) = if sig.asyncness.is_some() {
                 (
                     quote! {
                         || #facade::__internal::erase_binding::<#object>(|_services| {
@@ -452,60 +458,35 @@ pub(crate) fn expand(
                     quote! {
                         || #facade::__internal::erase_binding_async::<#object>(|services| {
                             ::std::boxed::Box::pin(async move {
-                                #capture
+                                #capture_async
+                            })
+                        })
+                    },
+                )
+            } else if support::trait_object_is_thread_safe(object) {
+                (
+                    quote! {
+                        || #facade::__internal::erase_binding::<#object>(|services| {
+                            #capture_sync
+                        })
+                    },
+                    quote! {
+                        || #facade::__internal::erase_binding_async::<#object>(|services| {
+                            ::std::boxed::Box::pin(async move {
+                                #capture_async
                             })
                         })
                     },
                 )
             } else {
-                let capture = quote! {
-                    use #facade::__internal::CaptureConstructorFailure as _;
-                    #[allow(unreachable_code)]
-                    let original = services
-                        .resolve_singleton::<#service_identity_ty, #invocation_ty>(
-                            #facade::__internal::ServiceIdentity::new(#service_name),
-                        )
-                        .map_err(|error| {
-                            error.map_constructor(|failure| {
-                                #facade::__internal::ConstructorFailureValue::new(failure)
-                                    .capture_constructor_failure()
-                            })
-                        })?;
-                    let shared: ::std::sync::Arc<#object> = original;
-                    ::core::result::Result::Ok(shared)
-                };
                 (
                     quote! {
                         || #facade::__internal::erase_binding::<#object>(|services| {
-                            #capture
+                            #capture_sync
                         })
                     },
-                    if support::trait_object_is_thread_safe(object) {
-                        quote! {
-                            || #facade::__internal::erase_binding_async::<#object>(|services| {
-                                ::std::boxed::Box::pin(async move {
-                                    use #facade::__internal::CaptureConstructorFailure as _;
-                                    #[allow(unreachable_code)]
-                                    let original = services
-                                        .resolve_singleton_async::<#service_identity_ty, #invocation_ty>(
-                                            #facade::__internal::ServiceIdentity::new(#service_name),
-                                        )
-                                        .await
-                                        .map_err(|error| {
-                                            error.map_constructor(|failure| {
-                                                #facade::__internal::ConstructorFailureValue::new(failure)
-                                                    .capture_constructor_failure()
-                                            })
-                                        })?;
-                                    let shared: ::std::sync::Arc<#object> = original;
-                                    ::core::result::Result::Ok(shared)
-                                })
-                            })
-                        }
-                    } else {
-                        quote! {
-                            || #facade::__internal::erase_binding_none()
-                        }
+                    quote! {
+                        || #facade::__internal::erase_binding_none()
                     },
                 )
             };
