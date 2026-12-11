@@ -8,7 +8,7 @@ runOnDraft: false
 
 # Manual reviews (@kody start-review) bypass this list.
 ignoredTitleKeywords:
-  - 'release'
+  - ': release'
 
 enableCommittableSuggestions: false
 pullRequestApprovalActive: false
