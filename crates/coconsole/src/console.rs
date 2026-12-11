@@ -12,10 +12,11 @@
 //! the same facade: info, warning and error messages routed and
 //! terminated by the pipeline helper in `text_output`, under the
 //! stderr role's lock like every other facade call. Terminal
-//! capabilities and styling remain later substages (06.06-06.07)
-//! composed behind the same facade.
+//! detection (06.06) is captured into a snapshot at composition and
+//! carried beside the streams; styling stays with 06.07 behind the
+//! same facade.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
@@ -136,9 +137,166 @@ pub enum MessageLevel {
     Error,
 }
 
+/// The environment values styling needs, captured once at
+/// composition: `NO_COLOR`, `TERM`, `CLICOLOR`, `CLICOLOR_FORCE` and
+/// `FORCE_COLOR` (SPEC-16, substage 06.06 / #15).
+///
+/// Each value is the variable's raw value; precedence over them is
+/// decided by styling (06.07), not here. `None` means the variable
+/// was absent — or, on the process path, was not valid Unicode —
+/// while `Some("")` is a present-but-empty variable and stays
+/// distinct from absent, because presence itself carries meaning
+/// (for example for `NO_COLOR`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TerminalEnvironment {
+    no_color: Option<String>,
+    term: Option<String>,
+    clicolor: Option<String>,
+    clicolor_force: Option<String>,
+    force_color: Option<String>,
+}
+
+impl TerminalEnvironment {
+    /// Creates an environment snapshot from the five styling
+    /// variables, in the order `no_color`, `term`, `clicolor`,
+    /// `clicolor_force`, `force_color`.
+    pub fn new(
+        no_color: Option<String>,
+        term: Option<String>,
+        clicolor: Option<String>,
+        clicolor_force: Option<String>,
+        force_color: Option<String>,
+    ) -> Self {
+        Self {
+            no_color,
+            term,
+            clicolor,
+            clicolor_force,
+            force_color,
+        }
+    }
+
+    /// The `NO_COLOR` value, when the variable is present.
+    pub fn no_color(&self) -> Option<&str> {
+        self.no_color.as_deref()
+    }
+
+    /// The `TERM` value, when the variable is present.
+    pub fn term(&self) -> Option<&str> {
+        self.term.as_deref()
+    }
+
+    /// The `CLICOLOR` value, when the variable is present.
+    pub fn clicolor(&self) -> Option<&str> {
+        self.clicolor.as_deref()
+    }
+
+    /// The `CLICOLOR_FORCE` value, when the variable is present.
+    pub fn clicolor_force(&self) -> Option<&str> {
+        self.clicolor_force.as_deref()
+    }
+
+    /// The `FORCE_COLOR` value, when the variable is present.
+    pub fn force_color(&self) -> Option<&str> {
+        self.force_color.as_deref()
+    }
+}
+
+/// Terminal and pipe detection for the three stream roles, plus the
+/// environment values styling needs: a snapshot computed once at
+/// composition and carried by [`Console`] (SPEC-16, substage
+/// 06.06 / #15).
+///
+/// This is distinct from the feature-availability snapshot
+/// ([`CapabilityBoundary`]): it records what the attached streams
+/// are — a terminal or a pipe/file — never what the framework can
+/// do. Detection informs defaults only: a snapshot supplied by the
+/// caller at composition wins over detection (D30), which is why
+/// [`TerminalCapabilities::new`] takes every value explicitly and
+/// tests inject true/false here without touching process globals.
+///
+/// Only [`TerminalCapabilities::process`] reads process globals
+/// (`IsTerminal` on the std handles, the styling `std::env`
+/// variables), and it reads them once, at composition. Nothing
+/// behind `Console` re-reads them per write.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TerminalCapabilities {
+    stdin_is_terminal: bool,
+    stdout_is_terminal: bool,
+    stderr_is_terminal: bool,
+    environment: TerminalEnvironment,
+}
+
+impl TerminalCapabilities {
+    /// Creates a snapshot from explicitly supplied detection values:
+    /// whether stdin, stdout and stderr are each a terminal (in
+    /// SPEC-16 role order), plus the captured styling environment.
+    ///
+    /// This is the injection point: production composition that has
+    /// already detected its streams, and tests, supply true/false
+    /// here instead of reading process globals.
+    pub fn new(
+        stdin_is_terminal: bool,
+        stdout_is_terminal: bool,
+        stderr_is_terminal: bool,
+        environment: TerminalEnvironment,
+    ) -> Self {
+        Self {
+            stdin_is_terminal,
+            stdout_is_terminal,
+            stderr_is_terminal,
+            environment,
+        }
+    }
+
+    /// Detects the snapshot from the process streams and
+    /// environment: `IsTerminal` on std stdin/stdout/stderr and the
+    /// five styling variables of [`TerminalEnvironment`].
+    ///
+    /// This is the only constructor that reads process globals, and
+    /// it reads them exactly once; the resulting snapshot is then
+    /// carried by value. A variable whose value is not valid
+    /// Unicode counts as absent.
+    pub fn process() -> Self {
+        Self {
+            stdin_is_terminal: io::stdin().is_terminal(),
+            stdout_is_terminal: io::stdout().is_terminal(),
+            stderr_is_terminal: io::stderr().is_terminal(),
+            environment: TerminalEnvironment {
+                no_color: std::env::var("NO_COLOR").ok(),
+                term: std::env::var("TERM").ok(),
+                clicolor: std::env::var("CLICOLOR").ok(),
+                clicolor_force: std::env::var("CLICOLOR_FORCE").ok(),
+                force_color: std::env::var("FORCE_COLOR").ok(),
+            },
+        }
+    }
+
+    /// Whether stdin is a terminal (rather than a pipe or file).
+    pub const fn stdin_is_terminal(&self) -> bool {
+        self.stdin_is_terminal
+    }
+
+    /// Whether stdout is a terminal (rather than a pipe or file).
+    pub const fn stdout_is_terminal(&self) -> bool {
+        self.stdout_is_terminal
+    }
+
+    /// Whether stderr is a terminal (rather than a pipe or file).
+    pub const fn stderr_is_terminal(&self) -> bool {
+        self.stderr_is_terminal
+    }
+
+    /// The styling environment captured beside the terminal flags.
+    pub const fn environment(&self) -> &TerminalEnvironment {
+        &self.environment
+    }
+}
+
 /// Composed console facade: the handler-facing owner of the
-/// framework's terminal streams and capability snapshot (SPEC-16,
-/// substage 06.04 / #13).
+/// framework's terminal streams, capability snapshot and terminal
+/// snapshot (SPEC-16, substage 06.04 / #13; terminal snapshot
+/// 06.06 / #15).
 ///
 /// `Console` is concrete rather than generic over its streams so
 /// handler signatures name one type no matter which sources and
@@ -176,16 +334,23 @@ pub struct Console {
 struct ConsoleInner {
     streams: Streams,
     capabilities: Vec<CapabilityBoundary>,
+    terminal_capabilities: TerminalCapabilities,
 }
 
 impl Console {
     /// Creates a `Console` over the process streams
-    /// ([`Streams::process`]).
+    /// ([`Streams::process`]), with the terminal snapshot detected
+    /// once from them ([`TerminalCapabilities::process`]).
     ///
     /// Construction does not read: no input is consumed (and nothing
-    /// can block) until [`read_line`](Console::read_line) is called.
+    /// can block) until [`read_line`](Console::read_line) is called;
+    /// detection inspects stream kinds and the environment, never
+    /// stream contents.
     pub fn new() -> Self {
-        Self::with_streams(Streams::process())
+        Self::with_streams_and_terminal_capabilities(
+            Streams::process(),
+            TerminalCapabilities::process(),
+        )
     }
 
     /// Creates a `Console` reading from an injected input source,
@@ -194,7 +359,10 @@ impl Console {
     /// Tests inject in-memory sources here instead of mutating
     /// process stream state; production composition passes a std
     /// stream. The source is boxed behind [`ConsoleInput`] so the
-    /// facade type stays concrete (see the type-level docs).
+    /// facade type stays concrete (see the type-level docs). The
+    /// terminal snapshot is the nonterminal default; composition
+    /// that needs detection supplies it explicitly via
+    /// [`with_streams_and_terminal_capabilities`](Console::with_streams_and_terminal_capabilities).
     pub fn with_input(input: impl ConsoleInput + 'static) -> Self {
         Self::with_streams(Streams::new(input, io::stdout(), io::stderr()))
     }
@@ -211,6 +379,13 @@ impl Console {
     /// handlers should use
     /// [`with_streams_and_capabilities`](Console::with_streams_and_capabilities)
     /// with the snapshot in effect for the invocation.
+    ///
+    /// The terminal snapshot is equally the nonterminal default
+    /// ([`TerminalCapabilities::default`]): detection cannot be
+    /// recovered from boxed injected streams, so composition that
+    /// must expose it should use
+    /// [`with_streams_and_terminal_capabilities`](Console::with_streams_and_terminal_capabilities)
+    /// with the snapshot in effect for the invocation.
     pub fn with_streams(streams: Streams) -> Self {
         Self::with_streams_and_capabilities(streams, Vec::new())
     }
@@ -221,14 +396,41 @@ impl Console {
     /// The snapshot is stored as supplied; availability lookup follows
     /// the execution-context rule that the first boundary for a
     /// capability wins (see [`capability`](Console::capability)).
+    /// The terminal snapshot is the nonterminal default here; see
+    /// [`with_streams_and_terminal_capabilities`](Console::with_streams_and_terminal_capabilities)
+    /// to supply it.
     pub fn with_streams_and_capabilities(
         streams: Streams,
         capabilities: Vec<CapabilityBoundary>,
+    ) -> Self {
+        Self::compose(streams, capabilities, TerminalCapabilities::default())
+    }
+
+    /// Creates a `Console` over an injected set of stream roles plus
+    /// the terminal snapshot in effect for the invocation.
+    ///
+    /// The snapshot is stored as supplied and shared by clones; a
+    /// caller-supplied snapshot wins over detection (D30). The
+    /// capability snapshot is empty here, so
+    /// [`capability`](Console::capability) returns `None` for every
+    /// capability.
+    pub fn with_streams_and_terminal_capabilities(
+        streams: Streams,
+        terminal_capabilities: TerminalCapabilities,
+    ) -> Self {
+        Self::compose(streams, Vec::new(), terminal_capabilities)
+    }
+
+    fn compose(
+        streams: Streams,
+        capabilities: Vec<CapabilityBoundary>,
+        terminal_capabilities: TerminalCapabilities,
     ) -> Self {
         Self {
             inner: Arc::new(ConsoleInner {
                 streams,
                 capabilities,
+                terminal_capabilities,
             }),
         }
     }
@@ -251,6 +453,17 @@ impl Console {
             .iter()
             .find(|boundary| boundary.capability() == capability)
             .map(CapabilityBoundary::availability)
+    }
+
+    /// The terminal snapshot carried behind this facade: the
+    /// stdin/stdout/stderr terminal flags and the styling
+    /// environment captured at composition (06.06). A facade
+    /// composed with `with_streams`, `with_input` or
+    /// `with_streams_and_capabilities` carries the nonterminal
+    /// default; see
+    /// [`with_streams_and_terminal_capabilities`](Console::with_streams_and_terminal_capabilities).
+    pub fn terminal_capabilities(&self) -> &TerminalCapabilities {
+        &self.inner.terminal_capabilities
     }
 
     /// Reads one line from stdin, appending it to `buf`.

@@ -520,6 +520,30 @@ Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`
 and `cargo test -p coconsole --test text_output --locked`.
 
+**Terminal capabilities (implemented, #15 / 06.06).** The facade
+owns `TerminalCapabilities`, the snapshot computed once at
+composition: per-role terminal flags for stdin, stdout and stderr
+plus `TerminalEnvironment`, the five environment values styling
+needs (`NO_COLOR`, `TERM`, `CLICOLOR`, `CLICOLOR_FORCE`,
+`FORCE_COLOR`, raw and presence-faithful: present-but-empty stays
+distinct from absent). `TerminalCapabilities::process()` is the
+only constructor that reads process globals (`std::io::IsTerminal`
+on the std handles and those variables, once); `::new` takes every
+value explicitly, so tests inject capability true/false and
+environment values without process globals, and a caller-supplied
+snapshot wins over detection (D30). `Console` carries the snapshot
+beside the streams (`terminal_capabilities()`; clones share it):
+`Console::new()` detects it from the process streams, while
+`with_streams`/`with_input`/`with_streams_and_capabilities` carry
+the nonterminal default, since detection cannot be recovered from
+boxed injected streams — composition needing detection supplies it
+via `with_streams_and_terminal_capabilities`. No read or write path
+re-reads `IsTerminal` or the environment; precedence over the
+captured values belongs to 06.07. This snapshot is the terminal
+record only, distinct from the 06.04 feature-availability snapshot.
+Verify with
+`cargo test -p coconsole --features json --test console_streams --locked`.
+
 #### SPEC-17
 
 **Results and status.** Support native `()`, `String`, `ExitCode`, and
