@@ -438,8 +438,9 @@ struct ConsoleInner {
     capabilities: Vec<CapabilityBoundary>,
     terminal_capabilities: TerminalCapabilities,
     color_choice: ColorChoice,
-    // Held only for its Drop: restores saved Windows console modes
-    // when the last facade sharing this guard is dropped (D35).
+    // Held only for its Drop: releases this facade's Windows VT
+    // registrations; a handle's saved mode restores when its last
+    // holder drops (D35).
     _vt_restore: Arc<VtRestore>,
 }
 
@@ -553,25 +554,24 @@ impl Console {
             return self;
         }
         let terminal_capabilities = self.inner.terminal_capabilities.clone();
-        // Reuse a live VT guard so save/restore stays exactly-once;
-        // only activate when no guard is active yet (D35).
-        let vt_restore = if self.inner._vt_restore.is_active() {
-            Arc::clone(&self.inner._vt_restore)
-        } else {
-            Arc::new(VtRestore::enable(
-                self.inner.streams.is_process_owned(),
-                styling_decision(
-                    &terminal_capabilities,
-                    color_choice,
-                    terminal_capabilities.stdout_is_terminal(),
-                ),
-                styling_decision(
-                    &terminal_capabilities,
-                    color_choice,
-                    terminal_capabilities.stderr_is_terminal(),
-                ),
-            ))
-        };
+        // Register the derived choice's handles with the shared
+        // VT registry (D35): handles the base facade already
+        // activated gain a holder, newly styled handles are
+        // activated now — never skipped just because the base
+        // guard is active on some other handle.
+        let vt_restore = Arc::new(VtRestore::enable(
+            self.inner.streams.is_process_owned(),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stdout_is_terminal(),
+            ),
+            styling_decision(
+                &terminal_capabilities,
+                color_choice,
+                terminal_capabilities.stderr_is_terminal(),
+            ),
+        ));
         Self {
             inner: Arc::new(ConsoleInner {
                 streams: Arc::clone(&self.inner.streams),

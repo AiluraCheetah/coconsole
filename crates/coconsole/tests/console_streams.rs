@@ -112,11 +112,17 @@ fn invalid_utf8_from_an_injected_stream_is_an_io_error() {
 }
 
 #[test]
-fn the_default_console_is_constructible_without_reading() {
-    // Construction alone must not read (or block on) process stdin; the
+fn an_injected_console_is_constructible_without_reading() {
+    // Construction alone must not read (or block on) stdin; the
     // injected-stream cases above are how reads are tested.
-    let _ = Console::new();
-    let _ = Console::default();
+    // Injected streams, not `Console::new()`: composing a
+    // process-owned console may activate Windows VT (D35), and
+    // this suite must never mutate the runner's real console mode.
+    let _ = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        Vec::<u8>::new(),
+        Vec::<u8>::new(),
+    ));
 }
 
 #[test]
@@ -326,8 +332,10 @@ fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
 fn process_streams_are_constructible_without_touching_them() {
     // Binding the process roles must not read or write anything; reads
     // and writes happen only through the call the consumer makes.
+    // Binding only — no `Console` is composed over the process
+    // streams here, because composition can activate Windows VT
+    // (D35) and this suite never mutates the real console mode.
     let _ = Streams::process();
-    let _ = Console::with_streams(Streams::process());
 }
 
 #[test]

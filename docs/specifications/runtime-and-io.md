@@ -571,12 +571,14 @@ emits ANSI, even with force variables set, which is the machine
 cell this slice can honestly own (the full machine disposition
 remains 06.13). On Windows, activating VT mutates console mode —
 the documented exception to the no-global-mutation rule (D35):
-the facade saves each styled handle's mode, sets
-`ENABLE_VIRTUAL_TERMINAL_PROCESSING`, and restores on drop of the
-last sharing facade, and only for composition-owned process
-streams (`Streams::process`); injected streams never trigger a
-console-mode mutation, so tests cannot touch the runner's real
-console mode. The workspace lint is `unsafe_code = "deny"` so
+each styled handle is registered process-wide with its saved
+mode and a holder count: the first holder sets
+`ENABLE_VIRTUAL_TERMINAL_PROCESSING`, later holders join the
+registration, and the saved mode restores when the last holder
+drops — and only for composition-owned process streams
+(`Streams::process`). Injected streams never trigger a
+console-mode mutation, and the test suite runs on injected
+streams, so it cannot touch the runner's real console mode. The workspace lint is `unsafe_code = "deny"` so
 this VT module is the single sanctioned `unsafe` site. Verify
 with
 `cargo test -p coconsole --features json --test console_streams --locked`
