@@ -282,7 +282,7 @@ output API is tracked here.
 | 06.09 | #18 | implemented | Facade `CommandOutput` trait with `JSON_CAPABLE` associated constant and text rendering through the single pipeline (`normalize_command_output` seam for #17); intermediate `CommandResult` alias removed from core, facade surface, and planned-execution signatures (`Result<T, CommandError>`). Evidence: `command_output_trait` target (text-only rendering without serde, capability query and pre-handler guard at trait level, JSON-capable rendering) in default, `--no-default-features`, and `--features json` configurations, plus the `command-output`/`invalid-command-output`/`removed-command-result` macro fixtures. Machine-mode rejection wiring remains #20; the derive remains #19 |
 | 06.10 | - | pending | Derive unconditional |
 | 06.11 | - | pending | `json` opt-in; truth table in Slices section |
-| 06.12 | - | pending | Blocked on ADR-15 package |
+| 06.12 | #22 | proposal + facade implemented | ADR-28 (Proposed, P3 maintainer decision 2026-12-11): facade `MachineErrorDocument` mapping + pipeline machine emission (#22); activation plumbing pending #20 |
 | 06.13 | - | pending | Framing decided in ADR-15; diagnostics fold into the error document |
 | 06.14 | - | pending | Defect open: custom-code range validation conflated (see Current state); Slice D only |
 | 06.15 | - | pending | Machine mode implies noninteractive for `Console` reads |

@@ -130,7 +130,7 @@ until that proposal is accepted.
 
 **Status:** evidence collected (experiment 01-09, consolidated in 01.16; no framing or new error fields are approved).
 
-- stderr framing (strict machine mode vs framed diagnostics protocol) — pending; trigger: ADR-15
+- stderr framing (strict machine mode vs framed diagnostics protocol) — proposal recorded, decision pending acceptance: ADR-28 (Proposed, maintainer decision via coordinator 2026-12-11) chooses one versioned JSON document as the whole stderr payload; trigger: ADR-28 acceptance
 
 [Plan 01.09 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages);
 [implementation 06.12–06.17](../../plan/06-console-results-and-errors.md#substages).

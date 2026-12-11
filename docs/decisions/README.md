@@ -46,3 +46,9 @@ assertion of implementation, compilation, test, or benchmark results.
 | [ADR-25](ADR-25.md) | Evidence-based performance budgets | Accepted | [SPEC-25](../specifications/quality-and-packaging.md#spec-25) |
 | [ADR-26](ADR-26.md) | Platform, release, licensing and MSRV | Accepted | [SPEC-26](../specifications/quality-and-packaging.md#spec-26) |
 | [ADR-27](ADR-27.md) | Root-bound immutable prompt provider | Accepted | [SPEC-27](../specifications/runtime-and-io.md#spec-27) |
+
+## Proposed
+
+| ID | Decision | Status | Requirement |
+| --- | --- | --- | --- |
+| [ADR-28](ADR-28.md) | Structured machine error document | Proposed | [SPEC-17](../specifications/runtime-and-io.md#spec-17) |

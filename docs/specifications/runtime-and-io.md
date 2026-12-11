@@ -1051,6 +1051,42 @@ Verify with
 `cargo test -p coconsole --no-default-features --test command_output_trait --locked`
 and `cargo test -p coconsole --features json --test command_output_trait --locked`.
 
+**Structured machine errors (proposed amendment, #22 / package P3).**
+The error object shape above is proposed here, pending maintainer
+acceptance through the ADR change process
+(`docs/decisions/change-process.md`); merging the change that
+records it only files the proposal ([ADR-28](../decisions/ADR-28.md),
+Proposed) and is not its acceptance. It governs nothing until
+ADR-28 is Accepted and this text is revised in that same change;
+the facade types below are implemented in this change as the
+evidence for that review, under the maintainer decision recorded
+in ADR-28 (2026-12-11, via the stage coordinator).
+
+In machine rendering a failure emits exactly one JSON document
+as the whole stderr payload, terminated once by the pipeline:
+`version` (semver string, initially `1.0.0`), `error` (the mapped
+primary `CommandError` — `kind` spelled `invalid_usage`,
+`general_failure`, or `custom` from the core values, plus
+`message`, `exit_code`, and `source` when core carries one — or
+`null` when only secondaries failed), `secondary_failures`
+(`phase`, `kind`, `message`, `exit_code` per entry, in
+deterministic execution order), and `diagnostics` (`level`,
+`message` per entry). Both arrays are always present. A document
+is emitted only on failure (primary, or secondaries alone with
+`error` null and the first secondary fixing the status
+(SPEC-15 #209); success emits none and machine diagnostics are suppressed
+on success (SPEC-16 routing table, D5). Parse failures and
+help/version stay on the text path. Semver governance: major
+removes, renames, or retypes a field or changes framing/kind
+spelling; minor adds optional fields; patch changes no shape —
+consumers tolerate unknown fields. The facade owns the document
+type and mapping (`MachineErrorDocument` in `machine_error`);
+core stays serialization-free (D21). Mode activation that
+selects machine rendering is #20; handler `Console` diagnostics
+capture into the folded set rides that activation wiring.
+Verify with
+`cargo test -p coconsole --features json --test machine_output --locked`.
+
 #### SPEC-23
 
 **Persistent consumers.** Workers and daemons own their loops. The framework
