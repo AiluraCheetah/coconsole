@@ -306,10 +306,30 @@ async fn warn_fail_async_cmd(
     Err(CommandError::general("boom"))
 }
 
+/// Warning issued from work the handler spawns on the runtime:
+/// spawned tasks execute outside the invocation's poll segments,
+/// so the warning is outside the capture flow (see the
+/// spawned-work boundary test).
+#[cfg(all(feature = "json", feature = "tokio-multithread"))]
+#[command]
+async fn warn_fail_spawn_async_cmd(
+    console: Arc<Console>,
+    #[arg] label: String,
+) -> Result<String, CommandError> {
+    let spawned_console = console.clone();
+    tokio::spawn(async move {
+        spawned_console.warning(&label).unwrap();
+    })
+    .await
+    .unwrap();
+    Err(CommandError::general("boom"))
+}
+
 #[cfg(all(feature = "json", feature = "tokio-multithread"))]
 fn app_with_console_async() -> coconsole::CommandApplication {
     let commands = AppCommands::compose(|commands| {
         commands.register(warn_fail_async_cmd::COMMAND);
+        commands.register(warn_fail_spawn_async_cmd::COMMAND);
     })
     .unwrap();
     let mut services = Services::new();
@@ -988,6 +1008,52 @@ fn machine_failure_folds_async_handler_console_diagnostics() {
     assert!(
         !console_stderr_buffer().text().contains("async-fold-a4"),
         "async handler diagnostic must be captured, not written through"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_failure_folds_handler_diagnostics_without_their_terminator() {
+    // The folded message is the handler's message text without
+    // its stream terminator: exactly one trailing `\n` removed,
+    // interior bytes unchanged (message content, not framing).
+    let outcome =
+        app_with_console().try_run_with_args(["tool", "--json", "warn-fail-cmd", "strip-me-b1\n"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\"secondary_failures\":[],\
+         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"strip-me-b1\"}]}\n"
+    );
+}
+
+#[cfg(all(feature = "json", feature = "tokio-multithread"))]
+#[test]
+fn diagnostics_from_spawned_work_write_through_outside_the_capture_flow() {
+    // Documented capture boundary (06.13): capture follows the
+    // invocation's own poll segments; a warning issued by a task
+    // the handler spawns itself executes outside those segments,
+    // so it keeps the text-mode write-through to the facade sink
+    // and does not fold. (Tokio task-locals do not propagate to
+    // spawned tasks, and `std` offers no spawn propagation.)
+    let outcome = app_with_console_async().try_run_with_args([
+        "tool",
+        "--json",
+        "warn-fail-spawn-async-cmd",
+        "spawned-b2",
+    ]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+         \"message\":\"boom\",\"exit_code\":1},\"secondary_failures\":[],\
+         \"diagnostics\":[]}\n"
+    );
+    assert!(
+        console_stderr_buffer().text().contains("spawned-b2\n"),
+        "spawned-work diagnostic writes through, as documented"
     );
 }
 

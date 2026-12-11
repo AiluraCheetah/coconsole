@@ -33,7 +33,7 @@ const INPUT_UNAVAILABLE_MESSAGE: &str = "input unavailable: noninteractive mode"
 mod diagnostic_capture;
 
 pub(crate) use diagnostic_capture::{
-    DiagnosticCapture, DiagnosticCaptureFuture, record_diagnostic,
+    DiagnosticCapture, DiagnosticCaptureFuture, record_diagnostic, surface_dropped_diagnostics,
 };
 
 /// VT guard for a composed facade: only styled, owned handles (D35).
@@ -720,8 +720,16 @@ impl Console {
     /// instead captured into that invocation's folded diagnostics —
     /// suppressed on success, folded into the versioned error
     /// document on failure (SPEC-16 routing table) — and nothing is
-    /// written to any sink; capture follows the invocation's own
-    /// execution flow, so concurrent invocations never mix.
+    /// written to any sink. The folded text is the message without
+    /// its stream terminator (exactly one trailing `\n` removed
+    /// when present): termination is framing of the written form,
+    /// while the document carries message content. Capture follows
+    /// the invocation's own execution flow — per poll segment on
+    /// asynchronous paths — so concurrent invocations never mix.
+    /// Messages issued outside that flow (for example from tasks
+    /// or threads the handler spawns itself, which execute outside
+    /// the invocation's poll segments) are not captured and write
+    /// through here exactly as in text mode.
     /// The message is terminated with exactly one `\n`: added when
     /// missing, never doubled when present; an empty message is a
     /// single blank line. This termination policy covers messages

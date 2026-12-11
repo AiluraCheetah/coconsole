@@ -583,6 +583,10 @@ it (#20): handler `Console` messages during a machine-mode invocation are
 captured per invocation (06.13, #23; maintainer decision via the stage
 coordinator, 2026-12-11) and reach the pipeline as folded diagnostics,
 suppressed on success and folded into the error document on failure.
+Capture follows the invocation's own execution flow (per poll segment
+on asynchronous paths); messages issued outside that flow — from work
+the handler spawns itself (tasks or OS threads, which execute outside
+the invocation's poll segments) — keep the text-mode write-through.
 
 The implemented text surface is `MessageLevel` (`Info`, `Warning`,
 `Error`) behind `Console`: `Console::message(level, text)` plus `info` /
@@ -593,7 +597,11 @@ unchanged; no exit-status classification is invented here (06.17). Message
 termination is owned by this slice and shared behind the pipeline: a
 message ends with exactly one `\n` — added when missing, never doubled
 when present, interior bytes unchanged, an empty message a single blank
-line. The pipeline's own primary and secondary diagnostics terminate
+line. A diagnostic folded into the machine error document carries the
+message text without its terminator (exactly one trailing `\n` removed
+when present), because termination frames the written form while the
+document carries message content. The pipeline's own primary and
+secondary diagnostics terminate
 through the same helper (`text_output`), so handler messages and framework
 diagnostics cannot diverge. The raw `write_stdout` / `write_stderr` writes
 stay verbatim and unframed. Native-return termination keeps its own

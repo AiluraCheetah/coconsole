@@ -21,7 +21,7 @@ use coconsole_core::{
 use crate::{
     CommandSet, HookSet, RootApplication,
     application::root_descriptor,
-    console::{DiagnosticCapture, DiagnosticCaptureFuture},
+    console::{DiagnosticCapture, DiagnosticCaptureFuture, surface_dropped_diagnostics},
     dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async},
     machine_error::MachineDiagnostic,
     parser::{Invocation, ParseOutcome, Parser},
@@ -300,10 +300,11 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_nested_full(
+    let (primary, _secondary, _mode, diagnostics) = execute_nested_full(
         name, commands, globals, services, hooks, version, None, args,
-    )
-    .0
+    );
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_nested`], but also retains secondary after/finally
@@ -359,11 +360,12 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_nested_async_full(
+    let (primary, _secondary, _mode, diagnostics) = execute_nested_async_full(
         name, commands, globals, services, hooks, version, None, args,
     )
-    .await
-    .0
+    .await;
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_nested_async`], but also retains secondary
@@ -425,10 +427,11 @@ where
     T: Into<OsString> + Clone,
 {
     // Mirrors `execute_nested` plus the flavor; the hidden ABI stays (#310).
-    execute_nested_tokio_full(
+    let (primary, _secondary, _mode, diagnostics) = execute_nested_tokio_full(
         name, commands, globals, services, hooks, version, flavor, None, args,
-    )
-    .0
+    );
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_nested_tokio`], but also retains secondary

@@ -19,7 +19,9 @@ where
     T: Into<OsString> + Clone,
 {
     // Secondary after/finally failures (#209).
-    execute_root_full(root, version, None, args).0
+    let (primary, _secondary, _mode, diagnostics) = execute_root_full(root, version, None, args);
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_root`], but also retains secondary after/finally
@@ -88,7 +90,10 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_root_async_full(root, version, None, args).await.0
+    let (primary, _secondary, _mode, diagnostics) =
+        execute_root_async_full(root, version, None, args).await;
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_root_async`], but also retains secondary after/finally
@@ -167,7 +172,10 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    execute_root_tokio_full(root, version, None, args).0
+    let (primary, _secondary, _mode, diagnostics) =
+        execute_root_tokio_full(root, version, None, args);
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Like [`execute_root_tokio`], but also retains secondary after/finally

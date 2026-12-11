@@ -14,6 +14,8 @@ use std::{
     task::{Context, Poll},
 };
 
+use std::io::Write;
+
 use super::{MessageLevel, lock};
 use crate::{machine_error::MachineDiagnostic, text_output::OutputMode};
 
@@ -99,19 +101,23 @@ thread_local! {
 }
 
 /// Records one framed diagnostic into the innermost capture entered
-/// on this thread, when any. Returns whether the message was
-/// captured (and therefore must not also be written to a sink).
-/// The buffer lock is held only for the push, never across an
-/// await point (no stream lock is involved at all).
+/// on this thread, when any. Returns
+/// whether the message was captured (and therefore must not also
+/// be written to a sink). The recorded text is the message
+/// without its stream terminator — exactly one trailing `\n`
+/// removed when present — because termination is stream framing
+/// and the folded document carries message content, matching
+/// what text mode writes minus the terminator. The buffer lock
+/// is held only for the push, never across an await point (no
+/// stream lock is involved at all).
 pub(crate) fn record_diagnostic(level: MessageLevel, text: &str) -> bool {
+    let text = text.strip_suffix('\n').unwrap_or(text);
     let capture = CAPTURE_STACK.with(|stack| stack.borrow().last().cloned());
-    match capture {
-        Some(capture) => {
-            lock(&capture.buffer).push(MachineDiagnostic::new(level, text));
-            true
-        }
-        None => false,
+    if let Some(capture) = capture {
+        lock(&capture.buffer).push(MachineDiagnostic::new(level, text));
+        return true;
     }
+    false
 }
 
 /// Future wrapper entering `capture` around every poll of the
@@ -144,5 +150,28 @@ impl<F: Future> Future for DiagnosticCaptureFuture<F> {
         let this = self.get_mut();
         let _guard = this.capture.enter();
         this.inner.as_mut().poll(cx)
+    }
+}
+
+/// Surfaces diagnostics captured during a machine-mode invocation
+/// whose caller uses a non-rendering executor wrapper (06.13):
+/// those wrappers discard the `_full` tuple's diagnostics element
+/// and render no document, so the captured handler messages are
+/// written as plain terminated diagnostics lines instead of
+/// vanishing (pre-capture they wrote through to the sink).
+/// Text-mode invocations capture nothing, so this is a no-op
+/// there. Write failures are ignored, like other best-effort
+/// diagnostic surfacing at this boundary.
+pub(crate) fn surface_dropped_diagnostics(
+    stderr: &mut impl Write,
+    diagnostics: &[MachineDiagnostic],
+) {
+    for diagnostic in diagnostics {
+        let _ = crate::text_output::write_text_message(
+            stderr,
+            diagnostic.level(),
+            diagnostic.message(),
+            false,
+        );
     }
 }
