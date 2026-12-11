@@ -7,7 +7,8 @@
 use std::{
     collections::VecDeque,
     io::{self, BufReader, Cursor, Write},
-    time::Duration,
+    sync::{Arc, Condvar, Mutex},
+    time::{Duration, Instant},
 };
 
 use coconsole::{Console, ConsoleInput, Streams};
@@ -51,7 +52,7 @@ impl ConsoleInput for Failing {
 
 #[test]
 fn read_line_consumes_injected_stdin_line_by_line_until_eof() {
-    let mut console = Console::with_input(Cursor::new(b"first\nsecond\n".to_vec()));
+    let console = Console::with_input(Cursor::new(b"first\nsecond\n".to_vec()));
 
     let mut line = String::new();
     assert_eq!(console.read_line(&mut line).unwrap(), 6);
@@ -68,7 +69,7 @@ fn read_line_consumes_injected_stdin_line_by_line_until_eof() {
 
 #[test]
 fn read_line_appends_to_the_caller_buffer_like_std() {
-    let mut console = Console::with_input(Cursor::new(b"hello\n".to_vec()));
+    let console = Console::with_input(Cursor::new(b"hello\n".to_vec()));
 
     let mut buf = String::from("prefix:");
     assert_eq!(console.read_line(&mut buf).unwrap(), 6);
@@ -77,7 +78,7 @@ fn read_line_appends_to_the_caller_buffer_like_std() {
 
 #[test]
 fn a_custom_console_input_source_needs_no_bufread() {
-    let mut console = Console::with_input(Lines::new(&["alpha", "beta\n"]));
+    let console = Console::with_input(Lines::new(&["alpha", "beta\n"]));
 
     let mut line = String::new();
     assert_eq!(console.read_line(&mut line).unwrap(), 5);
@@ -92,7 +93,7 @@ fn a_custom_console_input_source_needs_no_bufread() {
 
 #[test]
 fn injected_read_failures_propagate_the_io_error_unchanged() {
-    let mut console = Console::with_input(Failing);
+    let console = Console::with_input(Failing);
 
     let mut line = String::new();
     let error = console.read_line(&mut line).unwrap_err();
@@ -102,7 +103,7 @@ fn injected_read_failures_propagate_the_io_error_unchanged() {
 
 #[test]
 fn invalid_utf8_from_an_injected_stream_is_an_io_error() {
-    let mut console = Console::with_input(Cursor::new(vec![0xFF, b'\n']));
+    let console = Console::with_input(Cursor::new(vec![0xFF, b'\n']));
 
     let mut line = String::new();
     let error = console.read_line(&mut line).unwrap_err();
@@ -121,6 +122,56 @@ fn the_default_console_is_constructible_without_reading() {
 fn console_is_send_so_it_can_be_owned_across_await_points() {
     fn assert_send<T: Send>() {}
     assert_send::<Console>();
+}
+
+#[test]
+fn console_is_cloneable_and_shared_without_mutation() {
+    fn assert_sync<T: Sync>() {}
+    assert_sync::<Console>();
+
+    let stdout = SharedBuffer::new();
+    let console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        stdout.clone(),
+        Vec::new(),
+    ));
+    let shared = console.clone();
+    shared.write_stdout(b"shared\n").unwrap();
+    assert_eq!(stdout.text(), "shared\n");
+}
+
+#[test]
+fn facade_owns_the_capability_snapshot_with_first_boundary_wins() {
+    use coconsole::{Availability, Capability, CapabilityBoundary};
+
+    let console = Console::with_streams_and_capabilities(
+        Streams::new(Cursor::new(Vec::new()), Vec::<u8>::new(), Vec::<u8>::new()),
+        vec![
+            CapabilityBoundary::new(Capability::Json, Availability::Unavailable),
+            CapabilityBoundary::new(Capability::Json, Availability::Available),
+        ],
+    );
+
+    assert_eq!(console.capabilities().len(), 2);
+    assert_eq!(
+        console.capability(Capability::Json),
+        Some(Availability::Unavailable)
+    );
+    assert_eq!(console.capability(Capability::Configuration), None);
+}
+
+#[test]
+fn with_streams_facade_has_an_empty_capability_snapshot() {
+    use coconsole::Capability;
+
+    let console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        Vec::<u8>::new(),
+        Vec::<u8>::new(),
+    ));
+
+    assert!(console.capabilities().is_empty());
+    assert_eq!(console.capability(Capability::Async), None);
 }
 
 /// Always fails, to pin that injected output errors reach the caller.
@@ -143,7 +194,7 @@ impl Write for FailingWriter {
 fn injected_streams_keep_the_three_roles_separate() {
     let stdout = SharedBuffer::new();
     let stderr = SharedBuffer::new();
-    let mut console = Console::with_streams(Streams::new(
+    let console = Console::with_streams(Streams::new(
         Cursor::new(b"in\n".to_vec()),
         stdout.clone(),
         stderr.clone(),
@@ -164,7 +215,7 @@ fn injected_streams_keep_the_three_roles_separate() {
 
 #[test]
 fn injected_stdout_write_failures_propagate_the_io_error_unchanged() {
-    let mut console = Console::with_streams(Streams::new(
+    let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
         FailingWriter,
         Vec::new(),
@@ -177,7 +228,7 @@ fn injected_stdout_write_failures_propagate_the_io_error_unchanged() {
 
 #[test]
 fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
-    let mut console = Console::with_streams(Streams::new(
+    let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
         Vec::new(),
         FailingWriter,
@@ -199,7 +250,7 @@ fn process_streams_are_constructible_without_touching_them() {
 #[test]
 fn a_ready_read_completes_within_the_harness_timeout() {
     let line = complete_within(Duration::from_secs(5), || {
-        let mut console = Console::with_input(Cursor::new(b"ready\n".to_vec()));
+        let console = Console::with_input(Cursor::new(b"ready\n".to_vec()));
         let mut buf = String::new();
         console.read_line(&mut buf).unwrap();
         buf
@@ -213,7 +264,7 @@ fn a_blocked_read_does_not_complete_within_the_harness_timeout() {
     // timeout is what bounds the case instead of hanging the suite —
     // the pattern the 06.15 noninteractive cases will use.
     let line = complete_within(Duration::from_millis(250), || {
-        let mut console = Console::with_input(BufReader::new(BlockingReader::new()));
+        let console = Console::with_input(BufReader::new(BlockingReader::new()));
         let mut buf = String::new();
         let _ = console.read_line(&mut buf);
         buf
@@ -228,4 +279,162 @@ fn a_panicked_worker_is_not_mistaken_for_a_timeout() {
     // bounding must fail loudly, not surface as the same `None` a
     // genuine deadline produces.
     let _ = complete_within(Duration::from_secs(5), || panic!("worker boom"));
+}
+
+/// Sink that hands out partial writes and yields between them, so
+/// two writers sharing one stream would interleave their bytes if
+/// the facade did not serialize whole calls.
+struct SlowWriter {
+    buffer: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Write for SlowWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let end = buf.len().min(8);
+        self.buffer.lock().unwrap().extend_from_slice(&buf[..end]);
+        std::thread::yield_now();
+        Ok(end)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn interleaved_stdout_writes_stay_contiguous_under_the_per_stream_lock() {
+    let buffer = Arc::new(Mutex::new(Vec::new()));
+    let console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        SlowWriter {
+            buffer: Arc::clone(&buffer),
+        },
+        Vec::new(),
+    ));
+
+    std::thread::scope(|scope| {
+        for &tag in b"AB" {
+            let console = console.clone();
+            scope.spawn(move || {
+                let chunk = [tag; 64];
+                for _ in 0..10 {
+                    console.write_stdout(&chunk).unwrap();
+                }
+            });
+        }
+    });
+
+    let bytes = buffer.lock().unwrap();
+    assert_eq!(bytes.len(), 20 * 64);
+    for block in bytes.chunks(64) {
+        assert!(
+            block.iter().all(|byte| *byte == block[0]),
+            "stdout block interleaved at {block:?}"
+        );
+    }
+    assert_eq!(bytes.iter().filter(|byte| **byte == b'A').count(), 640);
+    assert_eq!(bytes.iter().filter(|byte| **byte == b'B').count(), 640);
+}
+
+#[derive(Default)]
+struct GateState {
+    entered: bool,
+    released: bool,
+}
+
+/// Sink whose first write parks until the test releases the gate,
+/// holding the facade's stdout lock while parked.
+struct GatedWriter {
+    buffer: Arc<Mutex<Vec<u8>>>,
+    gate: Arc<(Mutex<GateState>, Condvar)>,
+}
+
+impl Write for GatedWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        {
+            let (lock, notify) = &*self.gate;
+            let mut state = lock.lock().unwrap();
+            state.entered = true;
+            notify.notify_all();
+            // Bounded: if the test driver dies before releasing, this
+            // write proceeds after the deadline so `thread::scope`
+            // can join and the suite fails instead of hanging.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !state.released {
+                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                state = notify.wait_timeout(state, remaining).unwrap().0;
+            }
+        }
+        self.buffer.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn blocked_stdout_write_does_not_block_stderr() {
+    let stdout = Arc::new(Mutex::new(Vec::new()));
+    let stderr = SharedBuffer::new();
+    let gate = Arc::new((Mutex::new(GateState::default()), Condvar::new()));
+    let console = Console::with_streams(Streams::new(
+        Cursor::new(Vec::new()),
+        GatedWriter {
+            buffer: Arc::clone(&stdout),
+            gate: Arc::clone(&gate),
+        },
+        stderr.clone(),
+    ));
+
+    std::thread::scope(|scope| {
+        let blocked = console.clone();
+        let handle = scope.spawn(move || blocked.write_stdout(b"blocked-out").unwrap());
+
+        // Bounded wait: a writer that never parks must fail the test,
+        // not park the suite.
+        {
+            let (lock, notify) = &*gate;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut state = lock.lock().unwrap();
+            while !state.entered {
+                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                    panic!("gated stdout writer never entered its write");
+                };
+                let (next, timeout) = notify.wait_timeout(state, remaining).unwrap();
+                state = next;
+                assert!(
+                    !timeout.timed_out() || state.entered,
+                    "gated stdout writer never entered its write"
+                );
+            }
+        }
+
+        // stdout holds its role lock and stays parked; the stderr
+        // role is independent, so this completes well within bound.
+        let free = console.clone();
+        let completed = complete_within(Duration::from_secs(5), move || {
+            free.write_stderr(b"free-err\n").unwrap();
+        });
+
+        // Release and join BEFORE asserting: if the stderr write timed
+        // out, the assertion below must fail the test, not leave the
+        // scoped writer parked forever.
+        {
+            let (lock, notify) = &*gate;
+            lock.lock().unwrap().released = true;
+            notify.notify_all();
+        }
+        handle.join().unwrap();
+        assert_eq!(completed, Some(()));
+    });
+
+    assert_eq!(
+        String::from_utf8(stdout.lock().unwrap().clone()).unwrap(),
+        "blocked-out"
+    );
+    assert_eq!(stderr.text(), "free-err\n");
 }

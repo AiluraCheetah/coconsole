@@ -1,4 +1,4 @@
-//! Declares globals through the explicit console composition.
+//! Declares globals through the explicit cli composition.
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -11,13 +11,13 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let Some(Meta::NameValue(option)) = options.first() else {
         return Err(support::unsupported(
             &function.sig.ident,
-            "use #[console(globals = FlagGroup)]",
+            "use #[cli(globals = FlagGroup)]",
         ));
     };
     if options.len() != 1 || !option.path.is_ident("globals") {
         return Err(support::unsupported(
             option,
-            "declare exactly one console globals option",
+            "declare exactly one cli globals option",
         ));
     }
     let Expr::Path(group) = &option.value else {
@@ -30,7 +30,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let Some(FnArg::Typed(first)) = signature.inputs.first() else {
         return Err(support::unsupported(
             signature,
-            "console registration needs one Commands parameter",
+            "cli registration needs one Commands parameter",
         ));
     };
     let Pat::Ident(commands) = first.pat.as_ref() else {
@@ -42,7 +42,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     if signature.inputs.len() != 1 || signature.asyncness.is_some() {
         return Err(support::unsupported(
             signature,
-            "console registration must be synchronous with one Commands parameter",
+            "cli registration must be synchronous with one Commands parameter",
         ));
     }
     let facade = support::facade_path(signature.ident.span())?;
