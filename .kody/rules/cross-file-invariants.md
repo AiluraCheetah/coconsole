@@ -13,6 +13,9 @@ filenames <-> `policy.yml`'s `title-types` and `type-labels`;
 `scripts/check_architecture.py` <-> internal edges in the `Cargo.toml`
 files; the commands in `AGENTS.md` <-> `docs/quality.md` <-> `Makefile`
 <-> the steps in `.github/workflows/ci.yml`;
+`rust-code-analysis.toml` thresholds <-> the threshold inputs in
+`.github/workflows/ci.yml` (deliberately duplicated values; drift
+is silent, so update both together);
 `docs/specifications/` <-> `docs/decisions/` when a public contract
 changes; `.github/CODEOWNERS` <-> repository permissions; required
 status checks <-> workflow job names. A green linter is not verification.
