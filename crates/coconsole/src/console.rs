@@ -591,8 +591,12 @@ impl Console {
         self.inner.color_choice
     }
 
-    /// Whether text the facade writes to stdout is styled (ANSI
-    /// emitted) under the D34 precedence for the stdout role.
+    /// Whether the stdout role would be styled under the D34
+    /// precedence: for callers deciding whether to emit their own
+    /// ANSI on [`write_stdout`](Console::write_stdout). The facade
+    /// itself styles no stdout writes — raw writes stay verbatim
+    /// and framed messages go to stderr (see
+    /// [`stderr_styled`](Console::stderr_styled)).
     pub fn stdout_styled(&self) -> bool {
         styling_decision(
             &self.inner.terminal_capabilities,

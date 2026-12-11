@@ -218,7 +218,9 @@ pub(crate) fn write_text_message(
 ) -> io::Result<()> {
     if styled {
         let core = text.strip_suffix('\n').unwrap_or(text);
-        if !core.is_empty() {
+        // A core of only line breaks styles nothing: no escape
+        // codes around blank lines (covers "\n\n", "\r\n", ...).
+        if !core.chars().all(|c| c == '\n' || c == '\r') {
             stderr.write_all(level_color(level).as_bytes())?;
             stderr.write_all(core.as_bytes())?;
             stderr.write_all(b"\x1b[0m")?;
@@ -599,10 +601,13 @@ mod tests {
     fn styled_empty_messages_emit_no_escape_codes() {
         // A blank line carries no styling: codes around nothing
         // would only risk leaking color state into the next line.
-        for text in ["", "\n"] {
+        // A core of only line breaks (any count, CR or LF) is
+        // nothing to style and passes through plain, terminated
+        // exactly as the unstyled path terminates it.
+        for (text, expected) in [("", "\n"), ("\n", "\n"), ("\n\n", "\n\n"), ("\r\n", "\r\n")] {
             let mut stderr: Vec<u8> = Vec::new();
             write_text_message(&mut stderr, MessageLevel::Error, text, true).unwrap();
-            assert_eq!(String::from_utf8(stderr).unwrap(), "\n", "{text:?}");
+            assert_eq!(String::from_utf8(stderr).unwrap(), expected, "{text:?}");
         }
     }
 
