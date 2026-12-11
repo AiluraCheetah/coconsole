@@ -5,14 +5,14 @@
 //! capabilities, and stream management are later substages composed
 //! behind the same facade type; this module owns input only.
 
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead};
 
 /// Input interface over std streams: the source behind [`Console`]'s
 /// stdin reads.
 ///
-/// Any `std::io::BufRead + Send` source — buffered process stdin, a
-/// `Cursor` in tests, a file — implements this trait through the
-/// blanket implementation below, so injection needs no adapter type.
+/// Any `std::io::BufRead + Send` source — a `Cursor` in tests, a
+/// buffered file — implements this trait through the blanket
+/// implementation below, so injection needs no adapter type.
 /// A source that is not a `BufRead` implements the trait directly.
 ///
 /// Implementations must match `BufRead::read_line` semantics: append
@@ -36,6 +36,18 @@ pub trait ConsoleInput: Send {
 impl<R: BufRead + Send + ?Sized> ConsoleInput for R {
     fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
         BufRead::read_line(self, buf)
+    }
+}
+
+/// Process-stdin input: delegates to `Stdin::read_line`, whose reads
+/// go through std's shared stdin buffer, so bytes read ahead survive
+/// dropping one `Console` and creating another. A private
+/// `BufReader` per `Console` would discard those bytes on drop.
+struct StdinInput(io::Stdin);
+
+impl ConsoleInput for StdinInput {
+    fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
+        self.0.read_line(buf)
     }
 }
 
@@ -71,7 +83,7 @@ impl Console {
     /// Construction does not read: no input is consumed (and nothing
     /// can block) until [`read_line`](Console::read_line) is called.
     pub fn new() -> Self {
-        Self::with_input(BufReader::new(io::stdin()))
+        Self::with_input(StdinInput(io::stdin()))
     }
 
     /// Creates a `Console` reading from an injected input source.
