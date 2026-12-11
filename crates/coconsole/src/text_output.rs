@@ -15,8 +15,9 @@
 //! compile-time bound generated adapters check against; it is not the
 //! public `CommandOutput` trait (#18), whose values normalize through
 //! [`normalize_command_output`] at this same stage. The typed-secret
-//! redaction boundary (06.16) attaches at
-//! the same normalization stage, before any stream write.
+//! redaction boundary (06.16, #26) sits at the same normalization
+//! stage, before any stream write: a [`Secret`](crate::Secret) reaching
+//! this stage fails the invocation instead of rendering.
 
 use std::{
     io::{self, Write},
@@ -314,8 +315,9 @@ pub(crate) fn render_with_secondary_and_rendering(
 /// conversion site — the process and captured entry points below share
 /// it, so their rendering cannot diverge. Typed native values are
 /// preserved here before this conversion (06.08); the typed-secret
-/// redaction boundary (06.16) attaches at the same stage, before any
-/// stream write.
+/// redaction boundary (06.16, #26) applies at the same stage, before
+/// any stream write, replacing a secret-carrying failure with the
+/// fixed secret failure (see `secret`).
 fn normalize_sync_outcome(
     result: Result<SyncOutcome, CommandError>,
     rendering: PipelineRendering,
@@ -332,7 +334,10 @@ fn normalize_sync_outcome(
                 PipelineRendering::Machine => preserved.into_machine_outcome(),
             }
         }
-        Err(error) => CommandOutcome::Failure(error),
+        // A classified failure whose source chain carries a typed
+        // secret is replaced by the fixed secret failure (#26)
+        // before any stream write, in either rendering.
+        Err(error) => CommandOutcome::Failure(crate::secret::replace_secret_failure(error)),
     }
 }
 

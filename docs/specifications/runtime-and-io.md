@@ -1109,9 +1109,23 @@ stage and differ only in sink binding and failure surfacing, so no second
 rendering path exists. `__internal::render_text` remains the
 generated-code entry into the rendering stage for an already-normalized
 outcome. This slice adds no public output interface: typed native values
-reach the normalization stage preserved since 06.08 (above), and the
-typed-secret redaction boundary (06.16) attaches at the same stage and
-is not implemented here. Injectable streams landed separately on the
+reach the normalization stage preserved since 06.08 (above). The
+typed-secret redaction boundary (06.16, #26) is implemented at that same
+normalization stage, before serialization and any framework stream write,
+and is facade-owned (D23; core stays free of the mechanism): a handler
+return that is, wraps (`Ok(...)`), preserves as a custom output carrying,
+or chains as an error source a typed `Secret<T>` fails the invocation as
+a `general_failure` (exit 1) with the fixed message `typed secret reached
+command output` — no new error kind and no ADR-28 schema change — emitting
+no secret bytes in text mode or in the one machine document. `Secret<T>`
+implements `CommandOutput` with `JSON_CAPABLE = false` and rendering that
+never emits the wrapped value. The guarantee covers typed values only
+(D22): a raw `String`, a `Display`-only value not wrapped in `Secret`, a
+secret unwrapped (via `expose()`) into a custom rendering or an error
+message/`Display` without the `Secret` in its source chain, an unmarked
+custom wrapper leaking through its own rendering, and consumer writes
+that bypass the framework output APIs are documented bypasses. Injectable
+streams landed separately on the
 `Console` facade in 06.03 without changing this pipeline's sink
 binding; wiring them into the application entry points is 06.04.
 Verify with

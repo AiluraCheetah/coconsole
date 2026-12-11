@@ -75,6 +75,7 @@ pub use machine_error::{
     MachineDiagnostic, MachineError, MachineErrorDocument, MachineErrorKind,
     MachineSecondaryFailure,
 };
+pub use secret::Secret;
 pub use text_output::OutputMode;
 
 mod application;
@@ -90,6 +91,7 @@ mod hooks;
 mod machine_error;
 mod native_return;
 mod parser;
+mod secret;
 #[cfg(feature = "signals")]
 mod signals;
 mod text_output;

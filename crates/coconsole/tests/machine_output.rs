@@ -25,7 +25,8 @@ use std::{
 use coconsole::__internal::{NativeValue, PreservedNative, normalize_command_output_preserved};
 use coconsole::{
     Application as App, CommandError, CommandOutput, Commands as AppCommands, LifecyclePhase,
-    MachineDiagnostic, MachineErrorDocument, MessageLevel, OutputMode, SecondaryFailure, command,
+    MachineDiagnostic, MachineErrorDocument, MessageLevel, OutputMode, SecondaryFailure, Secret,
+    command,
 };
 #[cfg(feature = "json")]
 use coconsole::{Hooks, finally};
@@ -132,6 +133,97 @@ fn positional_json_cmd(#[arg] json: String) -> String {
     json
 }
 
+const SECRET_VALUE: &str = "hunter2-secret-value";
+
+/// The fixed secret-failure message (#26): no secret bytes, ever.
+const SECRET_FAILURE_MESSAGE: &str = "typed secret reached command output";
+
+#[command]
+fn secret_cmd() -> Secret<String> {
+    Secret::new(SECRET_VALUE.to_string())
+}
+
+#[command]
+fn secret_result_cmd() -> Result<Secret<String>, CommandError> {
+    Ok(Secret::new(SECRET_VALUE.to_string()))
+}
+
+#[command]
+fn secret_result_err_cmd() -> Result<Secret<String>, CommandError> {
+    Err(CommandError::invalid_usage("--user is required"))
+}
+
+/// Custom output carrying a typed secret beside a public field: its
+/// rendering (negligently) exposes the wrapped value, so only the
+/// pipeline's typed detection can stop it.
+struct SecretNote {
+    public: String,
+    secret: Secret<String>,
+}
+
+impl CommandOutput for SecretNote {
+    const JSON_CAPABLE: bool = true;
+
+    fn render_text(&self) -> Option<String> {
+        Some(format!("{} {}", self.public, self.secret.expose()))
+    }
+
+    fn render_json(&self) -> Option<String> {
+        Some(format!(
+            "{{\"note\":\"{}\",\"secret\":\"{}\"}}",
+            self.public,
+            self.secret.expose()
+        ))
+    }
+}
+
+impl NativeValue for SecretNote {
+    const CONTAINS_SECRET: bool = true;
+
+    fn preserved_value(self) -> PreservedNative {
+        normalize_command_output_preserved(self)
+    }
+}
+
+#[command]
+fn secret_note_cmd() -> SecretNote {
+    SecretNote {
+        public: "hello".to_string(),
+        secret: Secret::new(SECRET_VALUE.to_string()),
+    }
+}
+
+/// Adjacent non-secret custom output: passes unchanged.
+struct PublicNote(String);
+
+impl CommandOutput for PublicNote {
+    const JSON_CAPABLE: bool = true;
+
+    fn render_text(&self) -> Option<String> {
+        Some(self.0.clone())
+    }
+
+    fn render_json(&self) -> Option<String> {
+        Some(format!("{{\"note\":\"{}\"}}", self.0))
+    }
+}
+
+impl NativeValue for PublicNote {
+    fn preserved_value(self) -> PreservedNative {
+        normalize_command_output_preserved(self)
+    }
+}
+
+#[command]
+fn public_note_cmd() -> PublicNote {
+    PublicNote("hello".to_string())
+}
+
+#[command]
+fn secret_source_cmd() -> Result<String, CommandError> {
+    Err(CommandError::general("auth failed").with_source(Secret::new(SECRET_VALUE.to_string())))
+}
+
 #[command]
 fn reserved_json_cmd(#[flag] json: bool) -> String {
     JSON_FLAG_VALUE.store(usize::from(json), Ordering::SeqCst);
@@ -153,6 +245,12 @@ fn app() -> coconsole::CommandApplication {
         commands.register(disabled_text_only_cmd::COMMAND);
         commands.register(JsonCountOff::COMMAND);
         commands.register(positional_json_cmd::COMMAND);
+        commands.register(secret_cmd::COMMAND);
+        commands.register(secret_result_cmd::COMMAND);
+        commands.register(secret_result_err_cmd::COMMAND);
+        commands.register(secret_note_cmd::COMMAND);
+        commands.register(public_note_cmd::COMMAND);
+        commands.register(secret_source_cmd::COMMAND);
     })
     .unwrap();
     App::new("tool").commands(commands).unwrap()
@@ -711,4 +809,165 @@ fn command_disable_resolves_text_before_the_feature_gate() {
     assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
     assert_eq!(outcome.stdout, "count: 3\n");
     assert_eq!(outcome.stderr, "");
+}
+
+// ---------------------------------------------------------------------
+// Typed secret redaction at the pipeline boundary (#26 / 06.16).
+// ---------------------------------------------------------------------
+
+fn assert_secret_absent(outcome: &coconsole::ProcessOutcome) {
+    assert!(
+        !outcome.stdout.contains(SECRET_VALUE),
+        "stdout leaked the secret: {}",
+        outcome.stdout
+    );
+    assert!(
+        !outcome.stderr.contains(SECRET_VALUE),
+        "stderr leaked the secret: {}",
+        outcome.stderr
+    );
+}
+
+#[test]
+fn secret_rendering_never_emits_the_wrapped_value() {
+    let secret = Secret::new(SECRET_VALUE.to_string());
+
+    const {
+        assert!(!<Secret<String> as CommandOutput>::JSON_CAPABLE);
+    }
+    assert_eq!(secret.render_text(), None);
+    assert_eq!(secret.render_json(), None);
+    assert_eq!(format!("{secret}"), "<redacted>");
+    assert!(!format!("{secret:?}").contains(SECRET_VALUE));
+    assert_eq!(secret.expose(), SECRET_VALUE);
+}
+
+#[test]
+fn typed_secret_handler_result_fails_without_emitting_text_mode() {
+    for name in ["secret-cmd", "secret-result-cmd"] {
+        let outcome = app().try_run_with_args(["tool", name]);
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE, "{name}");
+        assert_eq!(outcome.stdout, "", "{name}");
+        assert_eq!(
+            outcome.stderr,
+            format!("{SECRET_FAILURE_MESSAGE}\n"),
+            "{name}"
+        );
+        assert_secret_absent(&outcome);
+    }
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn typed_secret_handler_result_fails_as_one_machine_document() {
+    for name in ["secret-cmd", "secret-result-cmd"] {
+        let outcome = app().try_run_with_args(["tool", "--json", name]);
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE, "{name}");
+        assert_eq!(outcome.stdout, "", "{name}");
+        assert_eq!(
+            outcome.stderr,
+            format!(
+                "{{\"version\":\"1.0.0\",\"error\":{{\"kind\":\"general_failure\",\
+                 \"message\":\"{SECRET_FAILURE_MESSAGE}\",\"exit_code\":1}},\
+                 \"secondary_failures\":[],\"diagnostics\":[]}}\n"
+            ),
+            "{name}"
+        );
+        assert_secret_absent(&outcome);
+    }
+}
+
+#[test]
+fn custom_output_carrying_a_secret_fails_without_rendering_it() {
+    let outcome = app().try_run_with_args(["tool", "secret-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, format!("{SECRET_FAILURE_MESSAGE}\n"));
+    assert_secret_absent(&outcome);
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn custom_output_carrying_a_secret_fails_in_machine_mode_too() {
+    let outcome = app().try_run_with_args(["tool", "--json", "secret-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        format!(
+            "{{\"version\":\"1.0.0\",\"error\":{{\"kind\":\"general_failure\",\
+             \"message\":\"{SECRET_FAILURE_MESSAGE}\",\"exit_code\":1}},\
+             \"secondary_failures\":[],\"diagnostics\":[]}}\n"
+        )
+    );
+    assert_secret_absent(&outcome);
+}
+
+#[test]
+fn adjacent_non_secret_custom_output_passes_unchanged() {
+    let outcome = app().try_run_with_args(["tool", "public-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "hello\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn adjacent_non_secret_custom_output_passes_unchanged_in_machine_mode() {
+    let outcome = app().try_run_with_args(["tool", "--json", "public-note-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "{\"note\":\"hello\"}\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[test]
+fn secret_typed_error_source_fails_without_emitting_text_mode() {
+    let outcome = app().try_run_with_args(["tool", "secret-source-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, format!("{SECRET_FAILURE_MESSAGE}\n"));
+    assert_secret_absent(&outcome);
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn secret_typed_error_source_fails_as_one_machine_document_without_secret_bytes() {
+    let outcome = app().try_run_with_args(["tool", "--json", "secret-source-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        format!(
+            "{{\"version\":\"1.0.0\",\"error\":{{\"kind\":\"general_failure\",\
+             \"message\":\"{SECRET_FAILURE_MESSAGE}\",\"exit_code\":1}},\
+             \"secondary_failures\":[],\"diagnostics\":[]}}\n"
+        )
+    );
+    assert_secret_absent(&outcome);
+}
+
+#[test]
+fn secret_result_handler_error_keeps_its_kind_message_and_exit_code() {
+    // A genuine Err from a Result<Secret<_>, CommandError> handler is
+    // not a secret reaching output: it keeps invalid_usage/exit 2.
+    let outcome = app().try_run_with_args(["tool", "secret-result-err-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::from(2));
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, "--user is required\n");
+    assert_secret_absent(&outcome);
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn secret_result_handler_error_keeps_its_machine_document() {
+    let outcome = app().try_run_with_args(["tool", "--json", "secret-result-err-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::from(2));
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"invalid_usage\",\
+         \"message\":\"--user is required\",\"exit_code\":2},\
+         \"secondary_failures\":[],\"diagnostics\":[]}\n"
+    );
+    assert_secret_absent(&outcome);
 }
