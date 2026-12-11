@@ -34,11 +34,13 @@ mod render;
 
 pub(crate) use message::{phase_label, write_text_message};
 pub use mode::OutputMode;
+#[allow(unused_imports)]
 pub(crate) use pipeline::{
     render_captured_with_rendering, run_text_pipeline_with_rendering,
     write_process_result_full_with_rendering,
 };
 pub use render::render_text;
+#[allow(unused_imports)]
 pub(crate) use render::{render_text_with_secondary, render_with_secondary_and_rendering};
 
 #[cfg(test)]
