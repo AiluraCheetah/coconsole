@@ -35,6 +35,7 @@ pub type ErasedServiceInvoker = fn(&FrozenServices) -> Result<Box<dyn Any>, Eras
 pub type ErasedAsyncFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Box<dyn Any>, ErasedInvokeError>> + Send + 'a>>;
 
+/// Function pointer erasing an asynchronous constructor invocation.
 #[doc(hidden)]
 pub type ErasedAsyncServiceInvoker = for<'a> fn(&'a FrozenServices) -> ErasedAsyncFuture<'a>;
 

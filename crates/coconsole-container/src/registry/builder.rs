@@ -105,24 +105,14 @@ impl Services {
 
     /// Explicitly replaces an already registered generated descriptor before freeze.
     ///
-    /// This is the sole replacement entry point. The descriptor's key must
-    /// name a concrete service: a generated trait binding is a view onto its
-    /// concrete service, not a replacement target, so naming a binding key
-    /// fails with [`ServiceRegistrationError::Binding`]; replace the concrete
-    /// service instead and carry the desired bindings on the replacement.
-    /// Replacing a missing key fails with
-    /// [`ServiceRegistrationError::Missing`]. Ordinary duplicate registration
-    /// remains rejected by [`Self::register`].
-    ///
-    /// The candidate's keys are validated against the registry that remains
-    /// after the old declaration is removed, and every check runs before the
-    /// registry changes: a rejected replacement leaves the original
-    /// registration untouched. A successful replacement removes the whole
-    /// old declaration, including its generated trait bindings, and registers
-    /// the replacement with a fresh singleton cache.
-    ///
-    /// Freeze consumes this composition, so replacement after freeze is not
-    /// expressible:
+    /// The key must name a concrete service (a binding key fails with
+    /// [`ServiceRegistrationError::Binding`]; a missing key with
+    /// [`ServiceRegistrationError::Missing`]). Checks run against the
+    /// registry without the old declaration and before any change, so a
+    /// rejected replacement leaves the original untouched; a successful
+    /// one swaps the whole declaration (bindings included) with a fresh
+    /// singleton cache. Freeze consumes the composition, so replacement
+    /// after freeze is not expressible:
     ///
     /// ```compile_fail,E0599
     /// use coconsole_container::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services};

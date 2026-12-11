@@ -47,18 +47,22 @@ pub struct DependencyGraph {
 }
 
 impl DependencyGraph {
+    /// Projected nodes in declaration order.
     pub fn nodes(&self) -> &[DependencyNode] {
         &self.nodes
     }
 
+    /// Number of projected nodes.
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
 
+    /// Whether the graph has no nodes.
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 
+    /// Iterator over projected nodes in declaration order.
     pub fn iter(&self) -> std::slice::Iter<'_, DependencyNode> {
         self.nodes.iter()
     }

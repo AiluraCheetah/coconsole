@@ -391,7 +391,6 @@ mod tests {
         assert_eq!(c.wait_edge_count(), 1);
         drop(edge);
         assert_eq!(c.wait_edge_count(), 0);
-        // A successful retry follows the cleanup.
         let a2 = c.attempt();
         let b2 = c.attempt();
         let e = c
@@ -454,13 +453,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(c.wait_edge_count(), 1);
-        // Dropping the waiter attempt cleans its edges.
         drop(waiter);
         assert_eq!(c.wait_edge_count(), 0);
-        // The owner remains usable.
         let _ = c.wait_edge_count();
         drop(edge);
-        // The retry succeeds.
         let a = c.attempt();
         let b = c.attempt();
         let e = c
@@ -500,7 +496,6 @@ mod tests {
         assert_eq!(c.wait_edge_count(), 2);
         drop(e1);
         assert_eq!(c.wait_edge_count(), 1);
-        // The e2 edge remains.
         drop(e2);
         assert_eq!(c.wait_edge_count(), 0);
     }
@@ -682,7 +677,6 @@ mod tests {
                 path: vec!["a", "b", "a"]
             }
         );
-        // A rejected wait leaves no residue: only the first edge remains.
         assert_eq!(c.wait_edge_count(), 1);
     }
 

@@ -91,23 +91,12 @@ impl<E> EraseErrorMessage for ErasedErrorValue<E> {}
 
 /// Captures the erased payload of the wrapped constructor error.
 ///
-/// Generated erased invokers call `erase_error_payload` at a concrete
-/// call site, where the error type is known but its trait bounds are
-/// not. Resolution selects the strongest available capture:
-///
-/// - an error converting into `Box<dyn Error + Send + Sync>` (every
-///   `Error + Send + Sync + 'static` error, a boxed error itself, and
-///   string errors) is boxed that way by this by-value trait method,
-///   preserving it (and its own source chain) as the erased error's
-///   source;
-/// - otherwise, an error implementing `Display` resolves to the
-///   inherent payload method on [`ErasedErrorValue`], the documented
-///   message-only fallback;
-/// - otherwise, the [`EraseErrorMessage`] fallback captures a generic
-///   message payload.
-///
-/// No path requires the error to implement `Display` (or `Error`) to
-/// compile, so declarations keep accepting any error type.
+/// Generated invokers call this at a concrete call site. Capture picks
+/// the strongest available form, in order: boxed as
+/// `Box<dyn Error + Send + Sync>` (preserving the source chain), else
+/// the `Display` message-only payload, else the generic
+/// [`EraseErrorMessage`] payload. No `Display`/`Error` bound is ever
+/// required to compile.
 #[doc(hidden)]
 pub trait EraseErrorPayload {
     /// Captures the erased payload of the wrapped error.

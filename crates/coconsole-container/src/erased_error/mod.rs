@@ -11,28 +11,13 @@ use std::sync::Arc;
 
 /// Constructor failure carried across erased resolution.
 ///
-/// The user-facing message is captured as text when the erased invoker
-/// reports its boxed payload, so the message a caller renders is the same
-/// one the concrete error produced. Where the reported error converts
-/// into `Box<dyn std::error::Error + Send + Sync>` — every
-/// `std::error::Error + Send + Sync + 'static` error, a boxed error
-/// itself, and string errors — the original error is also
-/// retained as this error's [`source`](std::error::Error::source), keeping
-/// its own source chain inspectable after erasure: erased resolution never
-/// names the concrete error type in its public signatures, but callers can
-/// still walk and downcast the preserved source. Ownership stays safe
-/// because the source is boxed behind `Arc<dyn Error + Send + Sync>`,
-/// which also keeps this error `Send + Sync` (and cheaply `Clone`), so
-/// erased resolution results can cross threads like the typed ones.
-///
-/// Message-only fallback: payloads that carry no `Send + Sync` error —
-/// string and `&'static str` payloads, `Display`-only errors (including
-/// errors that are not `Send + Sync`), boxed errors without the
-/// `Send + Sync` markers, and payloads whose type provides neither
-/// `Display` nor `Error` — keep only their text (the generic
-/// "constructor returned an error" when there is no `Display`) and report
-/// no source. Typed resolution preserves the concrete error type
-/// unchanged regardless of these bounds.
+/// The rendered message matches the concrete error's. When the error
+/// converts into `Box<dyn std::error::Error + Send + Sync>`, the original
+/// error is retained as [`source`](std::error::Error::source) behind an
+/// `Arc` (keeping this error `Send + Sync` and cheaply `Clone`); other
+/// payloads keep only their text — the generic "constructor returned an
+/// error" when there is no `Display` — and report no source. Typed
+/// resolution preserves the concrete error type unchanged.
 #[derive(Clone)]
 pub struct ErasedConstructorError {
     message: String,

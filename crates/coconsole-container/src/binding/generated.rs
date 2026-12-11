@@ -16,11 +16,13 @@ pub(crate) type AsyncResolveBinding<T> =
         &'a FrozenServices,
     ) -> Pin<Box<dyn Future<Output = Result<Arc<T>, TraitResolveError>> + Send + 'a>>;
 
+/// Erased resolver placeholder for bindings without a resolver of this mode.
 #[doc(hidden)]
 pub fn erase_binding_none() -> Box<dyn Any + Send + Sync> {
     Box::new(()) as Box<dyn Any + Send + Sync>
 }
 
+/// Macro-emitted trait alias declaration carried by a descriptor.
 #[derive(Clone, Copy, Debug)]
 #[doc(hidden)]
 pub struct GeneratedBinding {

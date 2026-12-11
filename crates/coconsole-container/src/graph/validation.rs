@@ -153,6 +153,7 @@ impl DependencyGraph {
     }
 }
 
+/// First declared path from `root` to a non-sync node, if any.
 fn sync_async_path(
     root: &DependencyNode,
     nodes: &std::collections::BTreeMap<&'static str, &DependencyNode>,
@@ -239,6 +240,7 @@ impl crate::FrozenServices {
     }
 }
 
+/// First declared cycle through the node edges, as a name path, if any.
 fn declared_cycle_path(
     nodes: &std::collections::BTreeMap<&'static str, &DependencyNode>,
 ) -> Option<Vec<&'static str>> {

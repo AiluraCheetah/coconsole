@@ -97,6 +97,8 @@ impl SingletonSlot {
         }
     }
 
+    /// Locks the slot state, recovering from a poisoned mutex: a panicked
+    /// constructor must not wedge the slot for later attempts.
     fn lock_state(&self) -> MutexGuard<'_, SingletonState> {
         self.state
             .lock()
@@ -134,31 +136,18 @@ impl SingletonSlot {
 
     /// Atomically hands the building lease to a registered waiter.
     ///
-    /// The single state-lock hold observes the waiter's cancellation marker,
-    /// ends its waiter registration, and grants the owner lease, with no lock
-    /// release in between, so `cancel_waiter` — which takes the same lock —
-    /// cannot interleave. The invariants on each side of that point are:
-    ///
-    /// - Cancellation recorded before the hold: the marker is observed and
-    ///   [`SingletonLeaseHandoff::Cancelled`] is returned. No lease is
-    ///   granted, so the caller returns its cancellation error without
-    ///   constructing; the slot stays idle for a surviving caller to retry.
-    /// - Cancellation arriving after the hold: the registration was already
-    ///   removed in the same hold, so `cancel_waiter` finds no registered
-    ///   token and is a no-op. The caller is the owner from here on; owner
-    ///   cancellation remains cooperative (the constructor's own error) or
-    ///   unwinding through the lease, never a waiter-token effect.
-    ///
-    /// A busy or published slot decides nothing
-    /// ([`SingletonLeaseHandoff::Busy`]): the waiter stays registered. The
-    /// granted lease carries a fresh owner token, so the existing
-    /// owner-token protection still stops a stale lease from clearing this
-    /// attempt's state.
+    /// One lock hold observes any cancellation marker, ends the waiter
+    /// registration and grants the lease, so `cancel_waiter` cannot
+    /// interleave: cancellation recorded before the hold returns
+    /// [`SingletonLeaseHandoff::Cancelled`] without constructing, and
+    /// cancellation after the hold finds no token and is a no-op. A busy or
+    /// published slot returns [`SingletonLeaseHandoff::Busy`] and keeps the
+    /// waiter registered.
     pub(crate) fn try_begin_lease_for_waiter(
         &self,
         waiter_token: u64,
     ) -> SingletonLeaseHandoff<'_> {
-        // Linearization point (04.20).
+        // Linearization point: no lock release until the handoff is decided.
         let mut guard = self.lock_state();
         if guard.building || guard.value.is_some() {
             return SingletonLeaseHandoff::Busy;

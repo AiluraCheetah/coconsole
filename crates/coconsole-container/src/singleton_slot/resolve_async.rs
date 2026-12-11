@@ -17,18 +17,12 @@ use super::{SingletonLease, SingletonSlot, SingletonWaiter};
 
 /// Asynchronous counterpart of [`resolve_singleton_cached`].
 ///
-/// The caller that observes the slot idle becomes the constructing owner:
-/// the lease and the construction future live in this resolution future, so
+/// The caller that finds the slot idle owns the lease inside its future:
 /// dropping the future mid-construction releases the lease and wakes
-/// waiters, exactly like a cooperative cancellation of the attempt. Other
-/// callers register as waiters, store their waker in the slot, and return
-/// `Poll::Pending` — polling never blocks the executor thread. Publication,
-/// lease release, and waiter cancellation wake the stored wakers; a woken
-/// waiter whose slot is idle again takes ownership through the same
-/// waiter-to-owner handoff the synchronous loop uses, so a cancelled waiter
-/// never constructs. Cross-task waits register the same wait-for edges as
-/// the synchronous path, with this chain's attempt identity installed
-/// during each poll.
+/// waiters. Others register a waker and return `Poll::Pending` — polling
+/// never blocks. Publication, release and cancellation wake waiters; a
+/// woken waiter takes ownership via the same handoff as the synchronous
+/// path, so a cancelled waiter never constructs.
 #[allow(clippy::too_many_lines)]
 /// Asynchronous singleton lease machine over the value actually stored in
 /// the slot (`V`): typed resolution stores `Arc<T>`, the trait-binding
@@ -69,12 +63,9 @@ where
         let _installed = InstalledAttempt::install(&identity);
         loop {
             if let Some(mut future) = build_fut.take() {
-                // The lease lives in the future between polls, but only
-                // guards the constructor while this poll runs: an unwind
-                // drops the temporary guard and releases the attempt (and
-                // wakes waiters) even if the caller keeps this future. The
-                // construction future is taken out so a completed one is
-                // never polled again after `catch_unwind` resumes polling.
+                // The lease lives in the future between polls but guards
+                // construction only during this poll; the taken build
+                // future is never polled twice.
                 let mut lease_guard = lease.take();
                 let _frame = lease_guard.as_ref().map(|lease| {
                     enter_constructor(cache as *const SingletonSlot as usize, lease.token)
@@ -172,11 +163,9 @@ where
                 if let Some(owner_attempt) = guard.owner_attempt.clone()
                     && !owner_attempt.is_same(&identity)
                 {
-                    // Refresh a stale edge: when the waited-on lease ends
-                    // (publish/failure) and a retry under the same attempt
-                    // takes a new token, the old edge is inactive and cycle
-                    // detection would miss this live wait. Track the lease,
-                    // not just the attempt, and re-register on token change.
+                    // Refresh a stale edge when the waited-on lease
+                    // changes token: track the lease, not just the
+                    // attempt, or cycle detection misses this live wait.
                     let current_lease = cache.lease_key(&guard);
                     if edge_lease.is_some_and(|lease| lease != current_lease) {
                         edge = None;

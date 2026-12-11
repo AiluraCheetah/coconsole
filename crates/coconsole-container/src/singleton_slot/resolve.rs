@@ -10,24 +10,14 @@ use super::{SingletonLeaseHandoff, SingletonSlot, SingletonWaiter};
 
 /// Shared singleton coordination for typed and erased resolution.
 ///
-/// One thread becomes the constructing owner without holding the state lock
-/// during the constructor; waiters observe either the successful instance or
-/// a later retry. Failures and panics are never cached as instances.
-///
-/// Ownership is a lease ([`SingletonLease`]): the guard releases only that
-/// attempt's building state when the attempt returns, reports cooperative
-/// cancellation as its error, or unwinds through a panic, and a stale lease
-/// can never clear a newer attempt's lease or a published value. Waiters
-/// register ([`SingletonWaiter`]) so a cancelled waiter deregisters only
-/// itself without stealing the active lease.
-///
-/// Each resolution chain is one wait-graph attempt ([`AttemptScope`]). Before
-/// parking, a waiter registers one edge to the current owner; walking the
-/// wait-for graph detects a cross-task cycle and returns
-/// [`DependencyGraphError::Cycle`] instead of deadlocking. The wait graph
-/// mutex is only held for edge bookkeeping, never while a constructor runs.
-/// Waits that cross frozen registries cannot share an edge and are not
-/// covered by that detection.
+/// One thread becomes the constructing owner (without holding the state
+/// lock during the constructor); waiters observe the instance or a later
+/// retry. Failures and panics are never cached. Ownership is a lease: a
+/// stale lease never clears a newer attempt's state, and a cancelled
+/// waiter deregisters only itself. Before parking, waiters register a
+/// wait-for edge so cross-task cycles report
+/// [`DependencyGraphError::Cycle`] instead of deadlocking; waits crossing
+/// frozen registries share no edge and are not covered.
 pub(crate) fn resolve_singleton_cached<T, E>(
     coordinator: &Coordinator,
     name: &'static str,
@@ -110,15 +100,9 @@ where
         // every exit path, including panic unwinding. Racing callers that
         // lose the lease simply loop back and wait.
         drop(guard);
-        // Waiter-to-owner handoff (04.20): for a registered waiter, observing
-        // cancellation, ending the registration, and granting the lease
-        // happen in one lock hold inside `try_begin_lease_for_waiter`, so a
-        // cancellation landing after the loop-top check above is either
-        // observed there — before ownership, so this attempt returns
-        // `Cancelled` and never constructs — or is a no-op after ownership.
-        // It can no longer be erased by waiter cleanup between a separate
-        // post-lease check and the registration drop. A caller that never
-        // waited takes the plain lease path.
+        // Handoff in one lock hold (see `try_begin_lease_for_waiter`): a
+        // cancellation landing after the loop-top check is observed there
+        // or becomes a no-op after ownership.
         let mut lease = match waiter.as_ref() {
             Some(registered) => match cache.try_begin_lease_for_waiter(registered.token) {
                 SingletonLeaseHandoff::Acquired(lease) => lease,

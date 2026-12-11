@@ -7,6 +7,7 @@ use super::ErasedConstructorError;
 use super::erase::ErasedDependencyFailure;
 use crate::binding;
 
+/// Rendered messages along an error's source chain, outermost first.
 fn source_chain_messages(source: &Option<Arc<dyn std::error::Error + Send + Sync>>) -> Vec<String> {
     let mut messages = Vec::new();
     let mut current: Option<&(dyn std::error::Error + 'static)> =

@@ -31,16 +31,11 @@ impl FrozenServices {
     /// Resolves a declared trait key asynchronously without naming the
     /// implementation or constructor.
     ///
-    /// Dispatch is by the resolver the binding registered, not by the
-    /// trait object's written bounds: generated bindings register an
-    /// async resolver and poll it here, so waiters park on a waker
-    /// instead of blocking the polling thread. That covers trait
-    /// objects whose `Send + Sync` capability is inherited from
-    /// supertraits as well as written `dyn Trait + Send + Sync`. A
-    /// binding without an async resolver (a synchronous constructor
-    /// under a plain `dyn Trait`) runs its sync resolver inline on the
-    /// polling thread and may block it; no async lease is taken for
-    /// that fallback. The synchronous trait API is unchanged.
+    /// Dispatch follows the binding's registered resolver, not the
+    /// trait object's written bounds: generated async bindings park
+    /// waiters on a waker instead of blocking the polling thread. A
+    /// binding without an async resolver runs its sync resolver inline
+    /// on the polling thread (no async lease) and may block it.
     pub async fn resolve_singleton_trait_async<T: ?Sized + 'static>(
         &self,
         name: &'static str,
