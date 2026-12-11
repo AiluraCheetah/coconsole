@@ -544,6 +544,34 @@ record only, distinct from the 06.04 feature-availability snapshot.
 Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
 
+**ANSI styling (implemented, #16 / 06.07).** The facade renderer
+styles framed text messages (`Console::message` and its level
+shortcuts) when the target stream is styled under the D34
+precedence, evaluated per stream role from the injected snapshot
+and the facade's `ColorChoice`: machine > `CLICOLOR_FORCE` /
+`FORCE_COLOR` > explicit override > `NO_COLOR` > `CLICOLOR` /
+`TERM` > stream capability. Variable semantics: within the force
+slot `CLICOLOR_FORCE` is consulted first (any value other than
+`"0"` forces on; `"0"` forces nothing and falls through), then a
+present `FORCE_COLOR` decides outright (`"0"` forces off, above
+even an explicit override; any other value, including empty,
+forces on); below the force slot a present `NO_COLOR` (any value,
+including empty) forces off, `CLICOLOR="0"` and `TERM="dumb"`
+force off, and all else falls through to the stream's terminal
+flag. Styling wraps the message in its level color (info cyan,
+warning yellow, error red) with a reset before the single
+terminator; an empty message stays a plain blank line. Raw
+`write_stdout` / `write_stderr` writes are never styled or
+stripped, and the pipeline's own primary/secondary diagnostics
+carry no snapshot or choice yet, so they stay plain — styling
+applies to the facade message surface only. `ColorChoice::Machine`
+is facade-local staging for machine mode until the P1 mode API
+wires invocation-level modes in: it guarantees this facade never
+emits ANSI, even with force variables set, which is the machine
+cell this slice can honestly own (the full machine disposition
+remains 06.13). Verify with
+`cargo test -p coconsole --features json --test console_streams --locked`.
+
 #### SPEC-17
 
 **Results and status.** Support native `()`, `String`, `ExitCode`, and

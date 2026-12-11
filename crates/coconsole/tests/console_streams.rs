@@ -636,3 +636,370 @@ fn blocked_stdout_write_does_not_block_stderr() {
     );
     assert_eq!(stderr.text(), "free-err\n");
 }
+
+// ANSI styling (06.07, #16): the D34 precedence — machine >
+// CLICOLOR_FORCE/FORCE_COLOR > explicit override > NO_COLOR >
+// CLICOLOR/TERM > stream capability — decided from the injected
+// 06.06 snapshot plus the facade-local ColorChoice. Every case
+// runs over injected streams, so no process-global state is ever
+// touched here.
+
+fn styling_env(
+    no_color: Option<&str>,
+    term: Option<&str>,
+    clicolor: Option<&str>,
+    clicolor_force: Option<&str>,
+    force_color: Option<&str>,
+) -> coconsole::TerminalEnvironment {
+    coconsole::TerminalEnvironment::new(
+        no_color.map(str::to_owned),
+        term.map(str::to_owned),
+        clicolor.map(str::to_owned),
+        clicolor_force.map(str::to_owned),
+        force_color.map(str::to_owned),
+    )
+}
+
+/// Builds a `Console` over injected streams with a fully supplied
+/// terminal snapshot and styling choice, returning the observable
+/// stdout/stderr roles.
+fn styled_console(
+    stdin_is_terminal: bool,
+    stdout_is_terminal: bool,
+    stderr_is_terminal: bool,
+    environment: coconsole::TerminalEnvironment,
+    choice: coconsole::ColorChoice,
+) -> (Console, SharedBuffer, SharedBuffer) {
+    let stdout = SharedBuffer::new();
+    let stderr = SharedBuffer::new();
+    let console = Console::with_streams_and_terminal_capabilities(
+        Streams::new(Cursor::new(Vec::new()), stdout.clone(), stderr.clone()),
+        coconsole::TerminalCapabilities::new(
+            stdin_is_terminal,
+            stdout_is_terminal,
+            stderr_is_terminal,
+            environment,
+        ),
+    )
+    .with_color_choice(choice);
+    (console, stdout, stderr)
+}
+
+#[test]
+fn messages_are_styled_by_level_when_stderr_is_a_terminal() {
+    let (console, stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.info("ready").unwrap();
+    console.warning("careful").unwrap();
+    console.error("boom").unwrap();
+
+    assert_eq!(
+        stderr.text(),
+        "\x1b[36mready\x1b[0m\n\x1b[33mcareful\x1b[0m\n\x1b[31mboom\x1b[0m\n"
+    );
+    assert_eq!(stdout.text(), "");
+}
+
+#[test]
+fn messages_are_plain_when_stderr_is_not_a_terminal() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(None, Some("xterm-256color"), Some("1"), None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "boom\n");
+}
+
+#[test]
+fn no_color_presence_disables_styling_on_a_terminal() {
+    // Present-but-empty NO_COLOR still disables: presence carries
+    // the meaning (06.06).
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(Some(""), Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "boom\n");
+}
+
+#[test]
+fn term_dumb_disables_styling_on_a_terminal() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("dumb"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.warning("careful").unwrap();
+
+    assert_eq!(stderr.text(), "careful\n");
+}
+
+#[test]
+fn clicolor_zero_disables_styling_on_a_terminal() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("xterm-256color"), Some("0"), None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.info("ready").unwrap();
+
+    assert_eq!(stderr.text(), "ready\n");
+}
+
+#[test]
+fn clicolor_one_does_not_force_styling_onto_a_pipe() {
+    // CLICOLOR non-"0" permits color; it does not force it — the
+    // stream capability below it in the chain still decides.
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(None, Some("xterm-256color"), Some("1"), None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "boom\n");
+}
+
+#[test]
+fn clicolor_force_styles_a_pipe() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(None, None, None, Some("1"), None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "\x1b[31mboom\x1b[0m\n");
+}
+
+#[test]
+fn force_color_styles_a_pipe_and_beats_no_color() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(Some("1"), Some("dumb"), Some("0"), None, Some("2")),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.warning("careful").unwrap();
+
+    assert_eq!(stderr.text(), "\x1b[33mcareful\x1b[0m\n");
+}
+
+#[test]
+fn clicolor_force_zero_falls_through_to_force_color() {
+    // CLICOLOR_FORCE="0" forces nothing; FORCE_COLOR then decides
+    // the force slot.
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(None, None, None, Some("0"), Some("1")),
+        coconsole::ColorChoice::Auto,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "\x1b[31mboom\x1b[0m\n");
+}
+
+#[test]
+fn force_color_zero_beats_an_explicit_always() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("xterm-256color"), None, None, Some("0")),
+        coconsole::ColorChoice::Always,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "boom\n");
+}
+
+#[test]
+fn force_variables_beat_an_explicit_never() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(None, None, None, Some("1"), None),
+        coconsole::ColorChoice::Never,
+    );
+
+    console.info("ready").unwrap();
+
+    assert_eq!(stderr.text(), "\x1b[36mready\x1b[0m\n");
+}
+
+#[test]
+fn explicit_always_beats_no_color_term_dumb_clicolor_zero_and_a_pipe() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(Some(""), Some("dumb"), Some("0"), None, None),
+        coconsole::ColorChoice::Always,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "\x1b[31mboom\x1b[0m\n");
+}
+
+#[test]
+fn explicit_never_is_plain_on_a_terminal() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("xterm-256color"), Some("1"), None, None),
+        coconsole::ColorChoice::Never,
+    );
+
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "boom\n");
+}
+
+#[test]
+fn machine_mode_emits_no_ansi_even_with_force_variables_set() {
+    // The top of the D34 chain: machine outranks
+    // CLICOLOR_FORCE/FORCE_COLOR, a terminal stderr and every
+    // other signal, for every level.
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(
+            Some(""),
+            Some("xterm-256color"),
+            Some("1"),
+            Some("1"),
+            Some("3"),
+        ),
+        coconsole::ColorChoice::Machine,
+    );
+
+    console.info("ready").unwrap();
+    console.warning("careful").unwrap();
+    console.error("boom").unwrap();
+
+    assert_eq!(stderr.text(), "ready\ncareful\nboom\n");
+    assert!(!console.stdout_styled());
+    assert!(!console.stderr_styled());
+}
+
+#[test]
+fn styling_is_decided_per_stream_role() {
+    // stdout a terminal, stderr a pipe: only stdout is styled,
+    // and messages (stderr) stay plain.
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        true,
+        false,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    assert!(console.stdout_styled());
+    assert!(!console.stderr_styled());
+    console.error("boom").unwrap();
+    assert_eq!(stderr.text(), "boom\n");
+
+    // The mirror image.
+    let (console, _stdout, _stderr) = styled_console(
+        false,
+        false,
+        true,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+
+    assert!(!console.stdout_styled());
+    assert!(console.stderr_styled());
+}
+
+#[test]
+fn raw_writes_are_never_styled_or_stripped() {
+    // Styling wraps framed messages only; raw writes pass through
+    // byte-for-byte, codes the caller put there included.
+    let (console, stdout, stderr) = styled_console(
+        false,
+        true,
+        true,
+        styling_env(None, Some("xterm-256color"), None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+    assert!(console.stderr_styled());
+
+    console.write_stdout(b"plain out").unwrap();
+    console
+        .write_stderr(b"caller \x1b[35mcode\x1b[0m kept")
+        .unwrap();
+
+    assert_eq!(stdout.text(), "plain out");
+    assert_eq!(stderr.text(), "caller \x1b[35mcode\x1b[0m kept");
+}
+
+#[test]
+fn with_color_choice_shares_the_streams_and_keeps_the_original_choice() {
+    let (console, _stdout, stderr) = styled_console(
+        false,
+        false,
+        false,
+        styling_env(None, None, None, None, None),
+        coconsole::ColorChoice::Auto,
+    );
+    let styled = console
+        .clone()
+        .with_color_choice(coconsole::ColorChoice::Always);
+
+    // The original facade is untouched by the derivation...
+    assert_eq!(console.color_choice(), coconsole::ColorChoice::Auto);
+    assert_eq!(styled.color_choice(), coconsole::ColorChoice::Always);
+    console.info("plain").unwrap();
+    styled.info("bright").unwrap();
+
+    // ...but both write into the same injected stderr sink.
+    assert_eq!(stderr.text(), "plain\n\x1b[36mbright\x1b[0m\n");
+}
+
+#[test]
+fn the_default_choice_is_auto() {
+    let (console, _stdout, _stderr) = injected_console();
+
+    assert_eq!(console.color_choice(), coconsole::ColorChoice::Auto);
+    // The nonterminal default snapshot styles nothing.
+    assert!(!console.stderr_styled());
+}

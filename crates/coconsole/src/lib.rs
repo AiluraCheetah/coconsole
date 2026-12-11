@@ -48,7 +48,8 @@ pub use coconsole_container::{
 pub use coconsole_macros::console;
 pub use composition_error::CompositionError;
 pub use console::{
-    Console, ConsoleInput, MessageLevel, Streams, TerminalCapabilities, TerminalEnvironment,
+    ColorChoice, Console, ConsoleInput, MessageLevel, Streams, TerminalCapabilities,
+    TerminalEnvironment,
 };
 pub use execution::{Confirmer, run_planned};
 
