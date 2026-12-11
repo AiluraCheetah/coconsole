@@ -11,11 +11,9 @@ pub mod lifecycle;
 pub mod metadata;
 pub mod outcome;
 
-pub mod application;
+pub mod identity;
 
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use application::{
-    Application, ApplicationComposition, ApplicationIdentity, ComposedApplication,
-};
+pub use identity::{Application, ApplicationComposition, ApplicationIdentity, ComposedApplication};

@@ -9,7 +9,7 @@
 
 use std::{error::Error, fmt};
 
-use coconsole_core::error::CommandError;
+use crate::core_contracts::error::CommandError;
 
 use crate::command_output::CommandOutput;
 use crate::native_return::{NativeValue, PreservedNative};

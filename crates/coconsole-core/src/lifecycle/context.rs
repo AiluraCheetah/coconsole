@@ -1,10 +1,11 @@
-//! Invocation-scoped execution context: identity, capabilities,
-//! dispatch phase, and the cooperative cancellation token.
+//! Invocation-scoped execution context: identity, execution mode,
+//! dispatch phase, and the cooperative cancellation token. Execution
+//! availability is derived from the mode at validation time
+//! (`ExecutionMode::async_availability`); no capability snapshot is stored.
 
 use core::fmt;
 
 use crate::ApplicationIdentity;
-use crate::capability::{Availability, Capability, CapabilityBoundary};
 use crate::command::ExecutionMode;
 
 use super::cancellation::CancellationToken;
@@ -32,6 +33,10 @@ pub enum LifecyclePhase {
 /// only the dispatcher advances its phase, through `&mut`
 /// [`set_phase`](Self::set_phase).
 ///
+/// Execution-mode availability is not stored on the context: validation
+/// derives it from [`mode`](Self::mode) via
+/// [`ExecutionMode::async_availability`](crate::command::ExecutionMode::async_availability).
+///
 /// The context is not a service locator: it holds no registry and does
 /// no lookup by type or name — injected services resolve through the
 /// application's frozen registry, passed to adapters separately. There
@@ -47,8 +52,6 @@ pub struct ExecutionContext {
     command_path: Vec<String>,
     /// The execution mode selected for this invocation.
     mode: ExecutionMode,
-    /// The capability boundaries in effect for this invocation.
-    capabilities: Vec<CapabilityBoundary>,
     /// The dispatch phase this invocation has reached.
     phase: LifecyclePhase,
     /// The cooperative cancellation token for this invocation.
@@ -61,14 +64,12 @@ impl ExecutionContext {
         identity: ApplicationIdentity,
         command_path: Vec<String>,
         mode: ExecutionMode,
-        capabilities: Vec<CapabilityBoundary>,
         phase: LifecyclePhase,
     ) -> Self {
         Self {
             identity,
             command_path,
             mode,
-            capabilities,
             phase,
             cancellation: CancellationToken::new(),
         }
@@ -88,21 +89,6 @@ impl ExecutionContext {
     /// The execution mode selected for this invocation.
     pub const fn mode(&self) -> ExecutionMode {
         self.mode
-    }
-
-    /// The capability boundaries in effect for this invocation.
-    pub fn capabilities(&self) -> &[CapabilityBoundary] {
-        &self.capabilities
-    }
-
-    /// Availability of one capability, when its boundary was supplied.
-    ///
-    /// When the snapshot repeats a capability, the first boundary wins.
-    pub fn capability(&self, capability: Capability) -> Option<Availability> {
-        self.capabilities
-            .iter()
-            .find(|boundary| boundary.capability() == capability)
-            .map(CapabilityBoundary::availability)
     }
 
     /// The dispatch phase this invocation has reached.
@@ -141,7 +127,6 @@ impl PartialEq for ExecutionContext {
         self.identity == other.identity
             && self.command_path == other.command_path
             && self.mode == other.mode
-            && self.capabilities == other.capabilities
             && self.phase == other.phase
             && self.cancellation == other.cancellation
     }
@@ -156,7 +141,6 @@ impl fmt::Debug for ExecutionContext {
             .field("identity", &self.identity)
             .field("command_path", &self.command_path)
             .field("mode", &self.mode)
-            .field("capabilities", &self.capabilities)
             .field("phase", &self.phase)
             .field("cancellation", &self.cancellation)
             .finish()
@@ -176,7 +160,7 @@ fn phase_rank(phase: LifecyclePhase) -> u8 {
 #[cfg(test)]
 mod tests {
     use crate::ApplicationIdentity;
-    use crate::capability::{Availability, Capability, CapabilityBoundary};
+    use crate::capability::Availability;
     use crate::command::ExecutionMode;
 
     use crate::lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase};
@@ -186,32 +170,19 @@ mod tests {
             ApplicationIdentity::new(name),
             path.iter().map(|segment| (*segment).to_owned()).collect(),
             mode,
-            vec![
-                CapabilityBoundary::new(Capability::Async, mode.async_availability()),
-                CapabilityBoundary::new(Capability::Json, Availability::Reserved),
-            ],
             LifecyclePhase::Before,
         )
     }
 
     #[test]
-    fn context_carries_invocation_metadata_and_capabilities() {
+    fn context_carries_invocation_metadata_and_derived_availability() {
         let context = make_context("tool", &["project", "build"], ExecutionMode::Async);
 
         assert_eq!(context.identity().name(), "tool");
         assert_eq!(context.command_path(), ["project", "build"]);
         assert_eq!(context.mode(), ExecutionMode::Async);
         assert_eq!(context.phase(), LifecyclePhase::Before);
-        assert_eq!(context.capabilities().len(), 2);
-        assert_eq!(
-            context.capability(Capability::Async),
-            Some(Availability::Available)
-        );
-        assert_eq!(
-            context.capability(Capability::Json),
-            Some(Availability::Reserved)
-        );
-        assert_eq!(context.capability(Capability::Configuration), None);
+        assert_eq!(context.mode().async_availability(), Availability::Available);
     }
 
     #[test]
@@ -231,7 +202,7 @@ mod tests {
                         context.identity().name().to_owned(),
                         context.mode(),
                         context.phase(),
-                        context.capability(Capability::Async),
+                        context.mode().async_availability(),
                     )
                 })
             })
@@ -249,25 +220,25 @@ mod tests {
                     "app-0".to_owned(),
                     ExecutionMode::Sync,
                     LifecyclePhase::Finally,
-                    Some(Availability::Unavailable),
+                    Availability::Unavailable,
                 ),
                 (
                     "app-1".to_owned(),
                     ExecutionMode::Async,
                     LifecyclePhase::Finally,
-                    Some(Availability::Available),
+                    Availability::Available,
                 ),
                 (
                     "app-2".to_owned(),
                     ExecutionMode::Sync,
                     LifecyclePhase::Finally,
-                    Some(Availability::Unavailable),
+                    Availability::Unavailable,
                 ),
                 (
                     "app-3".to_owned(),
                     ExecutionMode::Async,
                     LifecyclePhase::Finally,
-                    Some(Availability::Available),
+                    Availability::Available,
                 ),
             ]
         );
@@ -295,31 +266,6 @@ mod tests {
                 assert_eq!(context.phase(), expected, "from {from:?} to {to:?}");
             }
         }
-    }
-
-    #[test]
-    fn duplicate_capability_boundaries_resolve_to_the_first() {
-        let context = ExecutionContext::new(
-            ApplicationIdentity::new("tool"),
-            Vec::new(),
-            ExecutionMode::Sync,
-            vec![
-                CapabilityBoundary::new(Capability::Async, Availability::Available),
-                CapabilityBoundary::new(Capability::Async, Availability::Unavailable),
-                CapabilityBoundary::new(Capability::Json, Availability::Reserved),
-            ],
-            LifecyclePhase::Handler,
-        );
-
-        assert_eq!(
-            context.capability(Capability::Async),
-            Some(Availability::Available)
-        );
-        assert_eq!(
-            context.capability(Capability::Json),
-            Some(Availability::Reserved)
-        );
-        assert_eq!(context.capabilities().len(), 3);
     }
 
     #[test]

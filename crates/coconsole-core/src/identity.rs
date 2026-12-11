@@ -1,5 +1,6 @@
-//! Application composition contracts: identity plus the choice
-//! between a standalone root command and explicitly composed commands.
+//! Application identity contracts: identity plus the choice between a
+//! standalone root command and explicitly composed commands. Composition
+//! behaviour (builders and run entry points) lives in the facade.
 
 /// Stable identity carried from application composition into invocation.
 #[derive(Clone, Debug, Eq, PartialEq)]

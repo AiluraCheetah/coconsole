@@ -20,12 +20,12 @@
 //! `invocation cancelled`. Work that observes cancellation while running
 //! returns its own error; nothing is forcibly interrupted.
 
-use coconsole_container::FrozenServices;
-use coconsole_core::{
+use crate::core_contracts::{
     error::CommandError,
     lifecycle::{CancellationToken, ExecutionContext, HookKind, LifecyclePhase},
     outcome::SecondaryFailure,
 };
+use coconsole_container::FrozenServices;
 
 use crate::{
     HookSet,

@@ -15,7 +15,7 @@ use std::{
     process::ExitCode,
 };
 
-use coconsole_core::{error::CommandError, outcome::CommandOutcome};
+use crate::core_contracts::{error::CommandError, outcome::CommandOutcome};
 
 use crate::command_output::CommandOutput;
 use crate::text_output::OutputMode;

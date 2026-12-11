@@ -27,7 +27,7 @@
 
 use std::error::Error;
 
-use coconsole_core::{
+use crate::core_contracts::{
     error::{CommandError, CommandErrorKind},
     lifecycle::LifecyclePhase,
     outcome::SecondaryFailure,

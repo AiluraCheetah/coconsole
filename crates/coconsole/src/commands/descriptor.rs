@@ -1,7 +1,7 @@
 //! Opaque companions emitted by the command attribute and their
 //! validation against declared metadata.
 
-use coconsole_core::metadata::{
+use crate::core_contracts::metadata::{
     CommandMetadata, CommandName, first_input_collision, validate_command_identities,
 };
 

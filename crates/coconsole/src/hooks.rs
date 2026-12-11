@@ -16,10 +16,10 @@ use core::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
+use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::{CancellationToken, HookKind, HookMetadata};
 use coconsole_container::FrozenServices;
-use coconsole_core::command::ExecutionMode;
-use coconsole_core::error::CommandError;
-use coconsole_core::lifecycle::{CancellationToken, HookKind, HookMetadata};
 
 /// Generated callback for a synchronous lifecycle hook.
 ///

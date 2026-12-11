@@ -1,6 +1,6 @@
 //! Parser-facing projection of declared global options onto scopes.
 
-use coconsole_core::metadata::{InputKind, PublicInput, first_input_collision};
+use crate::core_contracts::metadata::{InputKind, PublicInput, first_input_collision};
 
 use super::RegistrationError;
 use super::set::CommandSet;

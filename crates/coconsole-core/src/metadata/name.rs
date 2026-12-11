@@ -99,11 +99,7 @@ pub struct CommandSpellingCollision<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{
-        CommandIdentity, CommandMetadata, CommandName, validate_command_identities,
-        validate_command_spellings,
-    };
-    use crate::test_support::SCHEMA_V1;
+    use super::super::{CommandIdentity, CommandName};
 
     #[test]
     fn cli_token_classification_covers_empty_dash_and_whitespace() {

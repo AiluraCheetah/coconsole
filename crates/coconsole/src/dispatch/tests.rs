@@ -11,9 +11,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
-use coconsole_core::command::ExecutionMode;
-use coconsole_core::lifecycle::{CancellationToken, HookMetadata, LifecyclePhase};
-use coconsole_core::metadata::{CommandIdentity, CommandMetadata, CommandName, SchemaVersion};
+use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::lifecycle::{CancellationToken, HookMetadata, LifecyclePhase};
+use crate::core_contracts::metadata::{
+    CommandIdentity, CommandMetadata, CommandName, SchemaVersion,
+};
 use coconsole_test_support::complete;
 
 use super::*;

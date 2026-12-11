@@ -24,7 +24,7 @@ use std::{
     process::ExitCode,
 };
 
-use coconsole_core::{
+use crate::core_contracts::{
     error::CommandError,
     lifecycle::LifecyclePhase,
     outcome::{CommandOutcome, SecondaryFailure},

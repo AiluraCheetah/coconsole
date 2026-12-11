@@ -24,7 +24,7 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
+use crate::core_contracts::capability::{Availability, Capability, CapabilityBoundary};
 
 /// Fixed message of the classified unavailable-input outcome (06.15,
 /// D44; maintainer decision 2026-12-11).
@@ -580,7 +580,7 @@ impl Console {
     /// Availability of one capability in the facade's snapshot.
     ///
     /// When the snapshot repeats a capability, the first boundary
-    /// wins, matching `ExecutionContext::capability`. A facade
+    /// wins. A facade
     /// composed with `with_streams` has an empty snapshot, so every
     /// capability resolves to `None` there.
     pub fn capability(&self, capability: Capability) -> Option<Availability> {

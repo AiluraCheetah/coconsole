@@ -1,7 +1,7 @@
 //! Explicit command registration: the collecting `Commands` builder
 //! and the validated `CommandSet` scope it publishes.
 
-use coconsole_core::metadata::{
+use crate::core_contracts::metadata::{
     CommandIdentity, CommandMetadata, CommandName, PublicInput, first_inherited_input_collision,
     validate_command_identities,
 };

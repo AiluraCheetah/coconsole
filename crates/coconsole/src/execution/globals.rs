@@ -2,8 +2,8 @@
 
 use std::any::Any;
 
-use coconsole_core::error::CommandError;
-use coconsole_core::metadata::PublicInput;
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::metadata::PublicInput;
 
 use crate::parser::Invocation;
 

@@ -85,6 +85,7 @@ mod commands;
 mod compose;
 mod composition_error;
 mod console;
+mod core_contracts;
 mod dispatch;
 mod execution;
 mod flag_rules;

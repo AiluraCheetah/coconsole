@@ -2,11 +2,11 @@
 
 use std::{collections::BTreeMap, ffi::OsString};
 
-use clap::{Arg, ArgAction, ArgMatches, Command, error::ErrorKind, parser::ValueSource};
-use coconsole_core::{
+use crate::core_contracts::{
     error::CommandError,
     metadata::{CommandName, FlagMode, InputKind, JSON_FLAG_INPUT, PublicInput},
 };
+use clap::{Arg, ArgAction, ArgMatches, Command, error::ErrorKind, parser::ValueSource};
 
 use crate::{
     __internal::{FlagInput, root_descriptor},
@@ -532,7 +532,7 @@ fn clap_arg(input: &PublicInput<'static>, global: bool) -> Arg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coconsole_core::metadata::{
+    use crate::core_contracts::metadata::{
         CommandName, FlagMode, FlagRules, InputKind, PublicInput, Validation,
     };
 

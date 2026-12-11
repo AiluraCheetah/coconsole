@@ -1,6 +1,6 @@
 //! Applies canonical metadata to normalized option input, without a CLI grammar.
 
-use coconsole_core::{
+use crate::core_contracts::{
     error::CommandError,
     metadata::{FlagMode, InputKind, PublicInput},
 };

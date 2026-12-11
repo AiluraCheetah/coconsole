@@ -147,8 +147,8 @@ impl std::error::Error for RegistrationError {
 mod tests {
     use super::set::{DeclaredGlobals, RegisteredCommand};
     use super::*;
-    use coconsole_core::metadata::CommandMetadata;
-    use coconsole_core::metadata::{
+    use crate::core_contracts::metadata::CommandMetadata;
+    use crate::core_contracts::metadata::{
         CommandIdentity, CommandName, InputKind, PublicInput, SchemaVersion, Validation,
     };
 

@@ -5,16 +5,15 @@
 
 use std::{any::Any, ffi::OsString, future::Future, pin::Pin};
 
-use coconsole_container::{FrozenServices, ResolveError};
-use coconsole_core::{
+use crate::core_contracts::{
     ApplicationIdentity,
-    capability::{Capability, CapabilityBoundary},
     command::ExecutionMode,
     error::CommandError,
     lifecycle::{CancellationToken, ExecutionContext, LifecyclePhase},
     metadata::PublicInput,
     outcome::SecondaryFailure,
 };
+use coconsole_container::{FrozenServices, ResolveError};
 
 use crate::{
     CommandSet, HookSet, RootApplication,
@@ -124,10 +123,6 @@ pub fn generated_invocation_context(
         ApplicationIdentity::new(name),
         input.path().to_vec(),
         mode,
-        vec![CapabilityBoundary::new(
-            Capability::Async,
-            mode.async_availability(),
-        )],
         LifecyclePhase::Before,
     );
     // When the application opted into signal bridging (#212), the

@@ -1,8 +1,8 @@
 //! Runtime-owned planned-command pipeline: prepare, authorize, then
 //! simulate or apply through the core gate.
 
-use coconsole_core::error::CommandError;
-use coconsole_core::lifecycle::{
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::{
     Authorization, Plan, PlannedDecision, PlannedOutcome, confirmation_declined, planned_decision,
 };
 

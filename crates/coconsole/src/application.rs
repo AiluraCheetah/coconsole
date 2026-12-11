@@ -3,8 +3,8 @@
 
 use std::process::ExitCode;
 
+use crate::core_contracts::{ApplicationIdentity, metadata::CommandName};
 use coconsole_container::FrozenServices;
-use coconsole_core::{ApplicationIdentity, metadata::CommandName};
 
 use crate::{
     CommandSet, HookSet,

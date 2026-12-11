@@ -1,13 +1,14 @@
 //! Invocation-scoped execution context: the facade builds one context per
-//! invocation at dispatch, adapters can read its metadata and capabilities,
-//! and concurrent invocations never share it.
+//! invocation at dispatch, adapters can read its metadata and execution
+//! mode (availability derives from the mode), and concurrent invocations
+//! never share it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole::{
     __internal::{
-        Availability, Capability, ExecutionMode, Invocation, LifecyclePhase, ParseOutcome, Parser,
-        SyncOutcome, execute_nested, execute_nested_async, execute_root, execute_root_async,
+        Availability, ExecutionMode, Invocation, LifecyclePhase, ParseOutcome, Parser, SyncOutcome,
+        execute_nested, execute_nested_async, execute_root, execute_root_async,
         generated_invocation_context,
     },
     Application, Commands, command,
@@ -22,7 +23,7 @@ use coconsole_test_support::complete;
 mod common;
 
 #[test]
-fn generated_context_carries_dispatch_metadata_and_mode_capability() {
+fn generated_context_carries_dispatch_metadata_and_mode_availability() {
     let input = Invocation::default();
 
     let sync = generated_invocation_context("tool", &input, ExecutionMode::Sync);
@@ -30,16 +31,13 @@ fn generated_context_carries_dispatch_metadata_and_mode_capability() {
     assert!(sync.command_path().is_empty());
     assert_eq!(sync.mode(), ExecutionMode::Sync);
     assert_eq!(sync.phase(), LifecyclePhase::Before);
-    assert_eq!(
-        sync.capability(Capability::Async),
-        Some(Availability::Unavailable)
-    );
+    assert_eq!(sync.mode().async_availability(), Availability::Unavailable);
 
     let mut async_context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     assert_eq!(async_context.mode(), ExecutionMode::Async);
     assert_eq!(
-        async_context.capability(Capability::Async),
-        Some(Availability::Available)
+        async_context.mode().async_availability(),
+        Availability::Available
     );
 
     // Mutating one context leaves the other untouched.
@@ -168,11 +166,7 @@ fn nested_context_keeps_parsed_command_path() {
 
     let context = generated_invocation_context("tool", &input, ExecutionMode::Async);
     assert_eq!(context.command_path(), ["leaf"]);
-    assert_eq!(
-        context.capability(Capability::Async),
-        Some(Availability::Available)
-    );
-    assert_eq!(context.capability(Capability::Json), None);
+    assert_eq!(context.mode().async_availability(), Availability::Available);
 }
 
 #[test]
