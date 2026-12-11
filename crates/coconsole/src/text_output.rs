@@ -209,12 +209,22 @@ fn write_all_classified(
             }
         }
     }
-    sink.flush().map_err(|error| OutputFailure {
-        stream,
-        operation: FailureOperation::Flush,
-        accepted: 0,
-        error,
-    })
+    // Flush interruptions retry in place, as writes do: a
+    // transient `Interrupted` is not a flush-failure class.
+    loop {
+        match sink.flush() {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => {
+                return Err(OutputFailure {
+                    stream,
+                    operation: FailureOperation::Flush,
+                    accepted: 0,
+                    error,
+                });
+            }
+        }
+    }
 }
 
 /// Writes one terminated diagnostic line to the stderr role and

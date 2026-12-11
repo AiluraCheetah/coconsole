@@ -435,6 +435,44 @@ fn framework_writes_flush_after_each_write() {
 }
 
 #[test]
+fn interrupted_flush_is_retried_then_success_delivers() {
+    let mut stdout = ScriptedWriter::new(vec![], vec![ScriptStep::Err(io::ErrorKind::Interrupted)]);
+    let mut stderr: Vec<u8> = Vec::new();
+    let status = render_text(
+        CommandOutcome::Success("payload\n".to_string()),
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(status, ExitCode::SUCCESS);
+    assert_eq!(stdout.received, b"payload\n");
+    assert_eq!(stdout.flush_calls, 2, "interrupted flush, then the retry");
+    assert!(stderr.is_empty());
+}
+
+#[test]
+fn interrupted_flush_then_broken_pipe_is_the_flush_class() {
+    let mut stdout = ScriptedWriter::new(
+        vec![],
+        vec![
+            ScriptStep::Err(io::ErrorKind::Interrupted),
+            ScriptStep::Err(io::ErrorKind::BrokenPipe),
+        ],
+    );
+    let mut stderr: Vec<u8> = Vec::new();
+    let status = render_text(
+        CommandOutcome::Success("payload\n".to_string()),
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(status, ExitCode::from(141));
+    assert_eq!(stdout.flush_calls, 2);
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "could not flush command result to stdout: broken pipe\n"
+    );
+}
+
+#[test]
 fn machine_document_stderr_flush_failure_keeps_status() {
     let mut stdout: Vec<u8> = Vec::new();
     let mut stderr = ScriptedWriter::new(vec![], vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)]);
