@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use coconsole_core::{
     error::CommandError,
-    lifecycle::{LifecyclePhase, SecondaryFailure},
-    outcome::CommandOutcome,
+    lifecycle::LifecyclePhase,
+    outcome::{CommandOutcome, SecondaryFailure},
 };
 
 use crate::console::MessageLevel;

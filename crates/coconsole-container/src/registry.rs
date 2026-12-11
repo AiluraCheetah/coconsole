@@ -9,7 +9,7 @@ use crate::singleton_slot::{SingletonSlot, resolve_singleton_cached};
 use crate::wait_edges::{Coordinator, ResolutionDepthGuard};
 use crate::{
     ConstructorMode, DependencyRequest, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
-    ServiceLifetime, ServiceRegistrationError, erased_error::ErasedConstructorError,
+    ServiceLifetime, erased_error::ErasedConstructorError,
 };
 
 pub(crate) type ErasedInstance = SingletonSlot;
@@ -796,3 +796,48 @@ mod async_resolution;
 
 #[cfg(test)]
 mod tests;
+
+/// Error returned when a service descriptor cannot be registered.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ServiceRegistrationError {
+    /// The descriptor was created manually instead of by a service attribute.
+    NotGenerated { name: &'static str },
+    /// A declaration with the same key is already registered.
+    Duplicate { name: &'static str },
+    /// An explicit replacement targeted a key that is not registered.
+    Missing { name: &'static str },
+    /// An explicit replacement targeted a generated trait binding rather
+    /// than the concrete service that owns it.
+    Binding { name: &'static str },
+}
+
+impl ServiceRegistrationError {
+    /// Name of the rejected service declaration.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::NotGenerated { name }
+            | Self::Duplicate { name }
+            | Self::Missing { name }
+            | Self::Binding { name } => name,
+        }
+    }
+}
+
+impl core::fmt::Display for ServiceRegistrationError {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NotGenerated { name } => write!(formatter, "service '{name}' is not generated"),
+            Self::Duplicate { name } => write!(formatter, "service '{name}' is already registered"),
+            Self::Missing { name } => write!(formatter, "service '{name}' is not registered"),
+            Self::Binding { name } => write!(
+                formatter,
+                "service '{name}' is a generated trait binding, not a concrete service"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ServiceRegistrationError {}
+
+/// Alias for the registration/replacement error type.
+pub type ServiceReplacementError = ServiceRegistrationError;

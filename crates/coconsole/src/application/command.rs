@@ -1,3 +1,6 @@
+//! `CommandApplication` process entry points: run, run_async, and
+//! framework-owned Tokio execution for a composed command tree.
+
 use super::*;
 
 impl CommandApplication {

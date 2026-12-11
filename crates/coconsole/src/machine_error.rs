@@ -29,7 +29,8 @@ use std::error::Error;
 
 use coconsole_core::{
     error::{CommandError, CommandErrorKind},
-    lifecycle::{LifecyclePhase, SecondaryFailure},
+    lifecycle::LifecyclePhase,
+    outcome::SecondaryFailure,
 };
 
 use crate::console::MessageLevel;

@@ -23,7 +23,8 @@
 use coconsole_container::FrozenServices;
 use coconsole_core::{
     error::CommandError,
-    lifecycle::{CancellationToken, ExecutionContext, HookKind, LifecyclePhase, SecondaryFailure},
+    lifecycle::{CancellationToken, ExecutionContext, HookKind, LifecyclePhase},
+    outcome::SecondaryFailure,
 };
 
 use crate::{

@@ -37,8 +37,9 @@ pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundar
 pub use coconsole_core::error::{CommandError, InvalidCustomCode};
 pub use coconsole_core::lifecycle::{
     Authorization, CancellationToken, ExecutionContext, HookKind, LifecyclePhase, Plan,
-    PlannedDecision, PlannedOutcome, SecondaryFailure, planned_decision,
+    PlannedDecision, PlannedOutcome, planned_decision,
 };
+pub use coconsole_core::outcome::SecondaryFailure;
 
 pub use application::{Application, CommandApplication, ProcessOutcome, RootApplication};
 pub use coconsole_container::{
@@ -163,9 +164,9 @@ pub mod __internal {
     pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
     pub use coconsole_core::lifecycle::{
         AsyncHook, CancellationToken, ExecutionContext, HookDeclaration, HookKind, HookMetadata,
-        LifecyclePhase, SecondaryFailure, SyncHook,
+        LifecyclePhase, SyncHook,
     };
-    pub use coconsole_core::outcome::CommandOutcome;
+    pub use coconsole_core::outcome::{CommandOutcome, SecondaryFailure};
 
     type GroupBinder<T> = for<'a> fn(
         &mut dyn Iterator<Item = &'a str>,

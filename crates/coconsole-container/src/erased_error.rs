@@ -252,12 +252,6 @@ pub fn erase_error<E: core::fmt::Display>(error: E) -> Box<dyn core::any::Any> {
 pub struct ErasedErrorValue<E>(pub E);
 
 impl<E: core::fmt::Display> ErasedErrorValue<E> {
-    /// Captures the `Display` message of the wrapped error.
-    #[doc(hidden)]
-    pub fn erase_error_message(&self) -> String {
-        format!("{}", self.0)
-    }
-
     /// Captures the `Display` message of the wrapped error as an erased
     /// payload. Inherent methods resolve before the trait fallbacks in
     /// [`EraseErrorPayload`], so an error that is not a preserved
@@ -271,20 +265,13 @@ impl<E: core::fmt::Display> ErasedErrorValue<E> {
 /// Fallback message capture for errors without `Display`.
 #[doc(hidden)]
 pub trait EraseErrorMessage {
-    /// Captures the erased message for the wrapped error.
-    fn erase_error_message(&self) -> String;
-
     /// Captures the generic erased payload for the wrapped error.
     fn erase_error_payload(&self) -> Box<dyn core::any::Any> {
         Box::new("constructor returned an error".to_owned())
     }
 }
 
-impl<E> EraseErrorMessage for ErasedErrorValue<E> {
-    fn erase_error_message(&self) -> String {
-        "constructor returned an error".to_owned()
-    }
-}
+impl<E> EraseErrorMessage for ErasedErrorValue<E> {}
 
 /// Captures the erased payload of the wrapped constructor error.
 ///
@@ -298,7 +285,7 @@ impl<E> EraseErrorMessage for ErasedErrorValue<E> {
 ///   preserving it (and its own source chain) as the erased error's
 ///   source;
 /// - otherwise, an error implementing `Display` resolves to the
-///   inherent message method on [`ErasedErrorValue`], the documented
+///   inherent payload method on [`ErasedErrorValue`], the documented
 ///   message-only fallback;
 /// - otherwise, the [`EraseErrorMessage`] fallback captures a generic
 ///   message payload.
@@ -365,11 +352,22 @@ mod tests {
     #[test]
     fn erased_error_value_message_paths_are_exact() {
         let displayed = ErasedErrorValue(std::io::Error::other("boom"));
-        assert_eq!(displayed.erase_error_message(), "boom");
+        assert_eq!(
+            displayed
+                .erase_error_payload()
+                .downcast::<Box<dyn std::error::Error + Send + Sync>>()
+                .unwrap()
+                .to_string(),
+            "boom"
+        );
 
         let nondisplayed = ErasedErrorValue(NoDisplay);
         assert_eq!(
-            nondisplayed.erase_error_message(),
+            nondisplayed
+                .erase_error_payload()
+                .downcast::<String>()
+                .unwrap()
+                .as_str(),
             "constructor returned an error"
         );
 

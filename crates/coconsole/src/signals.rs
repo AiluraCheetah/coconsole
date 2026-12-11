@@ -24,6 +24,10 @@ use std::sync::{
 };
 
 use crate::CancellationToken;
+#[cfg(feature = "signals")]
+use crate::ProcessOutcome;
+#[cfg(feature = "signals")]
+use crate::text_output::PipelineRendering;
 
 /// Bridge state under one lock: a signal handler's
 /// read-decide-store sequence must be atomic with respect to
@@ -138,6 +142,56 @@ pub(crate) fn clear() {
         state.pending = false;
     }
     ENABLED.store(false, Ordering::SeqCst);
+}
+
+/// Installs the signal-to-cancellation bridge for one process entry
+/// when the application opted in; otherwise does nothing. On
+/// installation failure the invocation does not run.
+#[cfg(feature = "signals")]
+pub(crate) fn begin_signal_bridge(enabled: bool) -> Result<(), crate::CommandError> {
+    // Signal-to-cancellation bridge (#212).
+    set_enabled(enabled);
+    if enabled {
+        install().map_err(|error| {
+            crate::CommandError::general(format!("failed to install signal handler: {error}"))
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// Detaches the finished invocation from the signal bridge.
+#[cfg(feature = "signals")]
+pub(crate) fn end_signal_bridge(enabled: bool) {
+    // Signal-to-cancellation bridge (#212).
+    if enabled {
+        clear();
+    }
+}
+
+/// Installs the bridge for one in-process invocation, rendering
+/// an installation failure as captured process output instead of
+/// writing to the process streams like the `run*` entry points do.
+#[cfg(feature = "signals")]
+pub(crate) fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessOutcome> {
+    // Persistent in-process invocations (#214).
+    begin_signal_bridge(enabled).map_err(|error| {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let exit_code = crate::text_output::render_captured_with_rendering(
+            Err(error),
+            &[],
+            &[],
+            PipelineRendering::Text,
+            &mut stdout,
+            &mut stderr,
+        );
+        ProcessOutcome {
+            exit_code,
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        }
+    })
 }
 
 #[cfg(test)]
