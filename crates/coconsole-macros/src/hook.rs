@@ -20,6 +20,7 @@ use crate::inputs;
 use crate::service::{DepKind, DepOwnership, dependency_kind, is_dyn_trait, shared_assertion};
 use crate::support;
 
+/// Expands a `#[before]`/`#[after]`/`#[finally]` hook into the preserved fn plus typed descriptor and erased adapter.
 pub(crate) fn expand_item(
     args: TokenStream,
     item: Item,
@@ -169,14 +170,10 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
     })
 }
 
-/// Generates the erased adapter for one hook. Resolution mirrors the command
-/// injection paths (`inputs::adapter_impl`): each dependency parameter is
-/// classified by `service::dependency_kind`, resolved from the frozen
-/// registry by parameter-name identity, and a sync hook additionally runs
-/// the same sync-handler precheck commands run before any service is
-/// constructed. A `#[cancellation]` parameter instead receives a clone of
-/// the adapter's token argument and never enters registry resolution or
-/// the sync precheck. No invocation or context is passed.
+/// Generates the erased adapter for one hook. A `#[cancellation]`
+/// parameter receives a clone of the adapter's token argument and
+/// bypasses registry resolution and the sync precheck; sync hooks run
+/// the sync-handler precheck before any service is constructed.
 fn adapter(
     params: &[HookParameter],
     facade: &Path,
@@ -185,7 +182,6 @@ fn adapter(
     asynchronous: bool,
     infallible: bool,
 ) -> syn::Result<TokenStream> {
-    // See S7 in `odd/tasks/generated-lifecycle-hook-adapters.md`.
     let services = inputs::fresh_local("services");
     let cancellation = inputs::fresh_local("cancellation");
     let found = inputs::fresh_local("services_found");

@@ -8,10 +8,7 @@ use super::{Input, Kind, fresh_local, has_group};
 use crate::service::{DepKind, DepOwnership, dependency_kind, is_dyn_trait, shared_assertion};
 use crate::signature;
 
-/// Generates the execution path; other signatures remain valid
-/// declarations. Unannotated params resolve from the frozen registry
-/// (owned=transient, `Arc`=singleton, `Arc<dyn>`=binding, `Option`=optional);
-/// async handlers resolve through the async paths when polled.
+/// Sync invocation adapter; empty for async handlers.
 pub(crate) fn sync_adapter(
     inputs: &[Input<'_>],
     analysis: &signature::Analysis<'_>,
@@ -24,7 +21,7 @@ pub(crate) fn sync_adapter(
     adapter_impl(inputs, analysis, facade, handler, false)
 }
 
-/// Generate the asynchronous invocation adapter (empty for sync handlers).
+/// Async invocation adapter; empty for sync handlers.
 pub(crate) fn async_adapter(
     inputs: &[Input<'_>],
     analysis: &signature::Analysis<'_>,
@@ -58,7 +55,7 @@ pub(crate) fn dependency_base(
 }
 
 /// Generate the invocation adapter body for one execution mode.
-pub(crate) fn adapter_impl(
+fn adapter_impl(
     inputs: &[Input<'_>],
     analysis: &signature::Analysis<'_>,
     facade: &Path,

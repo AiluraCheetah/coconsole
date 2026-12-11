@@ -47,37 +47,6 @@ pub(super) fn arc_inner(ty: &Type) -> ArcClassification<'_> {
     ArcClassification::Unsupported(&segment.ident)
 }
 
-pub(super) fn option_inner(ty: &Type) -> Option<&Type> {
-    let Type::Path(path) = support::ungroup(ty) else {
-        return None;
-    };
-    if path.qself.is_some() {
-        return None;
-    }
-    let segment = path.path.segments.last()?;
-    if segment.ident != "Option" {
-        return None;
-    }
-    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
-        return None;
-    };
-    if args.args.len() != 1 {
-        return None;
-    }
-    let syn::GenericArgument::Type(inner) = args.args.first()? else {
-        return None;
-    };
-    // Accepted spellings are `Option<T>`, `std::option::Option<T>`, and
-    // `core::option::Option<T>`.
-    let segments = &path.path.segments;
-    let is_option = segments.len() == 1
-        || (segments.len() == 3
-            && (segments[0].ident == "std" || segments[0].ident == "core")
-            && segments[1].ident == "option"
-            && segments[2].ident == "Option");
-    is_option.then_some(inner)
-}
-
 /// Extracts `T` from `Result<T, E>` for service identity.
 pub(super) fn result_success_type(ty: &Type) -> Option<Type> {
     result_parts(ty).map(|(ok, _)| ok)
@@ -158,30 +127,6 @@ mod tests {
                 matches!(arc_inner(&ty(source)), ArcClassification::NotArc),
                 "{source}"
             );
-        }
-    }
-
-    #[test]
-    fn option_inner_accepts_only_option_spellings() {
-        for source in [
-            "Option<u32>",
-            "std::option::Option<u32>",
-            "core::option::Option<u32>",
-        ] {
-            let ty = ty(source);
-            let inner = option_inner(&ty).expect("option inner");
-            assert_eq!(inner.to_token_stream().to_string(), "u32", "{source}");
-        }
-        for source in [
-            "my::Option<u32>",
-            "core::Option<u32>",
-            "alloc::option::Option<u32>",
-            "Option",
-            "Option<u32, u32>",
-            "Vec<u32>",
-            "u32",
-        ] {
-            assert!(option_inner(&ty(source)).is_none(), "{source}");
         }
     }
 

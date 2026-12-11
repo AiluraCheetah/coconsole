@@ -25,7 +25,7 @@ pub(crate) struct FlagSpellings {
     pub(crate) help: Option<LitStr>,
 }
 
-/// Parse short, aliases, conflicts, requires, and switch from a marker.
+/// Parse short, aliases, conflicts, requires, default and help from a marker.
 pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
     let mut spellings = FlagSpellings::default();
     let options = match &marker.meta {
@@ -145,7 +145,7 @@ pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
 }
 
 /// Extract the string-literal `default = "..."` value from a marker pair.
-pub(crate) fn default_literal(pair: &syn::MetaNameValue) -> Result<LitStr> {
+fn default_literal(pair: &syn::MetaNameValue) -> Result<LitStr> {
     let Expr::Lit(syn::ExprLit { lit, .. }) = &pair.value else {
         return Err(support::unsupported(
             &pair.value,
@@ -168,11 +168,7 @@ pub(crate) fn default_literal(pair: &syn::MetaNameValue) -> Result<LitStr> {
 }
 
 /// Parse a string-list marker value given singular/plural key names.
-pub(crate) fn lit_string_list(
-    pair: &syn::MetaNameValue,
-    singular: &str,
-    plural: &str,
-) -> Result<Vec<LitStr>> {
+fn lit_string_list(pair: &syn::MetaNameValue, singular: &str, plural: &str) -> Result<Vec<LitStr>> {
     let Expr::Array(items) = &pair.value else {
         return Err(support::unsupported(
             &pair.value,

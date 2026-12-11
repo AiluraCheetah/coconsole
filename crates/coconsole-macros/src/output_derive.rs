@@ -1,7 +1,7 @@
 //! Generates a facade `CommandOutput` implementation for a custom
 //! output type.
 //!
-//! The derive is unconditional (no cargo feature gates it, D54): the
+//! The derive is unconditional (no cargo feature gates it): the
 //! expansion is the same in every feature combination. A bare derive
 //! is text-only -- `render_text` delegates to the type's `Display`
 //! implementation and JSON capability stays `false`, so no serializer

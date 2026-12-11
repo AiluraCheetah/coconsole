@@ -14,7 +14,7 @@ pub(crate) fn metadata(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
 }
 
 /// Generate the metadata entry for one analyzed input.
-pub(crate) fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
+fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
     let name = &input.name;
     let mut rules = TokenStream::new();
     let kind = match &input.kind {

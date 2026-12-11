@@ -1,4 +1,5 @@
-//! Expands a transient service constructor into a callable function and descriptor.
+//! Expands a service constructor (transient or singleton) into a callable
+//! function and descriptor.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
@@ -11,6 +12,7 @@ use syn::{
 use crate::support;
 use crate::type_check::{require_explicit_type, validate_signature};
 
+/// Expands a `#[service]`/`#[singleton]` constructor into the preserved fn, invoker wrappers, and generated descriptor (plus trait bindings for `#[singleton(bind(...))]`).
 pub(crate) fn expand(
     args: TokenStream,
     mut function: ItemFn,
@@ -239,35 +241,18 @@ pub(crate) fn expand(
             })
             .collect()
     };
-    let constructor_body = |erased: bool| -> TokenStream {
+    let constructor_body = || -> TokenStream {
         let call = quote!(#name(#(#dep_arg_names),*) #await_suffix);
-        let (ok_value, err_value) = if erased {
-            (
-                quote!(::std::boxed::Box::new(value) as ::std::boxed::Box<dyn ::core::any::Any>),
-                quote!(
-                    #facade::__internal::ErasedInvokeError::Constructor(
-                        #facade::__internal::ErasedErrorValue(error).erase_error_payload(),
-                    )
-                ),
-            )
-        } else {
-            (
-                quote!(value),
-                quote!(#facade::__internal::TypedInvokeError::Constructor(error)),
-            )
-        };
         if result_success_type(&output).is_some() {
             quote! {
                 match #call {
-                    ::core::result::Result::Ok(value) => ::core::result::Result::Ok(#ok_value),
-                    ::core::result::Result::Err(error) => ::core::result::Result::Err(#err_value),
+                    ::core::result::Result::Ok(value) => ::core::result::Result::Ok(value),
+                    ::core::result::Result::Err(error) => {
+                        ::core::result::Result::Err(
+                            #facade::__internal::TypedInvokeError::Constructor(error),
+                        )
+                    }
                 }
-            }
-        } else if erased {
-            quote! {
-                ::core::result::Result::Ok(
-                    ::std::boxed::Box::new(#call) as ::std::boxed::Box<dyn ::core::any::Any>,
-                )
             }
         } else {
             quote!(::core::result::Result::Ok(#call))
@@ -318,7 +303,7 @@ pub(crate) fn expand(
     };
 
     let (invocation_ty, invocation_value, helper, erased_attach) = if asynchronous {
-        let typed = typed_wrapper(&dep_resolves(false, asynchronous), &constructor_body(false));
+        let typed = typed_wrapper(&dep_resolves(false, asynchronous), &constructor_body());
         let call = quote!(#name(#(#dep_arg_names),*) #await_suffix);
         let erased = erased_invoker(
             &erased_wrapper,
@@ -348,7 +333,7 @@ pub(crate) fn expand(
         };
         (ty, value, helper, erased_attach)
     } else {
-        let typed = typed_wrapper(&dep_resolves(false, asynchronous), &constructor_body(false));
+        let typed = typed_wrapper(&dep_resolves(false, asynchronous), &constructor_body());
         let call = quote!(#name(#(#dep_arg_names),*) #await_suffix);
         let erased = erased_invoker(
             &erased_wrapper,
@@ -490,11 +475,7 @@ pub(crate) fn expand(
                     },
                 )
             };
-            let binding_mode = if sig.asyncness.is_some() {
-                quote!(#facade::__internal::ConstructorMode::Async)
-            } else {
-                quote!(#facade::__internal::ConstructorMode::Sync)
-            };
+            let binding_mode = mode.clone();
             quote! {
                 #facade::__internal::generated_binding_with_async(
                     #name,
@@ -629,6 +610,7 @@ fn erased_invoker(
     }
 }
 
+/// Emits a compile-time assertion that the declared shared type is exactly `Arc<T>` (or `Option<Arc<T>>`).
 pub(crate) fn shared_assertion(full_ty: &Type, kind: DepKind, inner: &Type) -> TokenStream {
     let target = match kind {
         DepKind::Optional => quote!(::core::option::Option<::std::sync::Arc<#inner>>),
@@ -719,8 +701,9 @@ pub(crate) enum DepOwnership {
     Shared,
 }
 
+/// Classifies a dependency type as required/optional x owned/shared, returning the service identity type; rejects non-`Arc` shared spellings and non-`Arc` dyn traits.
 pub(crate) fn dependency_kind(ty: &Type) -> Result<(DepKind, Type, DepOwnership)> {
-    let (kind, inner) = if let Some(option_inner) = option_inner(ty) {
+    let (kind, inner) = if let Some(option_inner) = crate::inputs::option_argument(ty) {
         (DepKind::Optional, option_inner.clone())
     } else {
         (DepKind::Required, ty.clone())
@@ -752,7 +735,7 @@ enum ArcClassification<'a> {
 
 mod type_classify;
 
-use type_classify::{arc_inner, option_inner, result_error_type, result_success_type};
+use type_classify::{arc_inner, result_error_type, result_success_type};
 
 fn is_input_marker(path: &syn::Path) -> bool {
     path.is_ident("arg")

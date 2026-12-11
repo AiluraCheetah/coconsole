@@ -6,6 +6,7 @@ use syn::{Expr, FnArg, ItemFn, Meta, Pat, Result};
 
 use crate::support;
 
+/// Expands `#[cli(globals = ...)]` by prepending the globals declaration to the registration function body.
 pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStream> {
     let options = support::parse_options(args)?;
     let Some(Meta::NameValue(option)) = options.first() else {

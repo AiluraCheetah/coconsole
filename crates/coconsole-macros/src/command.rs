@@ -6,6 +6,7 @@ use syn::{Error, Expr, ItemFn, ItemStruct, Lit, LitStr, Meta, Path, Result};
 
 use crate::{descriptor, inputs, signature, support};
 
+/// Expands `#[command]` on a handler into the preserved fn plus its typed companion descriptor and sync/async adapters.
 pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStream> {
     let options = Naming::parse(args)?;
 
@@ -192,7 +193,7 @@ pub(crate) fn expand_registration(args: TokenStream, item: ItemStruct) -> Result
                 "command name must be a string literal",
             )?);
         } else if option.path.is_ident("machine") && machine_disabled.is_none() {
-            // The reuse form accepts the same option (SPEC-16) and
+            // The reuse form accepts the same option and
             // applies it to this registration only.
             machine_disabled = Some(parse_machine_disabled(&option.value)?);
         } else {
@@ -304,7 +305,7 @@ impl Naming {
 }
 
 /// Parses the `machine` command option: only the boolean literal
-/// `false` is accepted (SPEC-16). A command can refuse machine mode but
+/// `false` is accepted. A command can refuse machine mode but
 /// never force-enable it; `true`, a non-boolean value, and a duplicate
 /// option are compile errors at the declaration.
 fn parse_machine_disabled(value: &Expr) -> Result<bool> {

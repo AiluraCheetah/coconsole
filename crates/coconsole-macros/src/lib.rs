@@ -19,7 +19,7 @@ mod type_check;
 /// Generates a `CommandOutput` implementation for a custom output type.
 ///
 /// The derive is unconditional: no cargo feature gates it, and the
-/// same expansion is emitted in every feature combination (D54). A
+/// same expansion is emitted in every feature combination. A
 /// bare derive is text-only: `render_text` delegates to the type's
 /// `std::fmt::Display` implementation, the `JSON_CAPABLE` constant is
 /// `false`, and no serializer enters the dependency graph. Opt into
@@ -36,10 +36,6 @@ mod type_check;
 ///
 /// The implementation references the facade trait by its resolved
 /// `coconsole` path, so Cargo renames of the facade keep working.
-/// Decision provenance: the maintainer confirmed this contract via
-/// the stage coordinator on 2026-12-11 (see SPEC-17). Compiled
-/// examples live in the downstream fixtures, which cover the derive
-/// with and without JSON capability plus malformed use.
 #[proc_macro_derive(CommandOutput, attributes(coconsole))]
 pub fn command_output(item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as syn::DeriveInput);
@@ -50,9 +46,10 @@ pub fn command_output(item: TokenStream) -> TokenStream {
 
 /// Declares a command on a function, or a named reuse on a unit struct.
 /// The original handler remains callable; register either generated companion
-/// through the same `Commands::register` method. Unannotated parameters of a
-/// synchronous handler resolve from the application's frozen registry
-/// (`Application::services`) after CLI binding and before the handler runs.
+/// through the same `Commands::register` method. Unannotated parameters
+/// resolve from the application's frozen registry (`Application::services`)
+/// after CLI binding and before the handler runs; async handlers use the
+/// async resolvers when polled.
 #[proc_macro_attribute]
 pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as Item);
@@ -80,8 +77,8 @@ pub fn args(item: TokenStream) -> TokenStream {
 
 /// Declares the application-wide flag group on the root registration function.
 ///
-/// Renamed from `#[console]` (D9/D52): the facade type keeps the name
-/// `Console` (SPEC-16), while the composition attribute is `#[cli]`.
+/// Renamed from `#[console]`: the facade type keeps the name
+/// `Console`, while the composition attribute is `#[cli]`.
 #[proc_macro_attribute]
 pub fn cli(args: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
@@ -144,15 +141,13 @@ pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
 
 /// Declares a before lifecycle hook on a function and emits its typed descriptor.
 ///
-/// The function takes no parameters or owned dependency parameters only and
-/// returns `Result<(), CommandError>`. The generated `<name>::HOOK`
-/// companion registers through `Hooks::register`, and the composed set is
-/// supplied through `Application::hooks`: before hooks then run in
-/// registration order before the handler, and a failure prevents handler
-/// execution. The companion also carries a generated adapter that resolves
-/// the parameters from the frozen service registry (identity by parameter
-/// name, like command injection); no execution context is passed to hooks —
-/// the dispatcher owns it.
+/// The function takes no parameters or owned dependency parameters only
+/// (at most one `#[cancellation]` token parameter) and returns
+/// `Result<(), CommandError>`; an absent/`()` return is accepted as
+/// infallible. The generated `<name>::HOOK` companion registers through
+/// `Hooks::register`: before hooks then run in registration order before
+/// the handler, and a failure prevents handler execution. No execution
+/// context is passed to hooks — the dispatcher owns it.
 #[proc_macro_attribute]
 pub fn before(args: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as Item);

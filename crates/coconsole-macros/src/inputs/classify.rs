@@ -31,7 +31,7 @@ pub(crate) fn option_argument(ty: &Type) -> Option<&Type> {
 }
 
 /// Returns the element type inside `Vec<T>`, when the whole type is that path.
-pub(crate) fn vec_argument(ty: &Type) -> Option<&Type> {
+fn vec_argument(ty: &Type) -> Option<&Type> {
     let Type::Path(path) = support::ungroup(ty) else {
         return None;
     };

@@ -140,6 +140,7 @@ pub(crate) fn has_group(inputs: &[Input<'_>]) -> bool {
     inputs.iter().any(|input| matches!(input.kind, Kind::Group))
 }
 
+/// Emits const assertions that no input conflicts with an earlier CLI name or short option.
 pub(crate) fn check_group_scope(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     if !has_group(inputs) {
         return TokenStream::new();
@@ -189,6 +190,7 @@ pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     }
 }
 
+/// Fresh `__coconsole_<name>` local at mixed site, so generated locals cannot capture or collide with user identifiers.
 pub(crate) fn fresh_local(name: &str) -> Ident {
     format_ident!("__coconsole_{name}", span = Span::mixed_site())
 }
