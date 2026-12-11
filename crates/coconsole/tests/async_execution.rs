@@ -2,13 +2,11 @@
 //! rejecting async-only work instead of polling or blocking.
 
 use std::{
-    future::Future,
-    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    task::{Context, Poll, Waker},
+    task::Poll,
 };
 
 use coconsole::{

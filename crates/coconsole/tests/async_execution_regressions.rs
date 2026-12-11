@@ -6,13 +6,11 @@ use coconsole::{
 use coconsole_test_support::{complete, poll};
 
 use std::{
-    future::Future,
-    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    task::{Context, Poll, Waker},
+    task::Poll,
 };
 
 mod common;
