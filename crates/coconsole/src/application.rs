@@ -71,56 +71,6 @@ pub struct Application {
     signals_enabled: bool,
 }
 
-/// Installs the signal-to-cancellation bridge for one process entry
-/// when the application opted in; otherwise does nothing. On
-/// installation failure the invocation does not run.
-#[cfg(feature = "signals")]
-fn begin_signal_bridge(enabled: bool) -> Result<(), crate::CommandError> {
-    // Signal-to-cancellation bridge (#212).
-    crate::signals::set_enabled(enabled);
-    if enabled {
-        crate::signals::install().map_err(|error| {
-            crate::CommandError::general(format!("failed to install signal handler: {error}"))
-        })
-    } else {
-        Ok(())
-    }
-}
-
-/// Detaches the finished invocation from the signal bridge.
-#[cfg(feature = "signals")]
-fn end_signal_bridge(enabled: bool) {
-    // Signal-to-cancellation bridge (#212).
-    if enabled {
-        crate::signals::clear();
-    }
-}
-
-/// Installs the bridge for one in-process invocation, rendering
-/// an installation failure as captured process output instead of
-/// writing to the process streams like the `run*` entry points do.
-#[cfg(feature = "signals")]
-fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessOutcome> {
-    // Persistent in-process invocations (#214).
-    begin_signal_bridge(enabled).map_err(|error| {
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let exit_code = crate::text_output::render_captured_with_rendering(
-            Err(error),
-            &[],
-            &[],
-            PipelineRendering::Text,
-            &mut stdout,
-            &mut stderr,
-        );
-        ProcessOutcome {
-            exit_code,
-            stdout: String::from_utf8_lossy(&stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        }
-    })
-}
-
 impl Application {
     /// Sets the invocation name used by the standalone application.
     pub fn new(name: impl Into<String>) -> Self {
@@ -146,7 +96,7 @@ impl Application {
     /// result with its resolved rendering.
     fn drive(&self, execute: impl FnOnce() -> ExecOutcome) -> ExitCode {
         #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.signals_enabled()) {
+        if let Err(error) = crate::signals::begin_signal_bridge(self.signals_enabled()) {
             return write_process_result_full_with_rendering(
                 Err(error),
                 &[],
@@ -156,7 +106,7 @@ impl Application {
         }
         let (result, secondary, mode, diagnostics) = execute();
         #[cfg(feature = "signals")]
-        end_signal_bridge(self.signals_enabled());
+        crate::signals::end_signal_bridge(self.signals_enabled());
         write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
     }
 
@@ -166,7 +116,7 @@ impl Application {
         Fut: std::future::Future<Output = ExecOutcome>,
     {
         #[cfg(feature = "signals")]
-        if let Err(error) = begin_signal_bridge(self.signals_enabled()) {
+        if let Err(error) = crate::signals::begin_signal_bridge(self.signals_enabled()) {
             return write_process_result_full_with_rendering(
                 Err(error),
                 &[],
@@ -176,7 +126,7 @@ impl Application {
         }
         let (result, secondary, mode, diagnostics) = execute().await;
         #[cfg(feature = "signals")]
-        end_signal_bridge(self.signals_enabled());
+        crate::signals::end_signal_bridge(self.signals_enabled());
         write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
     }
 
@@ -185,12 +135,12 @@ impl Application {
     /// `execute`, detach the bridge, and render the captured result.
     fn drive_captured(&self, execute: impl FnOnce() -> ExecOutcome) -> ProcessOutcome {
         #[cfg(feature = "signals")]
-        if let Err(outcome) = begin_captured_signal_bridge(self.signals_enabled()) {
+        if let Err(outcome) = crate::signals::begin_captured_signal_bridge(self.signals_enabled()) {
             return outcome;
         }
         let (result, secondary, mode, diagnostics) = execute();
         #[cfg(feature = "signals")]
-        end_signal_bridge(self.signals_enabled());
+        crate::signals::end_signal_bridge(self.signals_enabled());
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let exit_code = crate::text_output::render_captured_with_rendering(
@@ -278,7 +228,7 @@ impl Application {
     /// features resolves no Tokio dependency because this option exists.
     #[cfg(feature = "tokio-multithread")]
     pub fn tokio_multithread(mut self) -> Self {
-        // Declarative multithread opt-in (#308).
+        // Declarative multithread opt-in.
         self.tokio_flavor = TokioFlavor::MultiThread;
         self
     }
@@ -317,7 +267,7 @@ impl Application {
     /// ```
     #[cfg(feature = "signals")]
     pub fn signals(mut self) -> Self {
-        // Signal bridging (#212); cooperative cancellation (#211).
+        // Signal bridging; cooperative cancellation.
         self.signals_enabled = true;
         self
     }

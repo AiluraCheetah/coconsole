@@ -54,7 +54,7 @@ pub(crate) struct SyncDispatch<'a> {
     /// sync path has no adapter for the selected leaf (application tree
     /// path only; `None` keeps the generic dispatch message).
     pub(crate) mode_rejection: Option<String>,
-    /// Resolved output mode for this invocation (SPEC-16): computed by
+    /// Resolved output mode for this invocation: computed by
     /// the executor from command/per-call/global layers before
     /// dispatch, never mutated here. The adapter guard and the
     /// feature-off rejection read it; rendering receives the same
@@ -82,7 +82,7 @@ pub(crate) struct AsyncDispatch<'a> {
     pub(crate) output_mode: OutputMode,
 }
 
-/// Feature-off rejection for a resolved machine mode (SPEC-16): with
+/// Feature-off rejection for a resolved machine mode: with
 /// the `json` feature absent, machine mode is unavailable, so a
 /// per-call `Machine` selection fails before before-hooks and the
 /// handler (finally hooks still finalize, as for a globals-binding
@@ -111,7 +111,7 @@ fn advance_phase(
     context: &mut ExecutionContext,
     target: LifecyclePhase,
 ) -> Result<(), CommandError> {
-    // Secondary-failure precedence (#305, #209).
+    // Secondary-failure precedence (see module doc).
     if context.set_phase(target) {
         Ok(())
     } else {
@@ -190,7 +190,7 @@ async fn run_before_hooks_async(
 ///
 /// Secondary hooks never replace the primary outcome: a failing hook
 /// neither changes it nor skips the remaining hooks — its failure is
-/// collected and returned as a secondary failure (#209), in execution
+/// collected and returned as a secondary failure, in execution
 /// order, tagged with `phase`. An asynchronous hook of this kind cannot
 /// run here — the synchronous path owns no executor and polling it would
 /// silently switch modes, while rejecting it would replace the primary
@@ -230,7 +230,7 @@ fn run_secondary_hooks_sync(
 /// through the caller's executor. The contract matches the synchronous
 /// path exactly — every hook of the kind runs, and no failure replaces
 /// the primary outcome: failures are collected in execution order as
-/// secondary failures (#209), tagged with `phase`.
+/// secondary failures, tagged with `phase`.
 async fn run_secondary_hooks_async(
     hooks: Option<&HookSet>,
     services: Option<&FrozenServices>,
@@ -271,10 +271,32 @@ async fn run_secondary_hooks_async(
 /// deterministic execution order: after-hook failures first (reverse
 /// registration order), then finally-hook failures (reverse registration
 /// order). Secondaries never replace the primary outcome.
+/// Cooperative-cancellation gate: a cancelled invocation is the primary
+/// failure and no further participating work runs.
+fn check_not_cancelled(cancellation: &CancellationToken) -> Result<(), CommandError> {
+    if cancellation.is_cancelled() {
+        Err(CommandError::general("invocation cancelled"))
+    } else {
+        Ok(())
+    }
+}
+
+/// Advances the phase for a secondary boundary: a failed advance replaces
+/// nothing and is recorded first in execution order.
+fn advance_secondary(
+    context: &mut ExecutionContext,
+    phase: LifecyclePhase,
+    failures: &mut Vec<SecondaryFailure>,
+) {
+    if let Err(error) = advance_phase(context, phase) {
+        failures.push(SecondaryFailure::new(phase, error));
+    }
+}
+
 pub(crate) fn invoke(
     dispatch: SyncDispatch<'_>,
 ) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
-    // Secondary failures (#209).
+    // Secondary failures.
     let SyncDispatch {
         context,
         input,
@@ -294,19 +316,19 @@ pub(crate) fn invoke(
     let mut after_failures = Vec::new();
     let primary = (|| {
         // Machine mode without the json feature fails before any
-        // hook or handler (#20); finally hooks below still finalize.
+        // hook or handler; finally hooks below still finalize.
         if let Some(error) = machine_feature_rejection(output_mode) {
             return Err(error);
         }
         // Global binding runs before the mode check, exactly as on
-        // the asynchronous path (#215): a binding failure is the
+        // the asynchronous path: a binding failure is the
         // primary outcome even when the selected leaf has no
         // synchronous adapter.
         let bound = globals.map(|group| (group.bind)(input)).transpose()?;
         let adapter = sync_adapter.ok_or_else(|| {
             CommandError::general(mode_rejection.unwrap_or_else(|| {
-                // One named diagnostic everywhere; the
-                // precomputed tree-path message adds "(async handler)".
+ // One named diagnostic everywhere; the
+ // precomputed tree-path message adds "(async handler)".
                 let leaf = context
                     .command_path()
                     .last()
@@ -320,22 +342,18 @@ pub(crate) fn invoke(
         // Cooperative cancellation is observed before any participating
         // work runs: an already-cancelled invocation runs no before hooks
         // or handler, and the cancellation is the primary failure.
-        if cancellation.is_cancelled() {
-            return Err(CommandError::general("invocation cancelled"));
-        }
+        check_not_cancelled(&cancellation)?;
         // Before hooks run after parsing and global binding, before the
         // handler; any failure is the primary failure and the handler
         // never runs.
         run_before_hooks_sync(hooks, services, &cancellation)?;
         // A before hook may have requested cancellation while succeeding;
         // the handler is then skipped exactly like at dispatch entry.
-        if cancellation.is_cancelled() {
-            return Err(CommandError::general("invocation cancelled"));
-        }
+        check_not_cancelled(&cancellation)?;
         // No handler outcome exists yet, so a failed advance stops
         // dispatch as the primary failure, exactly like a before-hook
         // failure above: the handler and the after hooks never run, and
-        // the finally hooks below still close the invocation (#305).
+        // the finally hooks below still close the invocation.
         advance_phase(context, LifecyclePhase::Handler)?;
         let returned = adapter(input, bound, services, cancellation.clone(), output_mode);
         // The handler outcome now exists, which is the `After` boundary:
@@ -343,11 +361,9 @@ pub(crate) fn invoke(
         // primary outcome is returned verbatim below; after failures are
         // secondary and never replace it. A failed advance here is
         // likewise secondary — recorded first, in execution order — and
-        // the handler outcome is preserved verbatim (#209, #305).
+        // the handler outcome is preserved verbatim.
         let mut failures = Vec::new();
-        if let Err(error) = advance_phase(context, LifecyclePhase::After) {
-            failures.push(SecondaryFailure::new(LifecyclePhase::After, error));
-        }
+        advance_secondary(context, LifecyclePhase::After, &mut failures);
         failures.extend(run_secondary_hooks_sync(
             hooks,
             services,
@@ -362,11 +378,9 @@ pub(crate) fn invoke(
     // then finally failures (execution order). Neither replaces the
     // primary outcome computed above. A failed advance to `Finally` is
     // recorded before the finally hooks it precedes, and the finally
-    // hooks still run (#305).
+    // hooks still run.
     let mut secondary = after_failures;
-    if let Err(error) = advance_phase(context, LifecyclePhase::Finally) {
-        secondary.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
-    }
+    advance_secondary(context, LifecyclePhase::Finally, &mut secondary);
     secondary.extend(run_secondary_hooks_sync(
         hooks,
         services,
@@ -402,7 +416,7 @@ pub(crate) async fn invoke_async(
     // execution order), and finally hooks below close every path. The
     // returned pair is (primary, secondaries after-then-finally).
     let (primary, mut secondary) = async {
-        // Same feature-off gate as the synchronous path (#20).
+        // Same feature-off gate as the synchronous path.
         if let Some(error) = machine_feature_rejection(output_mode) {
             return (Err(error), Vec::new());
         }
@@ -415,7 +429,7 @@ pub(crate) async fn invoke_async(
         // and a leaf with neither is rejected here — before cancellation
         // and before hooks, exactly where the both-missing check ran.
         // Resolving a single `Handler` now leaves no unreachable branch
-        // at the call below (#306).
+        // at the call below.
         enum Handler {
             Async(AsyncAdapter),
             Sync(SyncAdapter),
@@ -434,11 +448,8 @@ pub(crate) async fn invoke_async(
         };
         // Same cooperative cancellation boundary as the synchronous path:
         // an already-cancelled invocation runs no before hooks or handler.
-        if cancellation.is_cancelled() {
-            return (
-                Err(CommandError::general("invocation cancelled")),
-                Vec::new(),
-            );
+        if let Err(error) = check_not_cancelled(&cancellation) {
+            return (Err(error), Vec::new());
         }
         // Same before-hook boundary as the synchronous path: registration
         // order, first failure is primary and prevents the handler.
@@ -447,16 +458,13 @@ pub(crate) async fn invoke_async(
         }
         // A before hook may have requested cancellation while succeeding;
         // the handler is then skipped exactly like at dispatch entry.
-        if cancellation.is_cancelled() {
-            return (
-                Err(CommandError::general("invocation cancelled")),
-                Vec::new(),
-            );
+        if let Err(error) = check_not_cancelled(&cancellation) {
+            return (Err(error), Vec::new());
         }
         // No handler outcome exists yet, so a failed advance stops
         // dispatch as the primary failure, exactly like a before-hook
         // failure above: the handler and the after hooks never run, and
-        // the finally hooks below still close the invocation (#305).
+        // the finally hooks below still close the invocation.
         if let Err(error) = advance_phase(context, LifecyclePhase::Handler) {
             return (Err(error), Vec::new());
         }
@@ -474,11 +482,9 @@ pub(crate) async fn invoke_async(
         // Their failures are secondary and never replace the primary.
         // A failed advance here is likewise secondary — recorded first,
         // in execution order — and the handler outcome is preserved
-        // verbatim (#209, #305).
+        // verbatim.
         let mut after_failures = Vec::new();
-        if let Err(error) = advance_phase(context, LifecyclePhase::After) {
-            after_failures.push(SecondaryFailure::new(LifecyclePhase::After, error));
-        }
+        advance_secondary(context, LifecyclePhase::After, &mut after_failures);
         after_failures.extend(
             run_secondary_hooks_async(
                 hooks,
@@ -493,10 +499,8 @@ pub(crate) async fn invoke_async(
     }
     .await;
     // A failed advance to `Finally` is recorded before the finally
-    // hooks it precedes, and the finally hooks still run (#305).
-    if let Err(error) = advance_phase(context, LifecyclePhase::Finally) {
-        secondary.push(SecondaryFailure::new(LifecyclePhase::Finally, error));
-    }
+    // hooks it precedes, and the finally hooks still run.
+    advance_secondary(context, LifecyclePhase::Finally, &mut secondary);
     secondary.extend(
         run_secondary_hooks_async(
             hooks,

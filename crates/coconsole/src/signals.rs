@@ -149,7 +149,7 @@ pub(crate) fn clear() {
 /// installation failure the invocation does not run.
 #[cfg(feature = "signals")]
 pub(crate) fn begin_signal_bridge(enabled: bool) -> Result<(), crate::CommandError> {
-    // Signal-to-cancellation bridge (#212).
+    // Signal-to-cancellation bridge.
     set_enabled(enabled);
     if enabled {
         install().map_err(|error| {
@@ -163,7 +163,7 @@ pub(crate) fn begin_signal_bridge(enabled: bool) -> Result<(), crate::CommandErr
 /// Detaches the finished invocation from the signal bridge.
 #[cfg(feature = "signals")]
 pub(crate) fn end_signal_bridge(enabled: bool) {
-    // Signal-to-cancellation bridge (#212).
+    // Signal-to-cancellation bridge.
     if enabled {
         clear();
     }
@@ -174,7 +174,7 @@ pub(crate) fn end_signal_bridge(enabled: bool) {
 /// writing to the process streams like the `run*` entry points do.
 #[cfg(feature = "signals")]
 pub(crate) fn begin_captured_signal_bridge(enabled: bool) -> Result<(), ProcessOutcome> {
-    // Persistent in-process invocations (#214).
+    // Persistent in-process invocations.
     begin_signal_bridge(enabled).map_err(|error| {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();

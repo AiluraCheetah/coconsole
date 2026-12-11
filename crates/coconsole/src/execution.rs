@@ -79,8 +79,7 @@ pub type AsyncAdapter = for<'a> fn(
     Box<dyn Future<Output = Result<Box<dyn Any>, CommandError>> + Send + 'a>,
 >;
 
-/// Resolves the output mode for one selected invocation (SPEC-16,
-/// #20): the command layer (`machine = false` on the leaf) wins over
+/// Resolves the output mode for one selected invocation: the command layer (`machine = false` on the leaf) wins over
 /// the per-call layer, which wins over the reserved `--json` global
 /// flag, which wins over the text default. The command check runs
 /// before any feature gate, so a disabled leaf renders text even in a
@@ -125,7 +124,7 @@ pub fn generated_invocation_context(
         mode,
         LifecyclePhase::Before,
     );
-    // When the application opted into signal bridging (#212), the
+    // When the application opted into signal bridging, the
     // installed handler cancels this invocation's token; a signal that
     // arrived before registration pre-cancels it here. No-op otherwise.
     #[cfg(feature = "signals")]
@@ -292,7 +291,7 @@ impl<'a> TreeExec<'a> {
                 } else {
                     None
                 };
-                // Handler diagnostic capture (06.13): entered for the
+                // Handler diagnostic capture: entered for the
                 // whole synchronous dispatch when machine; the guard
                 // exits on drop, including unwinding.
                 let capture = DiagnosticCapture::for_mode(output_mode);
@@ -361,7 +360,7 @@ impl<'a> TreeExec<'a> {
                     })
                 }) {
                     Ok(outcome) => outcome,
-                    Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
+                    Err(error) => error_outcome(error),
                 }
             }
         }
@@ -407,7 +406,7 @@ async fn invoke_tree_async(
     let output_mode =
         resolve_output_mode(per_call_mode, input, command.metadata.machine_disabled());
     let mut context = generated_invocation_context(name, input, ExecutionMode::Async);
-    // Handler diagnostic capture (06.13): entered per poll segment by
+    // Handler diagnostic capture: entered per poll segment by
     // the wrapper future when machine.
     let capture = DiagnosticCapture::for_mode(output_mode);
     let (result, secondary) = DiagnosticCaptureFuture::new(
@@ -446,11 +445,10 @@ macro_rules! nested_plain {
             I: IntoIterator<Item = T>,
             T: Into<OsString> + Clone,
         {
-            let (primary, _secondary, _mode, diagnostics) =
+            plain_result(
                 TreeExec::new(name, commands, globals, None, services, hooks, version, None)
-                    .exec_sync(args);
-            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-            primary
+                    .exec_sync(args),
+            )
         }
     };
     (async { $(#[$a:meta])* $pn:ident }) => {
@@ -468,12 +466,11 @@ macro_rules! nested_plain {
             I: IntoIterator<Item = T>,
             T: Into<OsString> + Clone,
         {
-            let (primary, _secondary, _mode, diagnostics) =
+            plain_result(
                 TreeExec::new(name, commands, globals, None, services, hooks, version, None)
                     .exec_async(args)
-                    .await;
-            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-            primary
+                    .await,
+            )
         }
     };
     (tokio { $(#[$a:meta])* $pn:ident }) => {
@@ -492,18 +489,17 @@ macro_rules! nested_plain {
             I: IntoIterator<Item = T>,
             T: Into<OsString> + Clone,
         {
-            let (primary, _secondary, _mode, diagnostics) =
+            plain_result(
                 TreeExec::new(name, commands, globals, None, services, hooks, version, None)
-                    .exec_tokio(flavor, args);
-            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-            primary
+                    .exec_tokio(flavor, args),
+            )
         }
     };
 }
 
 nested_plain! {
     sync {
-        /// Parses and executes a leaf in the explicitly registered command hierarchy.
+ /// Parses and executes a leaf in the explicitly registered command hierarchy.
         #[doc(hidden)]
         execute_nested
     }
@@ -511,8 +507,8 @@ nested_plain! {
 
 nested_plain! {
     async {
-        /// Parses and asynchronously executes a leaf in the registered command
-        /// hierarchy under the caller's executor; see [`execute_root_async`].
+ /// Parses and asynchronously executes a leaf in the registered command
+ /// hierarchy under the caller's executor; see [`execute_root_async`].
         #[doc(hidden)]
         execute_nested_async
     }
@@ -520,20 +516,14 @@ nested_plain! {
 
 nested_plain! {
     tokio {
-        /// Parses and runs a leaf of the registered hierarchy on a framework-owned
-        /// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
+ /// Parses and runs a leaf of the registered hierarchy on a framework-owned
+ /// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
         #[cfg(feature = "tokio")]
         #[doc(hidden)]
         #[allow(clippy::too_many_arguments)]
         execute_nested_tokio
     }
 }
-
-// Parameters mirror the synchronous/asynchronous tree executors; the
-// flavor is the only addition this path needs.
-
-// Parameters mirror the asynchronous tree executor; the hooks set is the
-// only addition this path needs.
 
 fn parse<I, T>(parser: Parser, version: Option<&str>, args: I) -> Result<ParseOutcome, CommandError>
 where
@@ -546,18 +536,31 @@ where
     }
 }
 
-fn missing_descriptor() -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-) {
+fn missing_descriptor() -> ExecOutcome {
+    error_outcome(CommandError::general("missing selected command descriptor"))
+}
+
+/// Outcome for a parse failure: no secondaries, text mode, no diagnostics.
+fn error_outcome(error: CommandError) -> ExecOutcome {
+    (Err(error), Vec::new(), OutputMode::Text, Vec::new())
+}
+
+/// Outcome for display text (help/version): no secondaries or diagnostics.
+fn display_outcome(text: String) -> ExecOutcome {
     (
-        Err(CommandError::general("missing selected command descriptor")),
+        Ok(SyncOutcome::Display(text)),
         Vec::new(),
         OutputMode::Text,
         Vec::new(),
     )
+}
+
+/// Surfaces dropped diagnostics on stderr and returns the primary outcome
+/// of a plain (non-captured) executor call.
+fn plain_result(outcome: ExecOutcome) -> Result<SyncOutcome, CommandError> {
+    let (primary, _secondary, _mode, diagnostics) = outcome;
+    surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
+    primary
 }
 
 /// Folds a parse result into the `(primary, secondary, mode,
@@ -566,7 +569,7 @@ fn missing_descriptor() -> (
 /// captured diagnostics and resolve text (display text renders
 /// verbatim under every mode); only dispatch into a selected leaf
 /// can produce secondaries, handler diagnostics captured in
-/// machine mode (06.13), or a resolved machine mode.
+/// machine mode, or a resolved machine mode.
 fn execute_full(
     result: Result<ParseOutcome, CommandError>,
     selected: impl FnOnce(
@@ -583,15 +586,10 @@ fn execute_full(
     OutputMode,
     Vec<MachineDiagnostic>,
 ) {
-    // Secondary failures (#209).
+    // Secondary failures.
     match result {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
-            Ok(SyncOutcome::Display(text)),
-            Vec::new(),
-            OutputMode::Text,
-            Vec::new(),
-        ),
+        Err(error) => error_outcome(error),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => display_outcome(text),
         Ok(ParseOutcome::Invoke(input)) => selected(&input),
     }
 }
@@ -612,13 +610,8 @@ async fn execute_full_async<'a>(
     selected: impl FnOnce(Invocation) -> Pin<Box<dyn Future<Output = ExecOutcome> + 'a>>,
 ) -> ExecOutcome {
     match result {
-        Err(error) => (Err(error), Vec::new(), OutputMode::Text, Vec::new()),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => (
-            Ok(SyncOutcome::Display(text)),
-            Vec::new(),
-            OutputMode::Text,
-            Vec::new(),
-        ),
+        Err(error) => error_outcome(error),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => display_outcome(text),
         Ok(ParseOutcome::Invoke(input)) => selected(input).await,
     }
 }
@@ -629,19 +622,11 @@ async fn execute_full_async<'a>(
 #[cfg(feature = "tokio")]
 fn unwrap_invoke(result: Result<ParseOutcome, CommandError>) -> Result<Invocation, ExecOutcome> {
     match result {
-        Err(error) => Err((Err(error), Vec::new(), OutputMode::Text, Vec::new())),
-        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => Err((
-            Ok(SyncOutcome::Display(text)),
-            Vec::new(),
-            OutputMode::Text,
-            Vec::new(),
-        )),
+        Err(error) => Err(error_outcome(error)),
+        Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => Err(display_outcome(text)),
         Ok(ParseOutcome::Invoke(input)) => Ok(input),
     }
 }
-
-// Parameters mirror the synchronous tree executor; the hooks set is the
-// only addition this path needs.
 
 #[cfg(test)]
 mod tests;

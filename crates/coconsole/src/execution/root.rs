@@ -20,10 +20,7 @@ macro_rules! root_plain {
             I: IntoIterator<Item = T>,
             T: Into<OsString> + Clone,
         {
-            let (primary, _secondary, _mode, diagnostics) =
-                root.$full(version, None, args).await;
-            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-            primary
+            super::plain_result(root.$full(version, None, args).await)
         }
     };
     ($(#[$attr:meta])* fn $name:ident = $full:ident) => {
@@ -37,19 +34,17 @@ macro_rules! root_plain {
             I: IntoIterator<Item = T>,
             T: Into<OsString> + Clone,
         {
-            let (primary, _secondary, _mode, diagnostics) = root.$full(version, None, args);
-            surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
-            primary
+            super::plain_result(root.$full(version, None, args))
         }
     };
 }
 
 root_plain! {
-    /// Parses and executes a declaratively composed root without an async runtime.
-    ///
-    /// The plain executor discards secondary after/finally failures;
-    /// the crate-internal full form retains them. The application
-    /// process paths use the full form.
+ /// Parses and executes a declaratively composed root without an async runtime.
+ ///
+ /// The plain executor discards secondary after/finally failures;
+ /// the crate-internal full form retains them. The application
+ /// process paths use the full form.
     #[doc(hidden)]
     fn execute_root = execute_full
 }
@@ -76,7 +71,7 @@ impl<D> RootApplication<D> {
                     input,
                     descriptor.metadata().machine_disabled(),
                 );
-                // Handler diagnostic capture (06.13): entered for the
+                // Handler diagnostic capture: entered for the
                 // whole synchronous dispatch when machine.
                 let capture = DiagnosticCapture::for_mode(output_mode);
                 let _capture_guard = capture.enter();
@@ -156,7 +151,7 @@ impl<D> RootApplication<D> {
             input,
             descriptor.metadata().machine_disabled(),
         );
-        // Handler diagnostic capture (06.13): entered per poll
+        // Handler diagnostic capture: entered per poll
         // segment by the wrapper future when machine.
         let capture = DiagnosticCapture::for_mode(output_mode);
         let (result, secondary) = DiagnosticCaptureFuture::new(
@@ -178,27 +173,27 @@ impl<D> RootApplication<D> {
 }
 
 root_plain! {
-    /// Parses and asynchronously executes a declaratively composed root.
-    ///
-    /// Help and version stay display-only: no handler is polled and no
-    /// service is constructed for them. An asynchronous leaf runs
-    /// through its generated async adapter; a synchronous leaf runs
-    /// inline on the polling thread and may block it. The framework
-    /// starts no runtime and calls no `block_on`; the caller polls the
-    /// returned future.
+ /// Parses and asynchronously executes a declaratively composed root.
+ ///
+ /// Help and version stay display-only: no handler is polled and no
+ /// service is constructed for them. An asynchronous leaf runs
+ /// through its generated async adapter; a synchronous leaf runs
+ /// inline on the polling thread and may block it. The framework
+ /// starts no runtime and calls no `block_on`; the caller polls the
+ /// returned future.
     #[doc(hidden)]
     async fn execute_root_async = execute_async_full
 }
 
 root_plain! {
-    /// Parses and runs a root on a framework-owned Tokio runtime.
-    ///
-    /// The flavor is the one declared before running (see
-    /// [`TokioFlavor`]); parsing runs first, so help and version return
-    /// display text without starting a runtime or polling a handler. An
-    /// invocation is driven with `block_on` on a runtime built for this
-    /// call and dropped when it returns; see [`block_on_tokio`] for the
-    /// nested-runtime refusal.
+ /// Parses and runs a root on a framework-owned Tokio runtime.
+ ///
+ /// The flavor is the one declared before running (see
+ /// [`TokioFlavor`]); parsing runs first, so help and version return
+ /// display text without starting a runtime or polling a handler. An
+ /// invocation is driven with `block_on` on a runtime built for this
+ /// call and dropped when it returns; see [`block_on_tokio`] for the
+ /// nested-runtime refusal.
     #[cfg(feature = "tokio")]
     #[doc(hidden)]
     fn execute_root_tokio = execute_tokio_full
