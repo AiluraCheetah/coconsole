@@ -74,7 +74,8 @@ mod hooks {
     #[finally]
     pub fn failing_finally_two() -> Result<(), CommandError> {
         record("failing_finally_two");
-        Err(CommandError::custom(7, "finally two failed"))
+        Err(CommandError::custom(7, "finally two failed")
+            .expect("7 is a valid custom code on every platform"))
     }
 
     #[finally]

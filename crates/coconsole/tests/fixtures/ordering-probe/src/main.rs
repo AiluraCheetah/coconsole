@@ -52,7 +52,8 @@ fn after_fail() -> Result<(), CommandError> {
 #[finally]
 fn finally_fail() -> Result<(), CommandError> {
     trace("TRACE finally");
-    Err(CommandError::custom(7, "finally failed"))
+    Err(CommandError::custom(7, "finally failed")
+        .expect("7 is a valid custom code on every platform"))
 }
 
 fn main() -> std::process::ExitCode {

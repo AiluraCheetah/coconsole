@@ -69,17 +69,31 @@ impl PartialEq for PreservedNative {
     }
 }
 
+/// Binary reduction of a native `ExitCode` return (06.14, D25):
+/// `SUCCESS` stays success and every non-zero code becomes general
+/// failure. Specific codes are lost by design; classified failures
+/// are unaffected — a validated `CommandError::custom` keeps its
+/// code and `invalid_usage` keeps `2`.
+pub(crate) fn binary_exit_code(code: ExitCode) -> ExitCode {
+    if code == ExitCode::SUCCESS {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 impl PreservedNative {
     /// Text-mode outcome for this preserved value (06.08 termination,
-    /// owned here): a non-empty text is written verbatim with exactly
-    /// one trailing `\n` added only when missing; silent values write
-    /// nothing; a status writes nothing and becomes the exit status.
+    /// owned here; 06.14 binary `ExitCode` reduction, D25): a
+    /// non-empty text is written verbatim with exactly one trailing
+    /// `\n` added only when missing; silent values write nothing; a
+    /// status writes nothing and becomes the binary exit status.
     #[doc(hidden)]
     pub fn into_outcome(self) -> CommandOutcome<String> {
         match self {
             Self::Silent => CommandOutcome::Success(String::new()),
             Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
-            Self::Status(code) => CommandOutcome::ExplicitExit(code),
+            Self::Status(code) => CommandOutcome::ExplicitExit(binary_exit_code(code)),
             Self::Failure(error) => {
                 CommandOutcome::Failure(crate::secret::replace_secret_failure(error))
             }
@@ -91,7 +105,8 @@ impl PreservedNative {
     }
 
     /// Machine-mode outcome for this preserved value (06.11, SPEC-17
-    /// truth table): `()`/`ExitCode` emit no machine payload, a native
+    /// truth table; 06.14 binary `ExitCode` reduction, D25 — the same
+    /// reduction as the text path): `()`/`ExitCode` emit no machine payload, a native
     /// `String` is verbatim, and a JSON-capable custom value emits its
     /// JSON payload. Payloads are terminated exactly once (added only
     /// when missing) — the final framing ratified by the maintainer
@@ -109,7 +124,7 @@ impl PreservedNative {
         match self {
             Self::Silent => CommandOutcome::Success(String::new()),
             Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
-            Self::Status(code) => CommandOutcome::ExplicitExit(code),
+            Self::Status(code) => CommandOutcome::ExplicitExit(binary_exit_code(code)),
             Self::Failure(error) => {
                 CommandOutcome::Failure(crate::secret::replace_secret_failure(error))
             }

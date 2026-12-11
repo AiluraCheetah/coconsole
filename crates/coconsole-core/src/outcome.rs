@@ -157,7 +157,7 @@ mod tests {
         let explicit_zero = CommandOutcome::<()>::ExplicitExit(ExitCode::from(0));
         let explicit_custom = CommandOutcome::<()>::ExplicitExit(ExitCode::from(23));
         let custom_failure =
-            CommandOutcome::<()>::Failure(CommandError::custom(23, "policy rejected"));
+            CommandOutcome::<()>::Failure(CommandError::custom(23, "policy rejected").unwrap());
 
         assert!(explicit_zero.is_explicit_exit());
         assert!(explicit_custom.is_explicit_exit());
