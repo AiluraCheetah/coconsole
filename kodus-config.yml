@@ -1,0 +1,38 @@
+version: 2.0
+
+# Advisory only: .github/workflows/policy.yml and ci.yml remain the gates.
+# NOTE: Kodus ignores this file until "Prefer kodus-config.yml settings"
+# is enabled for this repository in Code review -> General.
+
+runOnDraft: false
+
+# Manual reviews (@kody start-review) bypass this list.
+ignoredTitleKeywords:
+  - 'release'
+
+enableCommittableSuggestions: false
+pullRequestApprovalActive: false
+isRequestChangesActive: false
+
+summary:
+  generatePRSummary: false
+
+repoInstructionsEnabled: true
+
+# Custom personality replaces Kodus's default two-sentence cap on suggestions.
+v2PromptOverrides:
+  generation:
+    main: >-
+      Be precise and evidence based. Cite the invariant or rule a change
+      would break, such as a crate-boundary edge, declarative-facade
+      rule, or gate command. Prefer concrete counterexamples over praise
+      or speculation. A linter is not verification.
+
+deterministicEvidence:
+  ciChecks: false
+  tools:
+    secrets: true
+    dependencies: true
+
+# ignorePaths omitted on purpose: a list here replaces the Kodus defaults
+# instead of extending them. Exclusions go in Repository -> Ignored files (UI).
