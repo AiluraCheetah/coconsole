@@ -107,6 +107,26 @@ class ArchitectureTests(unittest.TestCase):
         self.assertIn("Forbidden core dependencies: serde_core",
                       guard.resolved({guard.CORE, "serde_core"}, minimal, minimal, tokio, tokio, signals, json_set))
 
+    def test_facade_deep_core_imports_route_through_core_contracts(self):
+        # Only lib.rs (public surface/ABI) and core_contracts.rs may name coconsole_core.
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "lib.rs").write_text("pub use coconsole_core::error::CommandError;\n")
+            (root / "core_contracts.rs").write_text("pub(crate) use coconsole_core::capability;\n")
+            (root / "parser.rs").write_text("use crate::core_contracts::error::CommandError;\n")
+            self.assertEqual([], guard.core_contract_import_errors(root))
+
+            (root / "parser.rs").write_text("use coconsole_core::error::CommandError;\n")
+            nested = root / "dispatch"
+            nested.mkdir()
+            (nested / "tests.rs").write_text("pub use coconsole_core::metadata::CommandName;\n")
+            errors = guard.core_contract_import_errors(root)
+            self.assertEqual(2, len(errors))
+            self.assertTrue(all("imports coconsole_core directly" in e for e in errors))
+
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.
         minimal = {guard.FACADE, guard.MACROS}

@@ -1,6 +1,7 @@
 """Verify Coconsole's declared crate boundaries and resolved feature paths."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -75,6 +76,31 @@ def declarations(packages):
     return errors
 
 
+CORE_CONTRACT_IMPORT = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+coconsole_core::", re.MULTILINE
+)
+CORE_CONTRACT_ALLOWED = {"lib.rs", "core_contracts.rs"}
+
+
+def core_contract_import_errors(src_root):
+    """Facade internals reach core contracts only through core_contracts.
+
+    `lib.rs` keeps the public re-exports and the hidden generated-code ABI;
+    every other facade module must import via `crate::core_contracts`.
+    """
+    errors = []
+    for path in sorted(src_root.rglob("*.rs")):
+        rel = path.relative_to(src_root)
+        if rel.name in CORE_CONTRACT_ALLOWED and len(rel.parts) == 1:
+            continue
+        if CORE_CONTRACT_IMPORT.search(path.read_text()):
+            errors.append(
+                f"Facade module {rel} imports coconsole_core directly; "
+                "use crate::core_contracts instead"
+            )
+    return errors
+
+
 def cargo(*args):
     return subprocess.check_output(
         ["cargo", *args], cwd=Path(__file__).resolve().parents[1], text=True
@@ -117,6 +143,9 @@ def resolved(core, minimal, default, tokio, multithread, signals, json):
 def main():
     packages = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))["packages"]
     errors = declarations(packages)
+    errors.extend(core_contract_import_errors(
+        Path(__file__).resolve().parents[1] / "crates" / FACADE / "src"
+    ))
     if not errors:
         errors.extend(resolved(
             tree(CORE, ["--all-features"]),
@@ -130,7 +159,7 @@ def main():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Declared crate boundaries and core/minimal/default/tokio/tokio-multithread/signals/json dependency paths passed.")
+    print("Declared crate boundaries, facade core-contract imports, and core/minimal/default/tokio/tokio-multithread/signals/json dependency paths passed.")
     return 0
 
 
