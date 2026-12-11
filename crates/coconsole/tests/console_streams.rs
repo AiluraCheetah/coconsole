@@ -125,6 +125,18 @@ fn an_injected_console_is_constructible_without_reading() {
     ));
 }
 
+#[cfg(not(windows))]
+#[test]
+fn the_default_console_is_constructible_without_reading() {
+    // Construction alone must not read (or block on) process stdin;
+    // reading happens only through an explicit `read_line` call.
+    // Non-Windows only: on Windows, composing a process-owned
+    // console may activate VT (D35), and this suite never mutates
+    // the runner's real console mode.
+    let _ = Console::new();
+    let _ = Console::default();
+}
+
 #[test]
 fn console_is_send_so_it_can_be_owned_across_await_points() {
     fn assert_send<T: Send>() {}
