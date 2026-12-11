@@ -25,6 +25,7 @@ use coconsole_core::{
     outcome::{CommandOutcome, CommandResult},
 };
 
+use crate::command_output::CommandOutput;
 use crate::console::MessageLevel;
 use crate::execution::SyncOutcome;
 
@@ -35,6 +36,34 @@ pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
     match native_return_renderer(value.as_ref().type_id()) {
         Some(render) => render(value),
         None => CommandOutcome::Failure(unsupported_return()),
+    }
+}
+
+/// Terminates native/custom text payloads exactly once: one trailing
+/// `\n` is added when missing, an existing terminator is never doubled,
+/// and an empty payload stays empty (silent, like `()`).
+fn terminate_once(mut text: String) -> String {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text
+}
+
+/// Normalization stage for a custom [`CommandOutput`] value on the text
+/// path (#18 / 06.09): borrows the typed value for its text payload,
+/// terminates that payload once (`None` stays silent), and yields the
+/// same core outcome native returns normalize to, so rendering still
+/// goes through the single pipeline below — never a parallel path.
+///
+/// This is the seam typed-preservation work (#17) rebases onto: it is
+/// the text-path normalization of a `CommandOutput` value, while JSON
+/// preservation of the typed value itself attaches at this same stage
+/// before any stringification.
+#[doc(hidden)]
+pub fn normalize_command_output<T: CommandOutput>(value: T) -> CommandOutcome<String> {
+    match value.render_text() {
+        Some(text) => CommandOutcome::Success(terminate_once(text)),
+        None => CommandOutcome::Success(String::new()),
     }
 }
 
@@ -101,14 +130,11 @@ impl NativeText for () {
 }
 
 impl NativeText for String {
-    fn outcome(mut self) -> CommandOutcome<String> {
+    fn outcome(self) -> CommandOutcome<String> {
         // Terminal text ends with a newline. Terminate exactly once,
         // preserving interior bytes and an existing terminator; an empty
         // String stays silent like ().
-        if !self.is_empty() && !self.ends_with('\n') {
-            self.push('\n');
-        }
-        CommandOutcome::Success(self)
+        CommandOutcome::Success(terminate_once(self))
     }
 }
 
