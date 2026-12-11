@@ -1,0 +1,185 @@
+//! Direct-by-name pins for `__internal` ABI symbols with no by-name
+//! regression test (issue #11 inventory; see
+//! `docs/architecture/internal-contract-inventory.md`).
+//!
+//! These symbols were previously exercised only indirectly through
+//! generated adapters. Naming them here makes a rename or signature
+//! change fail a focused test instead of a macro expansion elsewhere.
+
+use std::{any::Any, cell::Cell, error::Error as _, io};
+
+use coconsole::__internal::{
+    CommandError, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
+    CommandSpellingCollision, FlagInput, FlagMode, FlagRules, GlobalFlags, InputKind, Invocation,
+    PreparedValueFlag, PublicInput, ResolveError, SchemaVersion, Validation, generated_globals,
+    invoke_native, invoke_native_async, missing_service_registry, normalize_native_return,
+    prepare_value_flag, resolve_service_error, take_globals, validate_command_spellings,
+};
+use coconsole_test_support::complete;
+
+#[test]
+fn invoke_native_rejects_unsupported_return_before_handler_runs() {
+    // D28 runtime guard: an unsupported return type fails before the
+    // generated handler closure is evaluated.
+    let ran = Cell::new(false);
+    let result = invoke_native(|| {
+        ran.set(true);
+        Ok(17_u16)
+    });
+    let error = result.expect_err("unsupported return must fail");
+    assert!(!ran.get());
+    assert!(error.message().contains("unsupported handler return"));
+}
+
+#[test]
+fn invoke_native_boxes_supported_return_into_the_erasure_chain() {
+    // Erasure chain pinned end to end: boxed native value ->
+    // SyncOutcome::Returned -> normalize_native_return (06.08 seam).
+    let boxed = invoke_native(|| Ok("hello".to_string())).expect("String return is supported");
+    let value = boxed
+        .downcast::<String>()
+        .expect("boxed value keeps its native type");
+    assert_eq!(*value, "hello");
+
+    let outcome = normalize_native_return(Box::new("hello".to_string()));
+    match outcome {
+        CommandOutcome::Success(text) => assert_eq!(text, "hello\n"),
+        other => panic!("expected success, got {other:?}"),
+    }
+}
+
+#[test]
+fn invoke_native_async_rejects_unsupported_return_before_handler_future() {
+    let ran = Cell::new(false);
+    let result = complete(invoke_native_async(|| {
+        let flag = &ran;
+        async move {
+            flag.set(true);
+            Ok(17_u16)
+        }
+    }));
+    let error = result.expect_err("unsupported return must fail");
+    assert!(!ran.get());
+    assert!(error.message().contains("unsupported handler return"));
+}
+
+#[test]
+fn invoke_native_async_boxes_supported_return() {
+    let boxed = complete(invoke_native_async(|| async { Ok("async".to_string()) }))
+        .expect("String return is supported");
+    let value = boxed.downcast::<String>().expect("native String boxes");
+    assert_eq!(*value, "async");
+}
+
+fn count_option() -> PublicInput<'static> {
+    PublicInput::new(
+        CommandName::new("count"),
+        InputKind::Flag {
+            mode: FlagMode::Value,
+            short: None,
+            aliases: &[],
+            required: false,
+            repeatable: false,
+        },
+        Validation::None,
+    )
+    .with_flag_rules(FlagRules::new(Some("7"), &[], &[]))
+}
+
+#[test]
+fn prepared_value_flag_binds_decoded_default_and_explicit_value() {
+    let prepared: PreparedValueFlag<'_, i32> =
+        prepare_value_flag(&count_option()).expect("value option prepares");
+    assert_eq!(prepared.bind(None).expect("default binds"), 7);
+
+    let prepared: PreparedValueFlag<'_, i32> =
+        prepare_value_flag(&count_option()).expect("value option prepares");
+    let explicit = prepared
+        .bind(Some(FlagInput::Value("9")))
+        .expect("explicit value binds");
+    assert_eq!(explicit, 9);
+}
+
+#[test]
+fn prepared_value_flag_rejects_repeat_occurrence() {
+    let prepared: PreparedValueFlag<'_, i32> =
+        prepare_value_flag(&count_option()).expect("value option prepares");
+    let values = vec!["1".to_string(), "2".to_string()];
+    let error = prepared
+        .bind(Some(FlagInput::Values(&values)))
+        .expect_err("repeat occurrence must fail");
+    assert_eq!(
+        error.message(),
+        "option '--count' cannot be used multiple times"
+    );
+    assert_eq!(error.exit_code(), 2);
+}
+
+fn bind_globals(_input: &Invocation) -> Result<Box<dyn Any>, CommandError> {
+    Ok(Box::new(41_u32))
+}
+
+#[test]
+fn generated_globals_pairs_inputs_with_the_generated_binder() {
+    let globals: GlobalFlags = generated_globals(&[], bind_globals);
+    // GlobalFlags is opaque outside the facade; construction with the
+    // generated binder signature is the pin.
+    let _ = globals;
+}
+
+#[test]
+fn take_globals_moves_the_opted_in_group_and_rejects_mismatch() {
+    let value = take_globals::<u32>(Some(Box::new(41_u32))).expect("matching type moves");
+    assert_eq!(value, 41);
+
+    let missing = take_globals::<u32>(None).expect_err("absent group must fail");
+    assert!(
+        missing
+            .message()
+            .contains("requires a declared application flag group")
+    );
+
+    let wrong = take_globals::<String>(Some(Box::new(41_u32)))
+        .expect_err("different declared type must fail");
+    assert!(wrong.message().contains("different #[globals] type"));
+}
+
+#[test]
+fn missing_service_registry_reports_the_required_service() {
+    let error = missing_service_registry("Reader");
+    assert_eq!(
+        error.message(),
+        "command requires service 'Reader' but the application supplied no frozen \
+         service registry"
+    );
+    assert_eq!(error.exit_code(), 1);
+}
+
+#[test]
+fn resolve_service_error_preserves_message_and_source() {
+    let error = resolve_service_error::<io::Error>(ResolveError::Missing { name: "Reader" });
+    assert_eq!(error.message(), "service 'Reader' is not registered");
+    assert_eq!(error.exit_code(), 1);
+    assert!(error.source().is_some());
+}
+
+#[test]
+fn spelling_collision_names_the_shared_spelling() {
+    // CommandSpellingCollision is pinned by name: validate returns it
+    // and its fields identify the duplicated spelling.
+    let metadata = |name: &'static str| {
+        CommandMetadata::new(
+            CommandIdentity::new(CommandName::new(name), CommandName::new(name), &[]),
+            SchemaVersion::new(1),
+            &[],
+        )
+    };
+    let scope = [metadata("build"), metadata("build")];
+    let collision: CommandSpellingCollision<'_> =
+        validate_command_spellings(&scope).expect_err("duplicate spelling must fail");
+    assert_eq!(collision.spelling.as_str(), "build");
+    assert_eq!(collision.first.as_str(), "build");
+    assert_eq!(collision.second.as_str(), "build");
+
+    validate_command_spellings(&scope[..1]).expect("single declaration is valid");
+}
