@@ -17,11 +17,9 @@
 //! stream from that snapshot under the D34 precedence, and on
 //! Windows activates VT only for composition-owned process
 //! terminals, with save/restore (D35). Substage 06.15 (#25) adds the
-//! noninteractive read floor: a `Console` composed noninteractive
-//! (caller-supplied, D30) fails `Console::read_line` closed with the
-//! classified unavailable-input outcome before any read is attempted
-//! (D44); interactive reads may block and only a test harness bounds
-//! them (D31).
+//! noninteractive floor: a noninteractive `Console` fails reads closed
+//! with the classified outcome before reading (D30/D44); interactive
+//! reads may block and only test harnesses bound them (D31).
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -564,34 +562,45 @@ impl Console {
         if color_choice == self.inner.color_choice {
             return self;
         }
-        let terminal_capabilities = self.inner.terminal_capabilities.clone();
-        // Register the derived choice's handles with the shared
-        // VT registry (D35): handles the base facade already
-        // activated gain a holder, newly styled handles are
-        // activated now — never skipped just because the base
-        // guard is active on some other handle.
+        self.derive(|inner| {
+            inner.color_choice = color_choice;
+        })
+    }
+
+    /// Derives a facade sharing streams/snapshots, registering this
+    /// facade's styled handles with the VT registry (D35) so newly
+    /// styled handles activate now and dropping either handle counts
+    /// correctly.
+    fn derive(self, change: impl FnOnce(&mut ConsoleInner)) -> Self {
+        let mut inner = ConsoleInner {
+            streams: Arc::clone(&self.inner.streams),
+            capabilities: self.inner.capabilities.clone(),
+            terminal_capabilities: self.inner.terminal_capabilities.clone(),
+            color_choice: self.inner.color_choice,
+            interactive: self.inner.interactive,
+            _vt_restore: Arc::new(VtRestore::enable(
+                self.inner.streams.is_process_owned(),
+                false,
+                false,
+            )),
+        };
+        change(&mut inner);
         let vt_restore = Arc::new(VtRestore::enable(
-            self.inner.streams.is_process_owned(),
+            inner.streams.is_process_owned(),
             styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stdout_is_terminal(),
+                &inner.terminal_capabilities,
+                inner.color_choice,
+                inner.terminal_capabilities.stdout_is_terminal(),
             ),
             styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stderr_is_terminal(),
+                &inner.terminal_capabilities,
+                inner.color_choice,
+                inner.terminal_capabilities.stderr_is_terminal(),
             ),
         ));
+        inner._vt_restore = vt_restore;
         Self {
-            inner: Arc::new(ConsoleInner {
-                streams: Arc::clone(&self.inner.streams),
-                capabilities: self.inner.capabilities.clone(),
-                terminal_capabilities,
-                color_choice,
-                interactive: self.inner.interactive,
-                _vt_restore: vt_restore,
-            }),
+            inner: Arc::new(inner),
         }
     }
 
@@ -670,57 +679,24 @@ impl Console {
         self.inner.color_choice
     }
 
-    /// Derives a facade sharing this one's streams and snapshots,
-    /// with the given interactivity policy instead (06.15, #25).
-    ///
-    /// Caller-supplied interactivity wins over detection (D30): a
-    /// facade composed with `interactive == false` is
-    /// noninteractive wherever detection would put it, and the
-    /// derivation leaves the source facade unchanged. Active
-    /// machine mode will also make reads noninteractive (D44) once
-    /// the #20 mode API wires invocation-level modes in; this
-    /// derivation is the composition seam that cell consumes, not a
-    /// second mode mechanism. Streams and snapshots are shared,
-    /// not rebound, like [`with_color_choice`](Console::with_color_choice).
+    /// Derives a facade sharing this one's streams/snapshots with the
+    /// given interactivity instead (06.15). Caller interactivity wins
+    /// over detection (D30); the source facade is unchanged. Machine
+    /// mode forcing reads noninteractive (D44) lands behind the #20
+    /// seam and consumes this derivation — no parallel mechanism.
     #[must_use]
     pub fn with_interactive(self, interactive: bool) -> Self {
         if interactive == self.inner.interactive {
             return self;
         }
-        let terminal_capabilities = self.inner.terminal_capabilities.clone();
-        // Keep this derivation's VT registrations: share the base
-        // facade's guard the way styling derivations register
-        // theirs, so dropping either handle counts correctly (D35).
-        let vt_restore = Arc::new(VtRestore::enable(
-            self.inner.streams.is_process_owned(),
-            styling_decision(
-                &terminal_capabilities,
-                self.inner.color_choice,
-                terminal_capabilities.stdout_is_terminal(),
-            ),
-            styling_decision(
-                &terminal_capabilities,
-                self.inner.color_choice,
-                terminal_capabilities.stderr_is_terminal(),
-            ),
-        ));
-        Self {
-            inner: Arc::new(ConsoleInner {
-                streams: Arc::clone(&self.inner.streams),
-                capabilities: self.inner.capabilities.clone(),
-                terminal_capabilities,
-                color_choice: self.inner.color_choice,
-                interactive,
-                _vt_restore: vt_restore,
-            }),
-        }
+        self.derive(|inner| {
+            inner.interactive = interactive;
+        })
     }
 
-    /// Whether this facade is interactive: whether
-    /// [`read_line`](Console::read_line) attempts reads at all.
-    /// Every facade is interactive unless composed noninteractive
-    /// via [`with_interactive`](Console::with_interactive) — the
-    /// terminal snapshot never decides this (D30).
+    /// Whether [`read_line`](Console::read_line) attempts reads.
+    /// Interactive by default; the terminal snapshot never decides
+    /// this (D30).
     pub fn interactive(&self) -> bool {
         self.inner.interactive
     }
@@ -752,28 +728,18 @@ impl Console {
 
     /// Reads one line from stdin, appending it to `buf`.
     ///
-    /// Mirrors `BufRead::read_line` on an interactive facade: the
-    /// line (including its terminator, when present) is appended to
-    /// `buf`, the number of bytes appended is returned, and end of
-    /// input is `Ok(0)` with nothing appended. The read is
-    /// synchronous and may block waiting for input (D31); no
-    /// readiness polling is performed, and the terminal snapshot
-    /// never gates the read (D30).
-    ///
-    /// On a noninteractive facade (see
-    /// [`with_interactive`](Console::with_interactive)) the read is
-    /// refused before the source is touched — the classified
-    /// unavailable-input outcome (D44): nothing is appended and no
-    /// input is consumed. EOF is not this outcome: on the
-    /// interactive path an at-EOF source still returns `Ok(0)` as
-    /// before.
+    /// Mirrors `BufRead::read_line` interactively: appends the line,
+    /// returns bytes appended, `Ok(0)` at EOF. Synchronous, may block
+    /// (D31); no polling; the terminal snapshot never gates it (D30).
+    /// A noninteractive facade refuses before touching the source
+    /// (D44): nothing appended, nothing consumed. EOF is not that
+    /// refusal — interactive at-EOF still returns `Ok(0)`.
     ///
     /// # Errors
     ///
-    /// The classified unavailable-input error ([`io::ErrorKind::Unsupported`]
-    /// with the fixed message `input unavailable: noninteractive mode`)
-    /// when this facade is noninteractive; otherwise propagates the
-    /// injected source's `io` error unchanged.
+    /// Classified unavailable-input error ([`io::ErrorKind::Unsupported`],
+    /// fixed message `input unavailable: noninteractive mode`) when
+    /// noninteractive; otherwise the source's `io` error unchanged.
     pub fn read_line(&self, buf: &mut String) -> io::Result<usize> {
         if !self.inner.interactive {
             return Err(io::Error::new(
