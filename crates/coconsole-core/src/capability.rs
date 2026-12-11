@@ -38,7 +38,9 @@ pub enum Availability {
 /// The availability boundary for one optional capability.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct CapabilityBoundary {
+    /// The capability this boundary describes.
     capability: Capability,
+    /// The availability granted by this boundary.
     availability: Availability,
 }
 
@@ -60,18 +62,6 @@ impl CapabilityBoundary {
     pub const fn availability(&self) -> Availability {
         self.availability
     }
-
-    /// Returns `true` only when the capability is actually available.
-    ///
-    /// A reserved capability returns `false`.
-    pub const fn is_available(&self) -> bool {
-        matches!(self.availability, Availability::Available)
-    }
-
-    /// Returns `true` when the capability is reserved but not available.
-    pub const fn is_reserved(&self) -> bool {
-        matches!(self.availability, Availability::Reserved)
-    }
 }
 
 #[cfg(test)]
@@ -84,8 +74,6 @@ mod tests {
 
         assert_eq!(reserved_json.capability(), Capability::Json);
         assert_eq!(reserved_json.availability(), Availability::Reserved);
-        assert!(!reserved_json.is_available());
-        assert!(reserved_json.is_reserved());
     }
 
     #[test]
@@ -94,15 +82,12 @@ mod tests {
 
         assert_eq!(async_runtime.capability(), Capability::Async);
         assert_eq!(async_runtime.availability(), Availability::Unavailable);
-        assert!(!async_runtime.is_available());
-        assert!(!async_runtime.is_reserved());
     }
 
     #[test]
     fn represents_available_capability_explicitly() {
         let json = CapabilityBoundary::new(Capability::Json, Availability::Available);
 
-        assert!(json.is_available());
-        assert!(!json.is_reserved());
+        assert_eq!(json.availability(), Availability::Available);
     }
 }

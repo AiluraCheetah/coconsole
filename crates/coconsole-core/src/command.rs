@@ -37,6 +37,7 @@ impl ExecutionMode {
 /// metadata without fixing its concrete type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommandDeclaration<M> {
+    /// The author-declared metadata payload.
     meta: M,
 }
 
@@ -57,6 +58,7 @@ impl<M> CommandDeclaration<M> {
 /// Construction is separate from parsing, execution, I/O and registration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SyncInvoker<H> {
+    /// The synchronous handler function.
     handler: H,
 }
 
@@ -83,6 +85,7 @@ impl<H> SyncInvoker<H> {
 /// The handler may return a future; this contract does not poll it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AsyncInvoker<H> {
+    /// The asynchronous handler function.
     handler: H,
 }
 
@@ -106,7 +109,9 @@ impl<H> AsyncInvoker<H> {
 /// A synchronous command contract: static declaration plus typed invoker.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SyncCommand<M, H> {
+    /// The command declaration (metadata).
     declaration: CommandDeclaration<M>,
+    /// The synchronous invoker for the handler.
     invoker: SyncInvoker<H>,
 }
 
@@ -138,7 +143,9 @@ impl<M, H> SyncCommand<M, H> {
 /// An asynchronous command contract: static declaration plus typed invoker.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AsyncCommand<M, H> {
+    /// The command declaration (metadata).
     declaration: CommandDeclaration<M>,
+    /// The asynchronous invoker for the handler.
     invoker: AsyncInvoker<H>,
 }
 
@@ -169,9 +176,7 @@ impl<M, H> AsyncCommand<M, H> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
-    };
+    use super::{AsyncCommand, AsyncInvoker, CommandDeclaration, SyncCommand, SyncInvoker};
     use core::future::{Future, Ready, ready};
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -211,46 +216,5 @@ mod tests {
         fn assert_future<F: Future<Output = String>>(_: &F) {}
         assert_future(&future);
         drop(future);
-    }
-
-    #[test]
-    fn execution_mode_is_represented_at_the_typed_boundary() {
-        let declaration = CommandDeclaration::new(Meta { name: "greet" });
-        let sync = SyncCommand::new(declaration, SyncInvoker::new(greet));
-        let async_command = AsyncCommand::new(declaration, AsyncInvoker::new(greet_async));
-
-        assert_eq!(sync.execution_mode(), ExecutionMode::Sync);
-        assert_eq!(sync.invoker().execution_mode(), ExecutionMode::Sync);
-        assert_eq!(async_command.execution_mode(), ExecutionMode::Async);
-        assert_eq!(
-            async_command.invoker().execution_mode(),
-            ExecutionMode::Async
-        );
-        assert_ne!(ExecutionMode::Sync, ExecutionMode::Async);
-
-        // The mode is available in const contexts (typed boundary, no runtime).
-        const SYNC_MODE: ExecutionMode =
-            SyncInvoker::<fn(&str) -> String>::new(greet).execution_mode();
-        const ASYNC_MODE: ExecutionMode =
-            AsyncInvoker::<fn(&str) -> Ready<String>>::new(greet_async).execution_mode();
-        assert_eq!(SYNC_MODE, ExecutionMode::Sync);
-        assert_eq!(ASYNC_MODE, ExecutionMode::Async);
-
-        // The mode-to-capability rule: async is available exactly on the
-        // async path, in const contexts too.
-        assert_eq!(
-            ExecutionMode::Sync.async_availability(),
-            crate::capability::Availability::Unavailable
-        );
-        assert_eq!(
-            ExecutionMode::Async.async_availability(),
-            crate::capability::Availability::Available
-        );
-        const ASYNC_AVAILABILITY: crate::capability::Availability =
-            ExecutionMode::Async.async_availability();
-        assert_eq!(
-            ASYNC_AVAILABILITY,
-            crate::capability::Availability::Available
-        );
     }
 }

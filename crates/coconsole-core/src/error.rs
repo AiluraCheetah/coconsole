@@ -7,8 +7,8 @@
 //! - Invalid usage maps to `2`.
 //! - General failure maps to `1`.
 //! - A custom code maps to the caller-provided code. Custom codes
-//!   are validated at construction against the per-platform range
-//!   (06.14, D24-D26): `3..=127` on Unix and other non-Windows
+//!   are validated at construction against the per-platform range:
+//!   `3..=127` on Unix and other non-Windows
 //!   platforms, `3..=255` excluding `141` on Windows. Codes `0`,
 //!   `1`, and `2` collide with the standard meanings and are
 //!   rejected, as are the signal reserves (`128+n` on Unix — already
@@ -31,7 +31,6 @@ pub enum CommandErrorKind {
 impl CommandErrorKind {
     /// Exit code associated with this category.
     pub fn exit_code(self) -> u16 {
-        // Exit-code mapping follows SPEC-17.
         match self {
             CommandErrorKind::InvalidUsage => 2,
             CommandErrorKind::GeneralFailure => 1,
@@ -40,17 +39,11 @@ impl CommandErrorKind {
     }
 }
 
-/// A custom exit code rejected at construction (06.14, D24-D26).
-///
-/// Carries the rejected code so the caller can report or remap it.
-/// A custom code is valid only in the per-platform range: `3..=127`
-/// on Unix and other non-Windows platforms, `3..=255` excluding
-/// `141` on Windows. Codes `0`, `1`, and `2` are the standard
-/// success, general-failure, and invalid-usage meanings; the code
-/// above the platform maximum (including the Unix signal reserves
-/// `128+n`) and Windows `141` are reserved.
+/// A custom exit code rejected at construction, carrying the
+/// rejected code so the caller can report or remap it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct InvalidCustomCode {
+    /// The rejected custom exit code.
     code: u16,
 }
 
@@ -70,7 +63,7 @@ impl fmt::Display for InvalidCustomCode {
 impl Error for InvalidCustomCode {}
 
 /// Whether `code` is a permitted custom exit code on a platform
-/// with the given Windows-ness (D24-D26). Parameterized so both
+/// with the given Windows-ness. Parameterized so both
 /// platform rules are unit-proven on any host; construction passes
 /// the host platform.
 fn is_valid_custom_code(code: u16, windows: bool) -> bool {
@@ -87,8 +80,11 @@ fn is_valid_custom_code(code: u16, windows: bool) -> bool {
 /// fields or output framing.
 #[derive(Debug)]
 pub struct CommandError {
+    /// The classified failure category.
     kind: CommandErrorKind,
+    /// The human-readable failure message.
     message: String,
+    /// The optional underlying cause, when the error type supports one.
     source: Option<Box<dyn Error + Send + Sync + 'static>>,
 }
 
@@ -113,15 +109,10 @@ impl CommandError {
 
     /// Creates a failure with a permitted custom exit code.
     ///
-    /// The code is validated at construction against the
-    /// per-platform range (06.14, D24-D26): `3..=127` on Unix and
-    /// other non-Windows platforms, `3..=255` excluding `141`
-    /// (the Windows broken-pipe reserve) on Windows. The standard
-    /// meanings `0` (success), `1` (general failure), and `2`
-    /// (invalid usage), the Unix signal reserves `128+n`, and
-    /// Windows `141` are rejected with [`InvalidCustomCode`]
-    /// carrying the rejected code; an out-of-range or clashing
-    /// code is never representable through this constructor.
+    /// The code must be in the per-platform custom range (see the
+    /// module documentation); out-of-range or clashing codes are
+    /// rejected with [`InvalidCustomCode`] and are never
+    /// representable through this constructor.
     ///
     /// # Examples
     ///
@@ -187,17 +178,8 @@ mod tests {
     use std::error::Error;
 
     #[test]
-    fn demonstrates_custom_code_handling_at_contract_boundary() {
-        let custom = CommandError::custom(7, "policy rejected").unwrap();
-
-        assert_eq!(custom.kind(), CommandErrorKind::Custom(7));
-        assert_eq!(custom.exit_code(), 7);
-        assert_eq!(custom.message(), "policy rejected");
-    }
-
-    #[test]
     fn unix_custom_range_is_3_to_127_including_signal_reserve_exclusion() {
-        // D24/D26: Unix permits 3..=127; 0/1/2 clash with the
+        // Unix permits 3..=127; 0/1/2 clash with the
         // standard meanings and 128+n is the signal reserve.
         for code in [3, 7, 42, 127] {
             assert!(is_valid_custom_code(code, false), "unix valid {code}");
@@ -209,7 +191,7 @@ mod tests {
 
     #[test]
     fn windows_custom_range_is_3_to_255_excluding_141() {
-        // D24/D26: Windows permits 3..=255 except the 141
+        // Windows permits 3..=255 except the 141
         // broken-pipe reserve; 0/1/2 clash with the standard meanings.
         for code in [3, 7, 42, 128, 140, 142, 255] {
             assert!(is_valid_custom_code(code, true), "windows valid {code}");
@@ -221,6 +203,10 @@ mod tests {
 
     #[test]
     fn construction_rejects_clashing_and_out_of_range_codes_on_this_platform() {
+        let custom = CommandError::custom(7, "policy rejected").unwrap();
+        assert_eq!(custom.kind(), CommandErrorKind::Custom(7));
+        assert_eq!(custom.exit_code(), 7);
+        assert_eq!(custom.message(), "policy rejected");
         for code in [0, 1, 2, 256, u16::MAX] {
             let invalid = CommandError::custom(code, "policy rejected").unwrap_err();
             assert_eq!(invalid, InvalidCustomCode { code });

@@ -28,20 +28,17 @@ use crate::error::CommandError;
 
 /// Runtime-owned authorization inputs for one planned invocation.
 ///
-/// The inputs are values, not policy: `dry_run` selects simulation,
-/// `confirmed` records explicit confirmation (the conventional
-/// `--yes`), `force` is passed through to apply for domain conflict
-/// policy where the domain allows it, and `interactive` records
-/// whether asking for confirmation is possible at all. A handler
-/// typically builds this from its own parsed flags; the decision
-/// taken from it is always [`planned_decision`]'s, never the
-/// handler's. The default is the plain apply path with no grants:
-/// not a dry run, not confirmed, no force, non-interactive.
+/// Values, not policy: typically built from a handler's parsed flags;
+/// the decision taken from them is always [`planned_decision`]'s.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub struct Authorization {
+    /// Whether the invocation is a dry run (simulate only).
     dry_run: bool,
+    /// Whether confirmation was granted.
     confirmed: bool,
+    /// Whether force was requested; never bypasses protection.
     force: bool,
+    /// Whether an interactive confirmer is available.
     interactive: bool,
 }
 
@@ -201,5 +198,138 @@ impl<T, S> PlannedOutcome<T, S> {
             Self::Simulated(_) => None,
             Self::Applied(value) => Some(value),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use crate::error::{CommandError, CommandErrorKind};
+    use crate::lifecycle::{
+        Authorization, Plan, PlannedDecision, PlannedOutcome, confirmation_declined,
+        confirmation_required, planned_decision,
+    };
+
+    struct TestPlan {
+        needs_confirmation: bool,
+        protected: bool,
+    }
+
+    impl Plan for TestPlan {
+        fn requires_confirmation(&self) -> bool {
+            self.needs_confirmation
+        }
+
+        fn protection_error(&self) -> Option<CommandError> {
+            self.protected
+                .then(|| CommandError::general("target is protected"))
+        }
+    }
+
+    fn test_plan(needs_confirmation: bool, protected: bool) -> TestPlan {
+        TestPlan {
+            needs_confirmation,
+            protected,
+        }
+    }
+
+    #[test]
+    fn dry_run_decides_simulate_before_protection_or_confirmation() {
+        let plan = test_plan(true, true);
+        let authorization = Authorization::new(true, false, false, false);
+
+        assert_eq!(
+            planned_decision(&plan, authorization).unwrap(),
+            PlannedDecision::Simulate
+        );
+    }
+
+    #[test]
+    fn protection_blocks_apply_even_with_force_and_confirmation() {
+        let plan = test_plan(false, true);
+        let authorization = Authorization::new(false, true, true, true);
+
+        let error = planned_decision(&plan, authorization).unwrap_err();
+        assert_eq!(error.message(), "target is protected");
+        assert_eq!(error.exit_code(), 1);
+    }
+
+    #[test]
+    fn protection_is_decided_before_the_confirmation_gate() {
+        let plan = test_plan(true, true);
+        let authorization = Authorization::new(false, false, false, false);
+
+        let error = planned_decision(&plan, authorization).unwrap_err();
+        assert_eq!(error.message(), "target is protected");
+    }
+
+    #[test]
+    fn interactive_unconfirmed_plan_decides_confirmation_required() {
+        let plan = test_plan(true, false);
+        let authorization = Authorization::new(false, false, false, true);
+
+        assert_eq!(
+            planned_decision(&plan, authorization).unwrap(),
+            PlannedDecision::ConfirmationRequired
+        );
+    }
+
+    #[test]
+    fn noninteractive_unconfirmed_plan_fails_closed() {
+        let plan = test_plan(true, false);
+        let authorization = Authorization::new(false, false, true, false);
+
+        let error = planned_decision(&plan, authorization).unwrap_err();
+        assert_eq!(
+            error.message(),
+            "confirmation required: re-run with --yes in non-interactive mode"
+        );
+        assert_eq!(error.kind(), CommandErrorKind::GeneralFailure);
+        assert_eq!(error.exit_code(), 1);
+    }
+
+    #[test]
+    fn confirmed_or_unconditional_plans_decide_apply() {
+        let authorization = Authorization::new(false, true, false, false);
+        assert_eq!(
+            planned_decision(&test_plan(true, false), authorization).unwrap(),
+            PlannedDecision::Apply
+        );
+        assert_eq!(
+            planned_decision(&test_plan(false, false), Authorization::default()).unwrap(),
+            PlannedDecision::Apply
+        );
+    }
+
+    #[test]
+    fn planned_gate_errors_are_general_failures() {
+        let required = confirmation_required();
+        assert_eq!(required.kind(), CommandErrorKind::GeneralFailure);
+        assert_eq!(
+            required.message(),
+            "confirmation required: re-run with --yes in non-interactive mode"
+        );
+
+        let declined = confirmation_declined();
+        assert_eq!(declined.kind(), CommandErrorKind::GeneralFailure);
+        assert_eq!(
+            declined.message(),
+            "operation cancelled: confirmation declined"
+        );
+    }
+
+    #[test]
+    fn planned_outcome_distinguishes_simulated_from_applied() {
+        let simulated: PlannedOutcome<&str, &str> = PlannedOutcome::Simulated("would");
+        assert!(simulated.is_simulated());
+        assert!(!simulated.is_applied());
+        assert_eq!(simulated.simulated(), Some(&"would"));
+        assert_eq!(simulated.applied(), None);
+
+        let applied: PlannedOutcome<&str, &str> = PlannedOutcome::Applied("done");
+        assert!(applied.is_applied());
+        assert!(!applied.is_simulated());
+        assert_eq!(applied.applied(), Some(&"done"));
+        assert_eq!(applied.simulated(), None);
     }
 }

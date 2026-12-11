@@ -10,7 +10,8 @@
 
 use std::process::ExitCode;
 
-use crate::error::{CommandError, CommandErrorKind};
+use crate::error::CommandError;
+use crate::lifecycle::LifecyclePhase;
 
 /// Normalized outcome of a command invocation.
 ///
@@ -31,32 +32,12 @@ pub enum CommandOutcome<V = ()> {
 }
 
 impl<V> CommandOutcome<V> {
-    /// Returns `true` when the outcome is a success value.
-    pub fn is_success(&self) -> bool {
-        matches!(self, Self::Success(_))
-    }
-
-    /// Returns `true` when the outcome is an explicit exit status.
-    pub fn is_explicit_exit(&self) -> bool {
-        matches!(self, Self::ExplicitExit(_))
-    }
-
-    /// Returns `true` when the outcome is a classified failure.
-    pub fn is_failure(&self) -> bool {
-        matches!(self, Self::Failure(_))
-    }
-
     /// Returns the classified failure, if any.
     pub fn failure(&self) -> Option<&CommandError> {
         match self {
             Self::Failure(err) => Some(err),
             Self::Success(_) | Self::ExplicitExit(_) => None,
         }
-    }
-
-    /// Returns the failure category when the outcome is a classified failure.
-    pub fn failure_kind(&self) -> Option<CommandErrorKind> {
-        self.failure().map(CommandError::kind)
     }
 }
 
@@ -87,8 +68,40 @@ impl<V> From<Result<V, CommandError>> for CommandOutcome<V> {
     }
 }
 
+/// A secondary failure reported during after/finalization work.
+///
+/// Secondary failures are reported without replacing the primary command
+/// outcome. Within one invocation they are held in deterministic
+/// execution order: after-hook failures first (reverse registration
+/// order), then finally-hook failures (reverse registration order).
+#[derive(Debug)]
+pub struct SecondaryFailure {
+    /// The lifecycle phase that reported this secondary failure.
+    phase: LifecyclePhase,
+    /// The reported secondary error.
+    error: CommandError,
+}
+
+impl SecondaryFailure {
+    /// Records a secondary failure from the given lifecycle phase.
+    pub fn new(phase: LifecyclePhase, error: CommandError) -> Self {
+        Self { phase, error }
+    }
+
+    /// The phase that reported this secondary failure.
+    pub fn phase(&self) -> LifecyclePhase {
+        self.phase
+    }
+
+    /// The reported secondary error.
+    pub fn error(&self) -> &CommandError {
+        &self.error
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
     use super::CommandOutcome;
     use crate::error::{CommandError, CommandErrorKind};
     use std::process::ExitCode;
@@ -102,13 +115,13 @@ mod tests {
             CommandOutcome::Failure(CommandError::general("backend unavailable"));
         let explicit_exit = CommandOutcome::<()>::ExplicitExit(ExitCode::from(7));
 
-        assert!(success.is_success());
-        assert!(!success.is_failure());
-        assert!(!success.is_explicit_exit());
+        assert!(matches!(success, CommandOutcome::Success(())));
+        assert!(success.failure().is_none());
+        assert!(!matches!(success, CommandOutcome::ExplicitExit(_)));
 
-        assert!(invalid_usage.is_failure());
+        assert!(invalid_usage.failure().is_some());
         assert_eq!(
-            invalid_usage.failure_kind(),
+            invalid_usage.failure().map(CommandError::kind),
             Some(CommandErrorKind::InvalidUsage)
         );
         assert_eq!(
@@ -116,9 +129,9 @@ mod tests {
             Some(2)
         );
 
-        assert!(general_failure.is_failure());
+        assert!(general_failure.failure().is_some());
         assert_eq!(
-            general_failure.failure_kind(),
+            general_failure.failure().map(CommandError::kind),
             Some(CommandErrorKind::GeneralFailure)
         );
         assert_eq!(
@@ -126,9 +139,9 @@ mod tests {
             Some(1)
         );
 
-        assert!(explicit_exit.is_explicit_exit());
-        assert!(!explicit_exit.is_success());
-        assert!(!explicit_exit.is_failure());
+        assert!(matches!(explicit_exit, CommandOutcome::ExplicitExit(_)));
+        assert!(!matches!(explicit_exit, CommandOutcome::Success(_)));
+        assert!(explicit_exit.failure().is_none());
     }
 
     #[test]
@@ -143,11 +156,11 @@ mod tests {
 
         assert!(matches!(ok_outcome, CommandOutcome::Success(ref value) if value == "done"));
         assert_eq!(
-            invalid_outcome.failure_kind(),
+            invalid_outcome.failure().map(CommandError::kind),
             Some(CommandErrorKind::InvalidUsage)
         );
         assert_eq!(
-            general_outcome.failure_kind(),
+            general_outcome.failure().map(CommandError::kind),
             Some(CommandErrorKind::GeneralFailure)
         );
     }
@@ -159,11 +172,11 @@ mod tests {
         let custom_failure =
             CommandOutcome::<()>::Failure(CommandError::custom(23, "policy rejected").unwrap());
 
-        assert!(explicit_zero.is_explicit_exit());
-        assert!(explicit_custom.is_explicit_exit());
-        assert!(custom_failure.is_failure());
+        assert!(matches!(explicit_zero, CommandOutcome::ExplicitExit(_)));
+        assert!(matches!(explicit_custom, CommandOutcome::ExplicitExit(_)));
+        assert!(custom_failure.failure().is_some());
         assert_eq!(
-            custom_failure.failure_kind(),
+            custom_failure.failure().map(CommandError::kind),
             Some(CommandErrorKind::Custom(23))
         );
     }
