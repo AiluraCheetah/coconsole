@@ -3,6 +3,12 @@
 
 use super::*;
 
+/// A validated hierarchical application, without a standalone root command.
+pub struct CommandApplication {
+    pub(super) application: Application,
+    pub(super) commands: CommandSet,
+}
+
 impl CommandApplication {
     /// Selects and runs one synchronous leaf from process arguments.
     ///

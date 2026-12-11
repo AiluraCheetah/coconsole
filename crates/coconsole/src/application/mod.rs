@@ -10,7 +10,7 @@ use crate::{
     CommandSet, HookSet,
     commands::{CommandDescriptor, RegistrationError, validate_single_command},
     execution::{ExecOutcome, TreeExec},
-    text_output::{OutputMode, write_process_result_full_with_rendering},
+    text_output::OutputMode,
 };
 
 #[cfg(feature = "signals")]
@@ -83,78 +83,6 @@ impl Application {
             tokio_flavor: TokioFlavor::CurrentThread,
             #[cfg(feature = "signals")]
             signals_enabled: false,
-        }
-    }
-
-    #[cfg(feature = "signals")]
-    fn signals_enabled(&self) -> bool {
-        self.signals_enabled
-    }
-
-    /// Drive one synchronous process entry: install the signal bridge
-    /// when enabled, run `execute`, detach the bridge, and write its
-    /// result with its resolved rendering.
-    fn drive(&self, execute: impl FnOnce() -> ExecOutcome) -> ExitCode {
-        #[cfg(feature = "signals")]
-        if let Err(error) = crate::signals::begin_signal_bridge(self.signals_enabled()) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
-        let (result, secondary, mode, diagnostics) = execute();
-        #[cfg(feature = "signals")]
-        crate::signals::end_signal_bridge(self.signals_enabled());
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
-    }
-
-    /// Asynchronous counterpart of [`drive`](Self::drive).
-    async fn drive_async<Fut>(&self, execute: impl FnOnce() -> Fut) -> ExitCode
-    where
-        Fut: std::future::Future<Output = ExecOutcome>,
-    {
-        #[cfg(feature = "signals")]
-        if let Err(error) = crate::signals::begin_signal_bridge(self.signals_enabled()) {
-            return write_process_result_full_with_rendering(
-                Err(error),
-                &[],
-                &[],
-                PipelineRendering::Text,
-            );
-        }
-        let (result, secondary, mode, diagnostics) = execute().await;
-        #[cfg(feature = "signals")]
-        crate::signals::end_signal_bridge(self.signals_enabled());
-        write_process_result_full_with_rendering(result, &secondary, &diagnostics, mode.into())
-    }
-
-    /// Drive one captured in-process entry: install the signal bridge
-    /// (rendering an installation failure as captured output), run
-    /// `execute`, detach the bridge, and render the captured result.
-    fn drive_captured(&self, execute: impl FnOnce() -> ExecOutcome) -> ProcessOutcome {
-        #[cfg(feature = "signals")]
-        if let Err(outcome) = crate::signals::begin_captured_signal_bridge(self.signals_enabled()) {
-            return outcome;
-        }
-        let (result, secondary, mode, diagnostics) = execute();
-        #[cfg(feature = "signals")]
-        crate::signals::end_signal_bridge(self.signals_enabled());
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let exit_code = crate::text_output::render_captured_with_rendering(
-            result,
-            &secondary,
-            &diagnostics,
-            mode.into(),
-            &mut stdout,
-            &mut stderr,
-        );
-        ProcessOutcome {
-            exit_code,
-            stdout: String::from_utf8_lossy(&stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&stderr).into_owned(),
         }
     }
 
@@ -318,49 +246,14 @@ impl Application {
     }
 }
 
-/// A validated standalone root, separate from hierarchical composition.
-///
-/// There is no operation that adds a subcommand or a second root:
-///
-/// ```compile_fail,E0599
-/// use coconsole::{Application, command};
-///
-/// #[command]
-/// fn greet() {}
-///
-/// let root = Application::new("greet").root(greet::COMMAND).unwrap();
-/// let _ = root.root(greet::COMMAND);
-/// ```
-pub struct RootApplication<D> {
-    application: Application,
-    descriptor: CommandDescriptor<D>,
-}
-
-/// A validated hierarchical application, without a standalone root command.
-pub struct CommandApplication {
-    application: Application,
-    commands: CommandSet,
-}
-
-/// Captured result of one in-process execution.
-///
-/// Produced by `try_run_with_args` on either composed application
-/// type ([`RootApplication::try_run_with_args`] or
-/// [`CommandApplication::try_run_with_args`]): the framework's own
-/// rendered stdout/stderr (hook `eprintln!` output is process stderr
-/// and is NOT captured) plus the process status the same invocation
-/// would have returned through `run`/`run_tokio`.
-pub struct ProcessOutcome {
-    /// The process status for this invocation.
-    pub exit_code: ExitCode,
-    /// Everything the framework itself wrote to stdout.
-    pub stdout: String,
-    /// Everything the framework itself wrote to stderr.
-    pub stderr: String,
-}
-
 mod command;
+mod drive;
+mod outcome;
 mod root;
+
+pub use command::CommandApplication;
+pub use outcome::ProcessOutcome;
+pub use root::RootApplication;
 
 /// Technical read access for the parser-neutral integration fixture;
 /// not a standalone runner or a supported handwritten adapter contract.

@@ -3,6 +3,24 @@
 
 use super::*;
 
+/// A validated standalone root, separate from hierarchical composition.
+///
+/// There is no operation that adds a subcommand or a second root:
+///
+/// ```compile_fail,E0599
+/// use coconsole::{Application, command};
+///
+/// #[command]
+/// fn greet() {}
+///
+/// let root = Application::new("greet").root(greet::COMMAND).unwrap();
+/// let _ = root.root(greet::COMMAND);
+/// ```
+pub struct RootApplication<D> {
+    pub(super) application: Application,
+    pub(super) descriptor: CommandDescriptor<D>,
+}
+
 impl<D> RootApplication<D> {
     /// Name of the executable invocation, independent of the Rust handler name.
     pub fn name(&self) -> &str {
