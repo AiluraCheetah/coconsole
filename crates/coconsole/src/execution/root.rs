@@ -1,7 +1,18 @@
 //! Declaratively composed root executors: synchronous, caller-polled
 //! asynchronous, and framework-owned Tokio paths for a standalone root.
 
-use super::*;
+use super::abi::{SyncOutcome, generated_invocation_context, resolve_output_mode};
+use super::fold::{ExecOutcome, execute_full, execute_full_async, parse};
+use crate::application::root_descriptor;
+use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
+use crate::core_contracts::command::ExecutionMode;
+use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
+use crate::parser::{Invocation, Parser};
+use crate::text_output::OutputMode;
+use std::ffi::OsString;
+
+use crate::RootApplication;
+use crate::core_contracts::error::CommandError;
 
 /// Generate one plain (non-`_full`) root executor delegating to its
 /// `_full` method counterpart, surfacing dropped diagnostics and
@@ -20,7 +31,7 @@ macro_rules! root_plain {
             I: IntoIterator<Item = T>,
             T: Into<OsString> + Clone,
         {
-            super::plain_result(root.$full(version, None, args).await)
+            super::fold::plain_result(root.$full(version, None, args).await)
         }
     };
     ($(#[$attr:meta])* fn $name:ident = $full:ident) => {
@@ -34,7 +45,7 @@ macro_rules! root_plain {
             I: IntoIterator<Item = T>,
             T: Into<OsString> + Clone,
         {
-            super::plain_result(root.$full(version, None, args))
+            super::fold::plain_result(root.$full(version, None, args))
         }
     };
 }

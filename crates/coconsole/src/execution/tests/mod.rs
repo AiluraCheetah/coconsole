@@ -6,6 +6,21 @@
 //! failed before hook included — ends at `Finally`.
 
 use super::*;
+use std::any::Any;
+
+use coconsole_container::FrozenServices;
+
+use crate::console::surface_dropped_diagnostics;
+use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::error::CommandError;
+use crate::core_contracts::lifecycle::CancellationToken;
+use crate::core_contracts::lifecycle::ExecutionContext;
+use crate::core_contracts::lifecycle::LifecyclePhase;
+use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
+use crate::machine_error::MachineDiagnostic;
+use crate::parser::Invocation;
+use crate::text_output::OutputMode;
+use std::pin::Pin;
 
 use coconsole_test_support::complete;
 
