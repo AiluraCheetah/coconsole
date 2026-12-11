@@ -26,14 +26,22 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 
-/// Locks one stream role, recovering the guard if a previous holder
-/// panicked while holding it: a poisoned role must not permanently
-/// disable the facade, and each role recovers independently.
-/// Fixed message of the classified unavailable-input outcome a
-/// noninteractive [`Console`] returns from `read_line` instead of
-/// attempting a read (06.15, D44; maintainer decision 2026-12-11).
+/// Fixed message of the classified unavailable-input outcome (06.15,
+/// D44; maintainer decision 2026-12-11).
 const INPUT_UNAVAILABLE_MESSAGE: &str = "input unavailable: noninteractive mode";
 
+/// VT guard for a composed facade: only styled, owned handles (D35).
+fn vt_restore_for(inner: &ConsoleInner) -> VtRestore {
+    let styled =
+        |terminal| styling_decision(&inner.terminal_capabilities, inner.color_choice, terminal);
+    VtRestore::enable(
+        inner.streams.is_process_owned(),
+        styled(inner.terminal_capabilities.stdout_is_terminal()),
+        styled(inner.terminal_capabilities.stderr_is_terminal()),
+    )
+}
+
+/// Locks one role, recovering the guard if a holder panicked.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -567,10 +575,8 @@ impl Console {
         })
     }
 
-    /// Derives a facade sharing streams/snapshots, registering this
-    /// facade's styled handles with the VT registry (D35) so newly
-    /// styled handles activate now and dropping either handle counts
-    /// correctly.
+    /// Derives a facade sharing streams/snapshots, registering styled
+    /// handles with the VT registry (D35) so they activate now.
     fn derive(self, change: impl FnOnce(&mut ConsoleInner)) -> Self {
         let mut inner = ConsoleInner {
             streams: Arc::clone(&self.inner.streams),
@@ -585,20 +591,7 @@ impl Console {
             )),
         };
         change(&mut inner);
-        let vt_restore = Arc::new(VtRestore::enable(
-            inner.streams.is_process_owned(),
-            styling_decision(
-                &inner.terminal_capabilities,
-                inner.color_choice,
-                inner.terminal_capabilities.stdout_is_terminal(),
-            ),
-            styling_decision(
-                &inner.terminal_capabilities,
-                inner.color_choice,
-                inner.terminal_capabilities.stderr_is_terminal(),
-            ),
-        ));
-        inner._vt_restore = vt_restore;
+        inner._vt_restore = Arc::new(vt_restore_for(&inner));
         Self {
             inner: Arc::new(inner),
         }
@@ -611,21 +604,14 @@ impl Console {
         color_choice: ColorChoice,
     ) -> Self {
         let streams = Arc::new(streams);
-        // VT activates only for a styled, composition-owned
-        // terminal; injected streams never reach the console-mode
-        // mutation (D35). Non-Windows: always a no-op guard.
+        // VT activates only for a styled, composition-owned terminal
+        // (D35); injected streams never mutate console mode.
+        let styled =
+            |terminal: bool| styling_decision(&terminal_capabilities, color_choice, terminal);
         let vt_restore = Arc::new(VtRestore::enable(
             streams.is_process_owned(),
-            styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stdout_is_terminal(),
-            ),
-            styling_decision(
-                &terminal_capabilities,
-                color_choice,
-                terminal_capabilities.stderr_is_terminal(),
-            ),
+            styled(terminal_capabilities.stdout_is_terminal()),
+            styled(terminal_capabilities.stderr_is_terminal()),
         ));
         Self {
             inner: Arc::new(ConsoleInner {
