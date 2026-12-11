@@ -6,6 +6,9 @@
 //! interrupt finalization; requests after completion change nothing
 //! and never leak into the next invocation.
 
+mod common;
+use common::{record, take_calls};
+
 use std::{
     future::Future,
     sync::{
@@ -18,20 +21,6 @@ use std::{
 
 use coconsole::__internal::{SyncOutcome, execute_nested, execute_nested_async};
 use coconsole::{CancellationToken, CommandError, Commands, HookSet, Hooks, command, finally};
-
-/// Tests that record through the shared recorder serialize on this
-/// lock so parallel test threads cannot interleave their records.
-static SERIAL: Mutex<()> = Mutex::new(());
-
-pub static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-pub fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-pub fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
 
 /// First-registered finally hook; runs last (reverse order).
 #[finally]
@@ -88,7 +77,7 @@ fn shutdown_hooks() -> HookSet {
 /// order. The handler's own error stays primary.
 #[test]
 fn sync_shutdown_during_execution_finalizes_in_order() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     static CAPTURED: Mutex<Option<CancellationToken>> = Mutex::new(None);
     static STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -171,7 +160,7 @@ fn sync_shutdown_during_execution_finalizes_in_order() {
 /// into failure. Repeated requests before the wake are idempotent.
 #[test]
 fn async_shutdown_during_await_preserves_handler_outcome() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     static CAPTURED: Mutex<Option<CancellationToken>> = Mutex::new(None);
 
     struct Guard;
@@ -250,7 +239,7 @@ fn async_shutdown_during_await_preserves_handler_outcome() {
 /// unchanged. Nothing forces termination mid-finalization.
 #[test]
 fn repeated_requests_do_not_interrupt_finalization() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     static CAPTURED: Mutex<Option<CancellationToken>> = Mutex::new(None);
     static STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -327,7 +316,7 @@ fn repeated_requests_do_not_interrupt_finalization() {
 /// the next invocation runs with a fresh, uncancelled token.
 #[test]
 fn requests_after_completion_do_not_affect_the_next_invocation() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     static CAPTURED: Mutex<Option<CancellationToken>> = Mutex::new(None);
 
     #[command]

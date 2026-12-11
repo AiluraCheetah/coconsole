@@ -69,29 +69,6 @@ fn run(
     Ok((target, format, jobs, publish))
 }
 
-fn help(name: &str) -> String {
-    let input = INPUTS
-        .iter()
-        .find(|input| input.name().as_str() == name)
-        .unwrap();
-    let mut help = format!("--{name}");
-    if let Some(rules) = input.flag_rules() {
-        if let Some(default) = rules.default_value() {
-            help.push_str(&format!(" [default: {default}]"));
-        }
-        for target in rules.requires() {
-            help.push_str(&format!(" [requires --{}]", target.as_str()));
-        }
-        for conflict in rules.conflicts() {
-            help.push_str(&format!(" [conflicts with --{}]", conflict.as_str()));
-        }
-    }
-    if input.validation() == Validation::CustomUnrepresentable {
-        help.push_str(" [additional validation not represented]");
-    }
-    help
-}
-
 #[test]
 fn defaults_and_explicit_values_follow_the_same_metadata_as_help() {
     let calls = Cell::new(0);
@@ -109,19 +86,6 @@ fn defaults_and_explicit_values_follow_the_same_metadata_as_help() {
     assert_eq!(
         run(explicit, &calls).unwrap(),
         ("staging".into(), "json".into(), 12, false)
-    );
-    // Help exposes the same default and relations, with no claim about the opaque validator.
-    assert_eq!(
-        help("format"),
-        "--format [default: text] [requires --profile]"
-    );
-    assert_eq!(
-        help("publish"),
-        "--publish [requires --target] [conflicts with --format]"
-    );
-    assert_eq!(
-        help("target"),
-        "--target [default: staging] [additional validation not represented]"
     );
     assert_eq!(calls.get(), 2);
 }

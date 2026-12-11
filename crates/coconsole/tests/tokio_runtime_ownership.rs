@@ -4,6 +4,7 @@
 //! nested refusal never poisons the caller's runtime.
 
 #![cfg(feature = "tokio")]
+mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,13 +13,6 @@ use coconsole::{
     Application, command,
 };
 use tokio::runtime::{Handle, RuntimeFlavor};
-
-fn runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap()
-}
 
 // S3/S4: each call owns a fresh current_thread runtime and leaks none.
 #[test]
@@ -69,7 +63,7 @@ fn version_inside_runtime_is_display_only() {
         .version("1.2.3")
         .root(greet::COMMAND)
         .unwrap();
-    runtime().block_on(async {
+    common::outer_runtime().block_on(async {
         let outcome = execute_root_tokio(&app, Some("1.2.3"), ["tool", "--version"]).unwrap();
         assert!(matches!(outcome, SyncOutcome::Display(text) if text.contains("1.2.3")));
     });
@@ -101,7 +95,7 @@ fn nested_refusal_with_entered_handle_keeps_outer_runtime_usable() {
         "polled".to_owned()
     }
     let app = Application::new("tool").root(count::COMMAND).unwrap();
-    let outer = runtime();
+    let outer = common::outer_runtime();
     {
         let _guard = outer.handle().enter();
         let error = execute_root_tokio(&app, None, ["tool"]).unwrap_err();

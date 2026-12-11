@@ -9,25 +9,12 @@
 //! side effects; a protection error blocks apply even under force;
 //! an unconfirmed, non-interactive invocation fails closed.
 
-use std::sync::Mutex;
+mod common;
+use common::{record, take_calls};
 
 use coconsole::{
     Application, Authorization, CommandError, Plan, PlannedOutcome, command, run_planned,
 };
-
-/// Tests recording through the shared recorder serialize on this
-/// lock so parallel test threads cannot interleave their records.
-static SERIAL: Mutex<()> = Mutex::new(());
-
-pub static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-pub fn record(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
-}
-
-pub fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
-}
 
 /// One prepared plan for the composed-application cases: applying it
 /// changes the target, so it requires confirmation, and the
@@ -92,7 +79,7 @@ fn app() -> coconsole::CommandApplication {
 
 #[test]
 fn dry_run_simulates_without_applying() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     let outcome = app().try_run_with_args(["tool", "sync-project", "alpha", "--dry-run"]);
 
     assert_eq!(outcome.exit_code, std::process::ExitCode::from(0));
@@ -102,7 +89,7 @@ fn dry_run_simulates_without_applying() {
 
 #[test]
 fn confirmed_apply_runs_apply_once_and_receives_force() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     let outcome = app().try_run_with_args(["tool", "sync-project", "alpha", "--yes", "--force"]);
 
     assert_eq!(outcome.exit_code, std::process::ExitCode::from(0));
@@ -112,7 +99,7 @@ fn confirmed_apply_runs_apply_once_and_receives_force() {
 
 #[test]
 fn unconfirmed_non_interactive_fails_closed_before_apply() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     let outcome = app().try_run_with_args(["tool", "sync-project", "alpha"]);
 
     assert_eq!(outcome.exit_code, std::process::ExitCode::from(1));
@@ -127,7 +114,7 @@ fn unconfirmed_non_interactive_fails_closed_before_apply() {
 
 #[test]
 fn protection_blocks_apply_even_under_force() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     let outcome =
         app().try_run_with_args(["tool", "sync-project", "protected", "--yes", "--force"]);
 
@@ -142,7 +129,7 @@ fn protection_blocks_apply_even_under_force() {
 
 #[test]
 fn dry_run_simulates_even_a_protected_plan() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = common::lock_serial();
     let outcome = app().try_run_with_args(["tool", "sync-project", "protected", "--dry-run"]);
 
     assert_eq!(outcome.exit_code, std::process::ExitCode::from(0));

@@ -15,20 +15,12 @@ use std::{
 use coconsole::__internal::{SyncOutcome, execute_nested, execute_nested_async};
 use coconsole::{CancellationToken, CommandError, Commands, Hooks, command};
 
-mod cancelling_hooks {
-    use std::sync::Mutex;
+mod common;
 
+mod cancelling_hooks {
     use coconsole::{CancellationToken, CommandError, before, finally};
 
-    pub static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-    pub fn record(value: impl Into<String>) {
-        CALLS.lock().unwrap().push(value.into());
-    }
-
-    pub fn take_calls() -> Vec<String> {
-        core::mem::take(&mut *CALLS.lock().unwrap())
-    }
+    pub use crate::common::{record, take_calls};
 
     #[before]
     pub fn request_cancellation(

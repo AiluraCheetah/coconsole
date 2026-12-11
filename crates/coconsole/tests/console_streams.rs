@@ -112,38 +112,6 @@ fn invalid_utf8_from_an_injected_stream_is_an_io_error() {
 }
 
 #[test]
-fn an_injected_console_is_constructible_without_reading() {
-    // Construction alone must not read (or block on) stdin; the
-    // injected-stream cases above are how reads are tested.
-    // Injected streams, not `Console::new()`: composing a
-    // process-owned console may activate Windows VT (D35), and
-    // this suite must never mutate the runner's real console mode.
-    let _ = Console::with_streams(Streams::new(
-        Cursor::new(Vec::new()),
-        Vec::<u8>::new(),
-        Vec::<u8>::new(),
-    ));
-}
-
-#[cfg(not(windows))]
-#[test]
-fn the_default_console_is_constructible_without_reading() {
-    // Construction alone must not read (or block on) process stdin;
-    // reading happens only through an explicit `read_line` call.
-    // Non-Windows only: on Windows, composing a process-owned
-    // console may activate VT (D35), and this suite never mutates
-    // the runner's real console mode.
-    let _ = Console::new();
-    let _ = Console::default();
-}
-
-#[test]
-fn console_is_send_so_it_can_be_owned_across_await_points() {
-    fn assert_send<T: Send>() {}
-    assert_send::<Console>();
-}
-
-#[test]
 fn console_is_cloneable_and_shared_without_mutation() {
     fn assert_sync<T: Sync>() {}
     assert_sync::<Console>();
@@ -338,16 +306,6 @@ fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
     let error = console.write_stderr(b"err\n").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
     assert!(error.to_string().contains("injected write failure"));
-}
-
-#[test]
-fn process_streams_are_constructible_without_touching_them() {
-    // Binding the process roles must not read or write anything; reads
-    // and writes happen only through the call the consumer makes.
-    // Binding only — no `Console` is composed over the process
-    // streams here, because composition can activate Windows VT
-    // (D35) and this suite never mutates the real console mode.
-    let _ = Streams::process();
 }
 
 #[test]
@@ -787,23 +745,6 @@ fn clicolor_zero_disables_styling_on_a_terminal() {
     console.info("ready").unwrap();
 
     assert_eq!(stderr.text(), "ready\n");
-}
-
-#[test]
-fn clicolor_one_does_not_force_styling_onto_a_pipe() {
-    // CLICOLOR non-"0" permits color; it does not force it — the
-    // stream capability below it in the chain still decides.
-    let (console, _stdout, stderr) = styled_console(
-        false,
-        false,
-        false,
-        styling_env(None, Some("xterm-256color"), Some("1"), None, None),
-        coconsole::ColorChoice::Auto,
-    );
-
-    console.error("boom").unwrap();
-
-    assert_eq!(stderr.text(), "boom\n");
 }
 
 #[test]

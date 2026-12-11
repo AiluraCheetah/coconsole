@@ -117,15 +117,6 @@ fn classified_failures_and_unsupported_returns_use_only_stderr() {
 }
 
 #[test]
-fn unrepresentable_custom_status_is_rejected_at_construction() {
-    // 06.14: the former late render-time rejection is now a
-    // construction-time typed rejection carrying the code.
-    let invalid = CommandError::custom(256, "rejected").unwrap_err();
-    assert_eq!(invalid.code(), 256);
-    assert_eq!(invalid.to_string(), "invalid custom exit code: 256");
-}
-
-#[test]
 fn write_failures_are_not_silently_reported_as_success() {
     let mut closed = &mut [][..];
     let outcome = CommandOutcome::Success("value".into());

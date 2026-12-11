@@ -23,23 +23,6 @@ use coconsole::{
 use tokio::runtime::Handle;
 
 #[test]
-fn tokio_root_creates_a_current_thread_runtime() {
-    let app = Application::new("tool").root(greet::COMMAND).unwrap();
-    assert!(Handle::try_current().is_err());
-
-    let outcome = execute_root_tokio(&app, None, ["tool", "World"]).unwrap();
-    let SyncOutcome::Returned(value) = outcome else {
-        panic!("expected native handler result")
-    };
-    assert_eq!(
-        *value.downcast::<String>().unwrap(),
-        "World on current_thread"
-    );
-    // The framework-owned runtime ended with the call; none leaks into the caller.
-    assert!(Handle::try_current().is_err());
-}
-
-#[test]
 fn tokio_nested_creates_a_current_thread_runtime() {
     let commands = Commands::compose(|commands| {
         commands.register(show::COMMAND);

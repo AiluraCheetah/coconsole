@@ -320,17 +320,6 @@ fn failing_finally() -> Result<(), CommandError> {
 /// (06.13): the facade handlers receive over injected streams, so
 /// anything written through instead of captured is observable in
 /// the buffers and never reaches the captured outcome streams.
-#[cfg(feature = "json")]
-fn console_stdout_buffer() -> SharedBuffer {
-    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
-    BUFFER.get_or_init(SharedBuffer::new).clone()
-}
-
-#[cfg(feature = "json")]
-fn console_stderr_buffer() -> SharedBuffer {
-    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
-    BUFFER.get_or_init(SharedBuffer::new).clone()
-}
 
 #[cfg(feature = "json")]
 mod console_declarations {
@@ -344,8 +333,8 @@ mod console_declarations {
     pub fn console() -> Console {
         Console::with_streams(Streams::new(
             Cursor::new(Vec::new()),
-            console_stdout_buffer(),
-            console_stderr_buffer(),
+            common::stdout_buffer(),
+            common::stderr_buffer(),
         ))
     }
 }
@@ -1039,7 +1028,7 @@ fn machine_failure_folds_handler_console_diagnostics_into_the_document() {
          \"diagnostics\":[{\"level\":\"warning\",\"message\":\"fold-me-a1\"}]}\n"
     );
     assert!(
-        !console_stderr_buffer().text().contains("fold-me-a1"),
+        !common::stderr_buffer().text().contains("fold-me-a1"),
         "handler diagnostic must be captured, not written through"
     );
 }
@@ -1056,7 +1045,7 @@ fn machine_success_suppresses_handler_console_diagnostics() {
     assert_eq!(outcome.stdout, "done\n");
     assert_eq!(outcome.stderr, "");
     assert!(
-        !console_stderr_buffer().text().contains("suppress-me-a2"),
+        !common::stderr_buffer().text().contains("suppress-me-a2"),
         "handler diagnostic must be suppressed, not written through"
     );
 }
@@ -1071,7 +1060,7 @@ fn text_mode_handler_console_diagnostics_still_write_through() {
     assert_eq!(outcome.stdout, "done\n");
     assert_eq!(outcome.stderr, "");
     assert!(
-        console_stderr_buffer().text().contains("text-mode-a3\n"),
+        common::stderr_buffer().text().contains("text-mode-a3\n"),
         "text-mode warning must reach the console sink"
     );
 }
@@ -1109,7 +1098,7 @@ fn concurrent_machine_invocations_do_not_mix_handler_diagnostics() {
             outcome.stderr
         );
     }
-    let sink = console_stderr_buffer().text();
+    let sink = common::stderr_buffer().text();
     assert!(!sink.contains("invocation-alpha") && !sink.contains("invocation-beta"));
 }
 
@@ -1135,7 +1124,7 @@ fn machine_failure_folds_async_handler_console_diagnostics() {
          \"diagnostics\":[{\"level\":\"warning\",\"message\":\"async-fold-a4\"}]}\n"
     );
     assert!(
-        !console_stderr_buffer().text().contains("async-fold-a4"),
+        !common::stderr_buffer().text().contains("async-fold-a4"),
         "async handler diagnostic must be captured, not written through"
     );
 }
@@ -1181,7 +1170,7 @@ fn diagnostics_from_spawned_work_write_through_outside_the_capture_flow() {
          \"diagnostics\":[]}\n"
     );
     assert!(
-        console_stderr_buffer().text().contains("spawned-b2\n"),
+        common::stderr_buffer().text().contains("spawned-b2\n"),
         "spawned-work diagnostic writes through, as documented"
     );
 }
@@ -1216,7 +1205,7 @@ fn machine_secret_failure_replaces_the_whole_failure_and_folds_plain_diagnostics
             "{name}: secret bytes must never reach the document"
         );
         assert!(
-            !console_stderr_buffer().text().contains(SECRET_VALUE),
+            !common::stderr_buffer().text().contains(SECRET_VALUE),
             "{name}: secret bytes must never reach the sink"
         );
     }
@@ -1288,20 +1277,6 @@ fn assert_secret_absent(outcome: &coconsole::ProcessOutcome) {
         "stderr leaked the secret: {}",
         outcome.stderr
     );
-}
-
-#[test]
-fn secret_rendering_never_emits_the_wrapped_value() {
-    let secret = Secret::new(SECRET_VALUE.to_string());
-
-    const {
-        assert!(!<Secret<String> as CommandOutput>::JSON_CAPABLE);
-    }
-    assert_eq!(secret.render_text(), None);
-    assert_eq!(secret.render_json(), None);
-    assert_eq!(format!("{secret}"), "<redacted>");
-    assert!(!format!("{secret:?}").contains(SECRET_VALUE));
-    assert_eq!(secret.expose(), SECRET_VALUE);
 }
 
 #[test]

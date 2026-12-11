@@ -8,7 +8,7 @@
 
 #![allow(dead_code, unused_imports)]
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use coconsole::__internal::{
     CommandDescriptor, SyncOutcome, execute_nested, execute_nested_async, execute_root,
@@ -17,6 +17,7 @@ use coconsole::__internal::{
 use coconsole::{
     Application, CommandError, Commands, FrozenServices, HookSet, Services, command, service,
 };
+use coconsole_test_support::SharedBuffer;
 
 /// Shared call recorder for the hook-dispatch tests (generic log lives
 /// in `coconsole-test-support`).
@@ -236,4 +237,24 @@ pub async fn exec_nested_async<D>(
         args.iter().copied(),
     )
     .await
+}
+
+/// Serializes tests that share process-wide counters/statics in this
+/// binary. Poison-tolerant: a panicking holder does not wedge later cases.
+pub static SERIAL: Mutex<()> = Mutex::new(());
+
+pub fn lock_serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// Shared stdout buffer for stream-injection cases (one per test binary).
+pub fn stdout_buffer() -> SharedBuffer {
+    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
+    BUFFER.get_or_init(SharedBuffer::new).clone()
+}
+
+/// Shared stderr buffer for stream-injection cases (one per test binary).
+pub fn stderr_buffer() -> SharedBuffer {
+    static BUFFER: OnceLock<SharedBuffer> = OnceLock::new();
+    BUFFER.get_or_init(SharedBuffer::new).clone()
 }

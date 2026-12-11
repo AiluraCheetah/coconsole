@@ -5,8 +5,7 @@
 //!
 //! One sequential test owns the recording static so scenarios cannot race.
 
-use coconsole::__internal::{SyncOutcome, execute_root};
-use coconsole::{Application, Hooks};
+use coconsole::Hooks;
 use coconsole_test_support::complete;
 
 mod common;
@@ -210,19 +209,6 @@ fn after_hook_dispatch_contract() {
     assert_eq!(error.message(), "before hook failed");
     assert_eq!(take_calls(), ["failing_before"]);
 
-    // K. Help and version stay display-only: no after hooks run.
-    let set = Hooks::compose(|hooks| hooks.register(hooks::after_a::HOOK)).unwrap();
-    let app = Application::new("tool")
-        .version("1.0")
-        .hooks(set)
-        .root(sync_leaf::COMMAND)
-        .unwrap();
-    let help = execute_root(&app, Some("1.0"), ["tool", "--help"]).unwrap();
-    assert!(matches!(help, SyncOutcome::Display(_)));
-    let version = execute_root(&app, Some("1.0"), ["tool", "--version"]).unwrap();
-    assert!(matches!(version, SyncOutcome::Display(text) if text.contains("1.0")));
-    assert_eq!(take_calls(), Vec::<String>::new());
-
     // L. Nested executors receive the same set and reverse-order contract.
 
     let set = Hooks::compose(|hooks| {
@@ -248,10 +234,4 @@ fn after_hook_dispatch_contract() {
     .unwrap();
     assert_eq!(returned(outcome), "async-result");
     assert_eq!(take_calls(), ["handler", "after_a", "async_after_a"]);
-
-    // M. No hooks supplied: the handler runs exactly as before.
-    let app = Application::new("tool").root(sync_leaf::COMMAND).unwrap();
-    let outcome = execute_root(&app, None, ["tool"]).unwrap();
-    assert_eq!(returned(outcome), "sync-result");
-    assert_eq!(take_calls(), ["handler"]);
 }

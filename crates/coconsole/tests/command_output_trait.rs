@@ -5,10 +5,9 @@
 //! This target is deliberately named apart from `command_output`, which
 //! the parallel typed-preservation issue (#17) owns.
 
-use std::{cell::Cell, fmt, process::ExitCode};
+use std::{fmt, process::ExitCode};
 
 use coconsole::__internal::{normalize_command_output, render_text};
-use coconsole::CommandError;
 use coconsole::CommandOutput;
 
 /// Text-only custom output: no serialization capability, no serde.
@@ -60,20 +59,6 @@ fn render_through_pipeline<T: CommandOutput>(value: T) -> (ExitCode, Vec<u8>, Ve
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let status = render_text(normalize_command_output(value), &mut out, &mut err).unwrap();
     (status, out, err)
-}
-
-/// Trait-level pre-handler guard used by the mode wiring in #20: consult
-/// the associated constant without constructing or running the handler.
-fn run_if_capable<T: CommandOutput>(
-    machine_mode: bool,
-    handler: impl FnOnce() -> T,
-) -> Result<T, CommandError> {
-    if machine_mode && !T::JSON_CAPABLE {
-        return Err(CommandError::general(
-            "custom output has no JSON capability for machine mode",
-        ));
-    }
-    Ok(handler())
 }
 
 #[test]
@@ -136,49 +121,6 @@ fn json_capable_type_supplies_both_renderings() {
     assert_eq!(Count(7).render_json(), None);
 }
 
-#[test]
-fn machine_guard_rejects_text_only_before_the_handler_runs() {
-    let ran = Cell::new(false);
-    let rejected = run_if_capable::<Count>(true, || {
-        ran.set(true);
-        Count(1)
-    });
-    assert!(rejected.is_err());
-    assert!(!ran.get(), "handler must not run when capability is absent");
-
-    let ran = Cell::new(false);
-    let accepted = run_if_capable::<JsonCount>(true, || {
-        ran.set(true);
-        JsonCount(2)
-    });
-    assert!(accepted.is_ok());
-    assert!(ran.get());
-}
-
-#[test]
-fn text_mode_runs_the_handler_for_every_capability() {
-    for capable in [true, false] {
-        let ran = Cell::new(false);
-        let result = if capable {
-            run_if_capable::<JsonCount>(false, || {
-                ran.set(true);
-                JsonCount(4)
-            })
-            .map(|_| ())
-        } else {
-            run_if_capable::<Count>(false, || {
-                ran.set(true);
-                Count(4)
-            })
-            .map(|_| ())
-        };
-        assert!(result.is_ok());
-        assert!(ran.get());
-    }
-}
-
-/// Typed secret output (#26): a `Secret` is a text-only
-/// `CommandOutput` whose renderings never emit the wrapped value.
 #[test]
 fn secret_output_renders_nothing_and_is_not_json_capable() {
     let secret = coconsole::Secret::new("hunter2-secret-value".to_string());

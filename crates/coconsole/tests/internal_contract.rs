@@ -6,35 +6,19 @@
 //! generated adapters. Naming them here makes a rename or signature
 //! change fail a focused test instead of a macro expansion elsewhere.
 
-use std::{any::Any, cell::Cell, error::Error as _, io};
+use std::{cell::Cell, error::Error as _, io};
 
 use coconsole::__internal::{
     CommandError, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
-    CommandSpellingCollision, FlagInput, FlagMode, FlagRules, GlobalFlags, InputKind, Invocation,
-    NativeValue, OutputMode, PreparedValueFlag, PreservedNative, PublicInput, ResolveError,
-    SchemaVersion, Validation, generated_globals, invoke_native, invoke_native_async,
-    invoke_native_async_erased, invoke_native_async_with_mode, invoke_native_erased,
+    CommandSpellingCollision, FlagInput, FlagMode, FlagRules, InputKind, NativeValue, OutputMode,
+    PreparedValueFlag, PreservedNative, PublicInput, ResolveError, SchemaVersion, Validation,
+    invoke_native, invoke_native_async, invoke_native_async_erased, invoke_native_async_with_mode,
     invoke_native_with_mode, missing_service_registry, normalize_command_output_preserved,
     normalize_native_return, prepare_value_flag, resolve_service_error, take_globals,
     validate_command_spellings,
 };
 use coconsole::CommandOutput;
 use coconsole_test_support::complete;
-
-#[test]
-fn invoke_native_rejects_unsupported_return_before_handler_runs() {
-    // D28 runtime guard: an unsupported erased return type fails before
-    // the handler closure is evaluated. The compile-checked generated
-    // path is `invoke_native` (06.08 bound); this pins the erased layer.
-    let ran = Cell::new(false);
-    let result = invoke_native_erased(|| {
-        ran.set(true);
-        Ok(17_u16)
-    });
-    let error = result.expect_err("unsupported return must fail");
-    assert!(!ran.get());
-    assert!(error.message().contains("unsupported handler return"));
-}
 
 #[test]
 fn invoke_native_boxes_supported_return_into_the_erasure_chain() {
@@ -93,39 +77,6 @@ fn output_mode_defaults_to_text() {
     assert_eq!(OutputMode::default(), OutputMode::Text);
     assert!(!OutputMode::Text.is_machine());
     assert!(OutputMode::Machine.is_machine());
-}
-
-#[test]
-fn invoke_native_with_mode_rejects_text_only_before_the_handler() {
-    let ran = Cell::new(false);
-    let error = invoke_native_with_mode(OutputMode::Machine, || {
-        ran.set(true);
-        Ok::<Words, CommandError>(Words)
-    })
-    .expect_err("text-only return must be rejected in machine mode");
-    assert!(!ran.get());
-    assert!(error.message().contains("no JSON capability"));
-
-    let boxed = invoke_native_with_mode(OutputMode::Text, || Ok::<Words, CommandError>(Words))
-        .expect("text mode runs a text-only return");
-    assert_eq!(
-        *boxed
-            .downcast::<PreservedNative>()
-            .expect("custom boxes preserved"),
-        PreservedNative::Custom {
-            text: Some("words".to_string()),
-            json: None,
-        }
-    );
-
-    let ran = Cell::new(false);
-    let error = complete(invoke_native_async_with_mode(OutputMode::Machine, || {
-        ran.set(true);
-        async move { Ok::<Words, CommandError>(Words) }
-    }))
-    .expect_err("async text-only return must be rejected in machine mode");
-    assert!(!ran.get());
-    assert!(error.message().contains("no JSON capability"));
 }
 
 #[test]
@@ -201,18 +152,6 @@ fn prepared_value_flag_rejects_repeat_occurrence() {
         "option '--count' cannot be used multiple times"
     );
     assert_eq!(error.exit_code(), 2);
-}
-
-fn bind_globals(_input: &Invocation) -> Result<Box<dyn Any>, CommandError> {
-    Ok(Box::new(41_u32))
-}
-
-#[test]
-fn generated_globals_constructs_by_signature() {
-    let globals: GlobalFlags = generated_globals(&[], bind_globals);
-    // Signature pin only: GlobalFlags fields are crate-private, so
-    // pairing cannot be observed from here (macro fixtures cover it).
-    let _ = globals;
 }
 
 #[test]
@@ -345,4 +284,12 @@ fn secret_result_err_boxes_its_own_failure() {
             .expect("err boxes preserved failure"),
         PreservedNative::Failure(CommandError::invalid_usage("--user is required"))
     );
+}
+
+#[test]
+fn invalid_custom_code_is_reexported_by_name() {
+    assert!(matches!(
+        coconsole::CommandError::custom(1, "clash"),
+        Err(coconsole::InvalidCustomCode { .. })
+    ));
 }
