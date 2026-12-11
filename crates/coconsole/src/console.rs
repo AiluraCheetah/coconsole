@@ -8,10 +8,13 @@
 //! the composed facade (#13): each stream role sits behind its own
 //! lock, the capability snapshot is owned beside the streams, and the
 //! facade is `Clone` + `Sync` so handlers can receive it by value and
-//! share it across tasks. Terminal detection (06.06) is captured
-//! into a snapshot at composition and carried beside the streams;
-//! message routing and styling stay with substages 06.05/06.07
-//! behind the same facade.
+//! share it across tasks. Substage 06.05 adds text messages behind
+//! the same facade: info, warning and error messages routed and
+//! terminated by the pipeline helper in `text_output`, under the
+//! stderr role's lock like every other facade call. Terminal
+//! detection (06.06) is captured into a snapshot at composition and
+//! carried beside the streams; styling stays with 06.07 behind the
+//! same facade.
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -116,6 +119,22 @@ impl Streams {
             stderr: Mutex::new(Box::new(stderr)),
         }
     }
+}
+
+/// Severity level of a text message emitted through [`Console`].
+///
+/// Every level is a diagnostic, never a primary result: in text mode
+/// all three route to stderr (the routing table recorded in SPEC-16,
+/// 06.05). Machine-mode disposition is recorded there too and belongs
+/// to 06.13, with the error document it folds into.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum MessageLevel {
+    /// Informational diagnostic.
+    Info,
+    /// Warning diagnostic: noteworthy, but not a failure.
+    Warning,
+    /// Error diagnostic.
+    Error,
 }
 
 /// The environment values styling needs, captured once at
@@ -477,6 +496,10 @@ impl Console {
     /// Writes all of `buf` to stderr (the diagnostics role) and
     /// flushes the sink, so a returned write is a delivered write.
     ///
+    /// The bytes are written exactly as given: no termination or
+    /// routing policy is applied. Framed diagnostics go through
+    /// [`message`](Console::message) instead.
+    ///
     /// # Errors
     ///
     /// Propagates the injected sink's `io` error unchanged, whether
@@ -485,6 +508,57 @@ impl Console {
         let mut stderr = lock(&self.inner.streams.stderr);
         stderr.write_all(buf)?;
         stderr.flush()
+    }
+
+    /// Emits one text message at `level`, routed and terminated by
+    /// the single output pipeline (06.05, SPEC-16 routing table).
+    ///
+    /// In text mode every level — info, warning and error — is a
+    /// diagnostic and goes to stderr; stdout is reserved for primary
+    /// results and stays untouched, whatever the invocation result.
+    /// The message is terminated with exactly one `\n`: added when
+    /// missing, never doubled when present; an empty message is a
+    /// single blank line. This termination policy covers messages
+    /// only; native-return termination is a separate policy.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the injected stderr sink's `io` error unchanged,
+    /// whether it fails while writing or while flushing.
+    pub fn message(&self, level: MessageLevel, text: &str) -> io::Result<()> {
+        let mut stderr = lock(&self.inner.streams.stderr);
+        crate::text_output::write_text_message(&mut *stderr, level, text)?;
+        stderr.flush()
+    }
+
+    /// Emits an informational text message; see
+    /// [`message`](Console::message) for routing and termination.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the injected stderr sink's `io` error unchanged.
+    pub fn info(&self, text: &str) -> io::Result<()> {
+        self.message(MessageLevel::Info, text)
+    }
+
+    /// Emits a warning text message; see
+    /// [`message`](Console::message) for routing and termination.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the injected stderr sink's `io` error unchanged.
+    pub fn warning(&self, text: &str) -> io::Result<()> {
+        self.message(MessageLevel::Warning, text)
+    }
+
+    /// Emits an error text message; see
+    /// [`message`](Console::message) for routing and termination.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the injected stderr sink's `io` error unchanged.
+    pub fn error(&self, text: &str) -> io::Result<()> {
+        self.message(MessageLevel::Error, text)
     }
 }
 

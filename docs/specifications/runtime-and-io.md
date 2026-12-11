@@ -413,9 +413,10 @@ declarative surface stays the only registration path. Verify with
 stdout for primary results and stderr for diagnostics. In JSON mode, redirect
 auxiliary output to stderr or suppress it; do not mix it with primary JSON
 data on stdout. Noninteractive execution MUST NOT hang waiting for input.
-The exact auxiliary-diagnostic policy when structured errors also use stderr
-is open. Do not guarantee machine framing for consumer writes that bypass
-framework output APIs.
+The auxiliary-diagnostic routing table is recorded under **Text messages**
+below; its machine-mode cells are implemented with the structured error
+document (06.13). Do not guarantee machine framing for consumer writes that
+bypass framework output APIs.
 
 **Input abstraction (implemented, #9 / 06.01).** The facade exposes
 `ConsoleInput`, an input interface over std streams, and the named consumer
@@ -479,6 +480,45 @@ the old name remains only as a migration diagnostic pointing at
 `cargo test -p coconsole --features json --test console_streams --test console_handler_injection --locked`
 and `python3 crates/coconsole-macros/tests/run-fixtures.py` (the
 `cli-migration` case).
+**Text messages (implemented, #14 / 06.05).** Info, warning and error
+messages are diagnostics with one routing table — level × mode × result:
+
+| Level | Text mode, success or failure | Machine mode, success | Machine mode, failure |
+| --- | --- | --- | --- |
+| Info | stderr | suppressed | folded into the error document |
+| Warning | stderr | suppressed | folded into the error document |
+| Error | stderr | suppressed | folded into the error document |
+
+In text mode the result does not change the route: every level goes to
+stderr and stdout stays untouched, because stdout is reserved for primary
+results (info on stdout would corrupt machine output once machine mode
+renders the same invocation). In machine mode a failure's diagnostics fold
+into the versioned error document on stderr (D5), so the machine stream
+stays one parseable document; on success no error document exists to fold
+into and successful payloads carry no mandatory envelope (SPEC-17), so
+messages are suppressed rather than mixed into the machine stream. The
+machine cells are recorded policy here and are implemented, with tests per
+level and mode, alongside that document and the mode API that selects it
+(ADR-15, 06.13; P1) — neither exists yet, and no mode activation is
+introduced by this slice.
+
+The implemented text surface is `MessageLevel` (`Info`, `Warning`,
+`Error`) behind `Console`: `Console::message(level, text)` plus `info` /
+`warning` / `error` shortcuts. Each message takes the stderr role lock,
+writes all bytes to stderr and flushes before returning, like the raw
+stream writes, and propagates the sink's `io` error
+unchanged; no exit-status classification is invented here (06.17). Message
+termination is owned by this slice and shared behind the pipeline: a
+message ends with exactly one `\n` — added when missing, never doubled
+when present, interior bytes unchanged, an empty message a single blank
+line. The pipeline's own primary and secondary diagnostics terminate
+through the same helper (`text_output`), so handler messages and framework
+diagnostics cannot diverge. The raw `write_stdout` / `write_stderr` writes
+stay verbatim and unframed. Native-return termination keeps its own
+SPEC-17 policy (06.08); this section neither restates nor overrides it.
+Verify with
+`cargo test -p coconsole --features json --test console_streams --locked`
+and `cargo test -p coconsole --test text_output --locked`.
 
 **Terminal capabilities (implemented, #15 / 06.06).** The facade
 owns `TerminalCapabilities`, the snapshot computed once at
