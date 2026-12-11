@@ -455,7 +455,21 @@ rejected rather than silently truncated. The minimal synchronous executor
 rejects unsupported native return types before invoking the selected handler;
 help and version remain display-only. Panics and write failures are not
 ordinary command results. Custom output and machine framing are separate work.
-Verify with
+
+**Single output pipeline (implemented internally, #10 / 06.02).** Every
+framework text write runs through one internal pipeline in the facade's
+`text_output` module: the dispatch result is normalized to the core
+outcome contract (display text verbatim, native returns by type identity,
+classified errors unchanged), then rendered and written with
+secondary-failure reporting, then mapped to the process status. The
+process entry point and the in-process captured entry point share every
+stage and differ only in sink binding and failure surfacing, so no second
+rendering path exists. `__internal::render_text` remains the
+generated-code entry into the rendering stage for an already-normalized
+outcome. This slice adds no public output interface: typed values
+reaching the output layer unchanged (06.08), injectable streams (06.03),
+and the typed-secret redaction boundary (06.16) attach at the
+normalization stage and are not implemented here. Verify with
 `cargo test -p coconsole --test text_output --locked`.
 
 #### SPEC-23

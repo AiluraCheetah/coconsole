@@ -272,7 +272,7 @@ output API is tracked here.
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
 | 06.01 | #9 | implemented | `ConsoleInput` trait over std `BufRead` sources consumed by `Console::read_line`; `Console::with_input` injection exercised by the new `console_streams` Slice A target (7 cases); default is buffered process stdin, reads may block (D31), no prompt machinery |
-| 06.02 | - | partial | `text_output.rs` rendering exists; no Console pipeline yet; `__internal` inventory first |
+| 06.02 | #10 | partial | Single internal pipeline in `text_output.rs` (#10): one normalization stage shared by the process and captured entry points, rendering delegated to one body; public output interface (06.03) and typed values (06.08) pending |
 | 06.03 | - | pending | - |
 | 06.04 | - | pending | `#[cli]` rename first (see Naming constraint); prompt provider deferred to Stage 12 |
 | 06.05 | - | partial | Text rendering exists; routing table content is this substage's recorded deliverable |

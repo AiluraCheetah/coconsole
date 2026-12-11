@@ -1,4 +1,16 @@
 //! Native text outcomes and the portable process exit boundary.
+//!
+//! Every framework text write runs through the single output pipeline in
+//! this module (#10 / 06.02): normalization of the dispatch result to a
+//! [`CommandOutcome<String>`], then rendering and stream write with
+//! secondary-failure reporting, then the process status those stages
+//! decide. There is no second rendering path: the process entry point and
+//! the in-process captured entry point share every stage and differ only
+//! in sink binding and in how a write failure at the boundary surfaces.
+//! Typed values reaching the output layer unchanged (06.08) and the
+//! typed-secret redaction boundary (06.16) attach at the normalization
+//! stage, before any stream write; neither exists yet, and this module
+//! adds no public output interface for them.
 
 use std::{
     any::{Any, TypeId},
@@ -119,6 +131,11 @@ impl<T: NativeText> NativeText for CommandResult<T> {
 /// added here. Native `String` returns arrive already newline-terminated
 /// (see `NativeText for String`); display text (help/version) is written
 /// verbatim.
+///
+/// This is the generated-code (`__internal`) entry into the pipeline's
+/// rendering stage for an already-normalized outcome, with no secondary
+/// failures. It delegates to the same rendering body the pipeline uses;
+/// it is not a parallel path.
 #[doc(hidden)]
 pub fn render_text(
     result: CommandOutcome<String>,
@@ -203,6 +220,36 @@ pub(crate) fn render_text_with_secondary(
     code
 }
 
+/// Normalization stage of the single output pipeline (#10 / 06.02): maps
+/// the dispatch result to the core outcome. Display text is already
+/// formatted and passes verbatim; a returned native value is normalized
+/// by type identity; an `Err` is already classified. This is the sole
+/// conversion site — the process and captured entry points below share
+/// it, so their rendering cannot diverge. Typed-value preservation
+/// (06.08) and the typed-secret redaction boundary (06.16) attach here,
+/// before any stream write.
+fn normalize_sync_outcome(result: Result<SyncOutcome, CommandError>) -> CommandOutcome<String> {
+    match result {
+        Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
+        Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
+        Err(error) => CommandOutcome::Failure(error),
+    }
+}
+
+/// The single output pipeline (#10 / 06.02): normalization first, then
+/// rendering and stream write (including secondary-failure reporting),
+/// yielding the process status those stages decide. Entry points differ
+/// only in sink binding and in how an `io` failure at this boundary is
+/// surfaced; no other code renders a native outcome.
+pub(crate) fn run_text_pipeline(
+    result: Result<SyncOutcome, CommandError>,
+    secondary: &[SecondaryFailure],
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> io::Result<ExitCode> {
+    render_text_with_secondary(normalize_sync_outcome(result), secondary, stdout, stderr)
+}
+
 /// Applies the process result policy including secondary after/finally
 /// failures: the primary outcome is rendered first, secondaries follow
 /// on stderr in deterministic order, and the exit status follows the
@@ -212,20 +259,13 @@ pub(crate) fn write_process_result_full(
     secondary: &[SecondaryFailure],
 ) -> ExitCode {
     // Secondary-failure precedence (#209).
-    let outcome = match result {
-        Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
-        Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
-        Err(error) => CommandOutcome::Failure(error),
-    };
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
-    match render_text_with_secondary(outcome, secondary, &mut stdout, &mut stderr).and_then(
-        |code| {
-            stdout.flush()?;
-            stderr.flush()?;
-            Ok(code)
-        },
-    ) {
+    match run_text_pipeline(result, secondary, &mut stdout, &mut stderr).and_then(|code| {
+        stdout.flush()?;
+        stderr.flush()?;
+        Ok(code)
+    }) {
         Ok(code) => code,
         Err(error) => {
             let _ = writeln!(stderr, "could not write command result: {error}");
@@ -242,12 +282,7 @@ pub(crate) fn render_captured(
     stdout: &mut Vec<u8>,
     stderr: &mut Vec<u8>,
 ) -> ExitCode {
-    let outcome = match result {
-        Ok(SyncOutcome::Display(text)) => CommandOutcome::Success(text),
-        Ok(SyncOutcome::Returned(value)) => normalize_native_return(value),
-        Err(error) => CommandOutcome::Failure(error),
-    };
-    match render_text_with_secondary(outcome, secondary, stdout, stderr) {
+    match run_text_pipeline(result, secondary, stdout, stderr) {
         Ok(code) => code,
         Err(_) => ExitCode::FAILURE,
     }
@@ -403,6 +438,57 @@ mod tests {
             String::from_utf8(stderr).unwrap(),
             "finally hook failure: cleanup failed\n"
         );
+    }
+
+    #[test]
+    fn pipeline_normalizes_display_returned_and_err_through_one_path() {
+        // Display text is already formatted and passes verbatim.
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run_text_pipeline(
+            Ok(SyncOutcome::Display("help\n".to_string())),
+            &[],
+            &mut out,
+            &mut err,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert_eq!(String::from_utf8(out).unwrap(), "help\n");
+        assert!(err.is_empty());
+
+        // A returned native String is normalized (terminated once) by the
+        // same pipeline before any write.
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let returned = SyncOutcome::Returned(Box::new("value".to_string()) as Box<dyn Any>);
+        let code = run_text_pipeline(Ok(returned), &[], &mut out, &mut err).unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert_eq!(String::from_utf8(out).unwrap(), "value\n");
+        assert!(err.is_empty());
+
+        // An unsupported returned type fails the invocation inside the
+        // pipeline: nothing reaches stdout, the diagnostic uses stderr.
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let returned = SyncOutcome::Returned(Box::new(17_u16) as Box<dyn Any>);
+        let code = run_text_pipeline(Ok(returned), &[], &mut out, &mut err).unwrap();
+        assert_eq!(code, ExitCode::FAILURE);
+        assert!(out.is_empty());
+        assert!(
+            String::from_utf8(err)
+                .unwrap()
+                .contains("unsupported handler return")
+        );
+
+        // A classified Err keeps its message and portable status.
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run_text_pipeline(
+            Err(CommandError::invalid_usage("bad argument")),
+            &[],
+            &mut out,
+            &mut err,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::from(2));
+        assert!(out.is_empty());
+        assert_eq!(String::from_utf8(err).unwrap(), "bad argument\n");
     }
 
     #[test]
