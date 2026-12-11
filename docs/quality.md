@@ -51,6 +51,21 @@ values — keep them in sync when calibrating.
 The CI analysis job enforces these metrics as a quality gate
 with per-file thresholds.
 
+## Mutation testing
+
+Mutation testing uses `cargo-mutants` at the version pinned by
+`crates/coconsole-internal-tools`; install it with
+`cargo install --locked cargo-mutants --version <pinned version>`:
+
+```sh
+cargo mutants
+```
+
+`cargo mutants` writes results to `mutants.out/`, which is already
+gitignored. Like the code-metrics gate, it stays out of `make verify`:
+a full run mutates and re-tests the workspace per mutant, so it runs
+on demand rather than as part of the standard gate.
+
 ## Downstream macro diagnostics
 
 Optional Markdown lint and format (requires `uvx`, or a native `rumdl`
