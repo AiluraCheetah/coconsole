@@ -241,3 +241,8 @@ fn dropped_diagnostics_surface_as_terminated_lines() {
     surface_dropped_diagnostics(&mut stderr, &[]);
     assert!(stderr.is_empty());
 }
+
+mod secondary_failure;
+
+#[cfg(feature = "tokio")]
+mod secondary_failure_tokio;

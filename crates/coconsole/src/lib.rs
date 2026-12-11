@@ -95,15 +95,6 @@ mod secret;
 mod signals;
 mod text_output;
 
-#[cfg(test)]
-mod machine_rendering_tests;
-
-#[cfg(test)]
-mod secondary_failure_reporting_tests;
-
-#[cfg(all(test, feature = "tokio"))]
-mod secondary_failure_reporting_tokio_tests;
-
 #[doc(hidden)]
 pub mod __internal {
     //! Coordinated generated-code ABI; not a supported extension API.
