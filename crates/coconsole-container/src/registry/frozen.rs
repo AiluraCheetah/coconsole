@@ -149,7 +149,7 @@ impl FrozenServices {
         &self,
         identity: ServiceIdentity<T>,
     ) -> Result<Arc<T>, ResolveError<I::Error>> {
-        // Depth guard precedes the cache path (issue #233): a cached
+        // Depth guard precedes the cache path: a cached
         let _depth_guard = depth_guard_or_cycle(identity.name())?;
         self.validate()
             .map_err(|error| ResolveError::Graph { error })?;
@@ -271,7 +271,6 @@ pub(crate) fn erased_outcome<T: 'static>(
 pub(crate) fn depth_guard_or_cycle<E>(
     name: &'static str,
 ) -> Result<ResolutionDepthGuard, ResolveError<E>> {
-    // Issue #233.
     ResolutionDepthGuard::enter().ok_or_else(|| ResolveError::Graph {
         error: graph::DependencyGraphError::Cycle { path: vec![name] },
     })

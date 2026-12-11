@@ -187,7 +187,7 @@ impl SingletonSlot {
         allow(dead_code, reason = "Retained for asynchronous waiter cancellation")
     )]
     pub(crate) fn cancel_waiter(&self, token: u64) {
-        // Staged for the async execution boundary (05.15).
+        // Staged for the async execution boundary.
         let waker = {
             let mut guard = self.lock_state();
             match guard.waiters.get(&token).cloned() {
@@ -1018,7 +1018,7 @@ mod tests {
 
     #[test]
     fn cancellation_between_observation_and_handoff_wins_without_a_lease() {
-        // Issue #181 regression schedule, forced deterministically at the
+        // Regression scenario, forced deterministically at the
         // internal handoff boundary: the old code observed "not cancelled"
         // after taking the lease, released the lock, and only then dropped
         // the waiter registration — a cancellation landing in between

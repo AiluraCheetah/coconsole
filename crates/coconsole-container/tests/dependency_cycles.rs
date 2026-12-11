@@ -17,6 +17,25 @@ fn cycle_path(services: Services) -> Vec<&'static str> {
     }
 }
 
+/// Registers one transient sync node whose constructor records no effects:
+/// graph validation is what these scenarios exercise.
+fn node<T: 'static>(
+    services: &mut Services,
+    identity: ServiceIdentity<T>,
+    deps: &'static [DependencyRequest],
+    build: fn() -> T,
+) {
+    services
+        .register(ServiceDescriptor::generated(
+            identity,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            deps,
+            build,
+        ))
+        .unwrap();
+}
+
 #[test]
 fn direct_declared_cycle_is_reported_with_path() {
     struct A;
@@ -24,36 +43,18 @@ fn direct_declared_cycle_is_reported_with_path() {
 
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
-
     const A_DEPS: &[DependencyRequest] = &[required_dep(
         ServiceIdentityRef::new("b"),
         std::any::TypeId::of::<B>(),
     )];
-
     const B_DEPS: &[DependencyRequest] = &[required_dep(
         ServiceIdentityRef::new("a"),
         std::any::TypeId::of::<A>(),
     )];
 
     let mut services = Services::new();
-    services
-        .register(ServiceDescriptor::generated(
-            A_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            A_DEPS,
-            || A,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            B_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            B_DEPS,
-            || B,
-        ))
-        .unwrap();
+    node(&mut services, A_ID, A_DEPS, || A);
+    node(&mut services, B_ID, B_DEPS, || B);
     assert_eq!(cycle_path(services), vec!["a", "b", "a"]);
 }
 
@@ -66,7 +67,6 @@ fn transitive_declared_cycle_is_reported_with_path() {
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
     const B_ID: ServiceIdentity<B> = ServiceIdentity::new("b");
     const C_ID: ServiceIdentity<C> = ServiceIdentity::new("c");
-
     const A_DEPS: &[DependencyRequest] = &[required_dep(
         ServiceIdentityRef::new("b"),
         std::any::TypeId::of::<B>(),
@@ -81,33 +81,9 @@ fn transitive_declared_cycle_is_reported_with_path() {
     )];
 
     let mut services = Services::new();
-    services
-        .register(ServiceDescriptor::generated(
-            A_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            A_DEPS,
-            || A,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            B_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            B_DEPS,
-            || B,
-        ))
-        .unwrap();
-    services
-        .register(ServiceDescriptor::generated(
-            C_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            C_DEPS,
-            || C,
-        ))
-        .unwrap();
+    node(&mut services, A_ID, A_DEPS, || A);
+    node(&mut services, B_ID, B_DEPS, || B);
+    node(&mut services, C_ID, C_DEPS, || C);
     assert_eq!(cycle_path(services), vec!["a", "b", "c", "a"]);
 }
 
@@ -116,24 +92,16 @@ fn self_loop_declared_cycle_is_reported() {
     struct A;
 
     const A_ID: ServiceIdentity<A> = ServiceIdentity::new("a");
-
     const A_DEPS: &[DependencyRequest] = &[required_dep(
         ServiceIdentityRef::new("a"),
         std::any::TypeId::of::<A>(),
     )];
 
     let mut services = Services::new();
-    services
-        .register(ServiceDescriptor::generated(
-            A_ID,
-            ServiceLifetime::Transient,
-            ConstructorMode::Sync,
-            A_DEPS,
-            || A,
-        ))
-        .unwrap();
+    node(&mut services, A_ID, A_DEPS, || A);
     assert_eq!(cycle_path(services), vec!["a", "a"]);
 }
+
 #[test]
 fn alias_cycle_is_reported() {
     struct A;
