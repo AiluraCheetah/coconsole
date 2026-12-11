@@ -218,7 +218,9 @@ pairing eligibility is invented; adapter inputs are exactly the frozen
 registry plus the invocation's cancellation token, which generated
 adapters hand to `#[cancellation]` parameters and never resolve from
 the registry. Cancellation points are decided in #211 (see SPEC-14).
-Output timing relative to finalization is not decided.
+Output timing relative to finalization is proposed in the
+commit-order paragraph below (P4) and remains undecided until that
+proposal is accepted.
 
 **Hook descriptors and adapters (implemented).** `#[before]`, `#[after]`, and
 `#[finally]` on a sync or async function preserve the function and emit a typed
@@ -362,13 +364,68 @@ invocation token at the documented points (SPEC-14, #211–#213); dropping the
 caller-polled future mid-work still runs only RAII cleanup. This
 render-after-finalization timing is the current implemented
 output/finalization boundary; whether any output may be committed before
-finalization completes remains the open POC-04 / Stage 06.18 commit-order
-question and is not decided here. Verify with
+finalization completes was the open POC-04 / Stage 06.18 commit-order
+question, proposed for decision in the commit-order paragraph below
+(P4) and not decided until that proposal is accepted. Verify with
 `cargo test -p coconsole --test lifecycle_integration --locked` and, with the
 Tokio multithread flavor,
 `cargo test -p coconsole --features tokio-multithread --test lifecycle_integration --locked`;
 the suite also runs under default features, so a sync-only application needs
 no Tokio.
+
+**Commit order (P4 proposal — pending acceptance; merge accepts).**
+Stage 06 owns this decision (#29 spike, POC-04). The candidates are
+where the primary outcome commits relative to finalization:
+**deferred** (current #215: after finally hooks), **early** (right
+after the handler, before after hooks), and **between** (after after
+hooks, before finally hooks). In all three, secondary diagnostics
+report after the primary renders and the exit status is decided
+last under the precedence above. Evidence was captured from the
+current code through the process entry point with stdout and stderr
+merged into one stream (hook markers are flushed consumer writes),
+so commit position is directly observable; candidate orders ran
+only in an isolated model probe replaying the precedence and render
+rules above (`crates/coconsole/tests/commit_ordering.rs`, whose
+deferred policy is cross-checked against the production pins there).
+`!` marks a failing hook/handler; `COMMIT` is the framework render
+of the primary outcome:
+
+| Case | Deferred (current) | Early | Between |
+| --- | --- | --- | --- |
+| Handler succeeds, finally fails | handler → finally! → COMMIT stdout → diag → exit 7 | handler → COMMIT stdout → finally! → diag → exit 7 | handler → after → COMMIT stdout → finally! → diag → exit 7 |
+| Handler fails, finally fails | handler! → finally! → COMMIT stderr → diag → exit 1 | handler! → COMMIT stderr → finally! → diag → exit 1 | handler! → after → COMMIT stderr → finally! → diag → exit 1 |
+| Finally fails, no primary payload | handler → finally! → COMMIT (nothing) → diag → exit 7 | COMMIT position unobservable (no bytes) → exit 7 | same as early → exit 7 |
+| After fails, finally fails | handler → after! → finally! → COMMIT stdout → diags → exit 2 | handler → COMMIT stdout → after! → finally! → diags → exit 2 | handler → after! → COMMIT stdout → finally! → diag → exit 2 |
+| Explicit handler output | explicit → finally! → COMMIT stdout → diag → exit 7 | explicit → COMMIT stdout → finally! → diag → exit 7 | explicit → after → COMMIT stdout → finally! → diag → exit 7 |
+
+Discriminators, each pinned by the probe: (1) the completed
+`(stdout, stderr, exit)` triple is identical under all three orders
+for every case — the orders differ only in when bytes become
+observable; (2) at the moment finally runs, early and between have
+already exposed the success payload on stdout, so a streaming
+consumer could act on success bytes from an invocation that exits
+7 (or 2); deferred has exposed nothing of the primary yet; (3)
+explicit consumer output during the handler precedes finally in
+every order and is irrevocable in all of them — deferring the
+framework render cannot make invocation output atomic, and no order
+changes that; (4) after hooks receive no result and cannot mutate
+it (#207), and finally cannot improve the primary outcome, so
+committing earlier buys no correctness, only exposure timing.
+**Recommendation for review: retain deferred (render-after-finalization)
+if accepted.** Delta from the implemented #215 behavior: none
+in timing, triples, or status precedence — the change is normative
+recording of the previously open boundary, plus two explicit
+boundaries: consumer writes that bypass the framework render are
+already committed when written (SPEC-16), and if finally panics or
+hangs the deferred primary render is lost with it (SPEC-14: panics
+keep natural behavior; a finally failure inside the contract
+returns `Err`). Accepted cost: the final payload is exposed only
+after finalization completes. Revisit trigger: a streaming
+return-value mode under ADR-15, which would reopen this paragraph
+before any early commit is introduced. Until this proposal is
+accepted, the implemented order stands as described in the
+integrated-lifecycle paragraph above. Verify with
+`cargo test -p coconsole --test commit_ordering --locked`.
 
 **Planned execution (implemented, #224).** A planned command splits its
 domain work in two: preparation builds an immutable plan (`Plan` in
@@ -906,7 +963,7 @@ The minimum text boundary normalizes native results (including aliases) to
 the core outcome contract. It writes successful or display text unchanged
 to stdout, keeps a unit result and an explicit exit status silent, and ends
 diagnostics on stderr with a newline. The minimum compatible fallible form
-uses `CommandError` (or its `CommandResult<T>` alias). Classified errors map
+is a plain `Result<T, CommandError>`. Classified errors map
 to 1, 2, or a custom portable status; out-of-range custom statuses are
 rejected rather than silently truncated. The minimal synchronous executor
 rejects unsupported native return types before invoking the selected handler;
@@ -916,8 +973,9 @@ ordinary command results. Custom output and machine framing are separate work.
 **Native returns and line termination (06.08, #17; P2 amendment).** The
 compatible native handler returns are `()`, `String`, `ExitCode`, and
 `Result<T, CommandError>` where `T` is one of those three, plus any user
-type preserving through the internal `NativeValue` seam (accepted until
-06.09 replaces that seam with the public `CommandOutput` trait); no
+type preserving through the internal `NativeValue` seam; custom values
+using the public `CommandOutput` trait normalize through
+`normalize_command_output` at the same stage; no
 other error type is compatible. A type alias behaves exactly like its underlying type
 by Rust type identity. The typed handler value reaches the output layer
 preserved, not stringified: an `ExitCode` success arrives as an explicit
@@ -969,6 +1027,29 @@ is not implemented here. Injectable streams landed separately on the
 binding; wiring them into the application entry points is 06.04.
 Verify with
 `cargo test -p coconsole --test text_output --locked`.
+
+**Custom command output (implemented, #18 / 06.09).** The facade owns
+the `CommandOutput` trait (D19); core stays free of rendering and
+serialization. Text rendering is always available through
+`render_text` (`None` is silent); JSON capability is the associated
+constant `JSON_CAPABLE`, queryable as `<T as CommandOutput>::JSON_CAPABLE`
+on the type before any handler runs (D53), and defaults to `false`.
+`render_json` returns already-serialized JSON text with a `None`
+default, so no serde type appears in the trait signature and a
+text-only type needs no serializer in its dependency graph; consuming
+the payload for machine output stays behind the facade `json` feature
+(06.11) and machine-mode rejection of a text-only type before the
+handler is wired with the mode API (#20), not here. On the text path a
+custom value enters the single pipeline at its internal
+output-normalization stage, which is also the seam typed-value
+preservation (#17) attaches to; it adds no parallel output API. The
+intermediate `CommandResult` alias is removed everywhere (core
+definition, facade re-export, and the planned-execution signatures,
+which now spell `Result<T, CommandError>`; type identity
+is unchanged); the derive is separate unconditional work (#19).
+Verify with
+`cargo test -p coconsole --no-default-features --test command_output_trait --locked`
+and `cargo test -p coconsole --features json --test command_output_trait --locked`.
 
 #### SPEC-23
 

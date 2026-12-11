@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole::{
-    __internal::{CommandError, CommandResult, SyncOutcome, execute_root_tokio},
+    __internal::{CommandError, SyncOutcome, execute_root_tokio},
     Application, command,
 };
 use tokio::runtime::{Handle, RuntimeFlavor};
@@ -80,14 +80,14 @@ fn version_inside_runtime_is_display_only() {
 #[test]
 fn handler_error_propagates_through_owned_runtime() {
     #[command]
-    async fn failing() -> CommandResult<String> {
+    async fn failing() -> Result<String, CommandError> {
         Err(CommandError::invalid_usage("nope"))
     }
     let app = Application::new("tool").root(failing::COMMAND).unwrap();
     let SyncOutcome::Returned(value) = execute_root_tokio(&app, None, ["tool"]).unwrap() else {
         panic!("expected handler result")
     };
-    let result = *value.downcast::<CommandResult<String>>().unwrap();
+    let result = *value.downcast::<Result<String, CommandError>>().unwrap();
     assert_eq!(result.unwrap_err().exit_code(), 2);
 }
 

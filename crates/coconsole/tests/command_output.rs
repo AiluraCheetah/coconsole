@@ -12,8 +12,8 @@
 use std::{any::Any, cell::Cell, process::ExitCode};
 
 use coconsole::__internal::{
-    CommandError, CommandOutcome, CommandResult, NativeReturn, NativeValue, PreservedNative,
-    invoke_native, invoke_native_async_erased, invoke_native_erased, normalize_native_return,
+    CommandError, CommandOutcome, NativeReturn, NativeValue, PreservedNative, invoke_native,
+    invoke_native_async_erased, invoke_native_erased, normalize_native_return,
     preserve_erased_native_return, render_text,
 };
 use coconsole::{Application as App, Commands as AppCommands, command};
@@ -61,9 +61,9 @@ fn non_string_success_value_reaches_output_layer_unstringified() {
 #[test]
 fn native_aliases_behave_as_underlying_types() {
     type TextValue = String;
-    type TextResult = CommandResult<String>;
-    type UnitResult = CommandResult<()>;
-    type CodeResult = CommandResult<ExitCode>;
+    type TextResult = Result<String, CommandError>;
+    type UnitResult = Result<(), CommandError>;
+    type CodeResult = Result<ExitCode, CommandError>;
 
     // Erased preserved seam: aliases resolve by Rust type identity.
     assert_eq!(
@@ -146,7 +146,7 @@ fn unsupported_returns_are_rejected_by_runtime_guard_before_handler() {
     }
 
     // A nested result shape is not a compatible native return.
-    let nested: CommandResult<CommandResult<String>> = Ok(Ok("x".into()));
+    let nested: Result<Result<String, CommandError>, CommandError> = Ok(Ok("x".into()));
     match preserve_erased_native_return(Box::new(nested)) {
         PreservedNative::Failure(error) => {
             assert!(error.message().contains("unsupported handler return"));
@@ -186,12 +186,12 @@ fn text_only_custom_type_renders_through_preserved_seam_without_serde() {
         (ExitCode::SUCCESS, b"count: 3\n".to_vec(), Vec::new())
     );
 
-    let ok: CommandResult<Count> = Ok(Count(4));
+    let ok: Result<Count, CommandError> = Ok(Count(4));
     assert_eq!(
         render_preserved(ok.preserved()),
         (ExitCode::SUCCESS, b"count: 4\n".to_vec(), Vec::new())
     );
-    let failed: CommandResult<Count> = Err(CommandError::general("count failed"));
+    let failed: Result<Count, CommandError> = Err(CommandError::general("count failed"));
     match failed.preserved() {
         PreservedNative::Failure(error) => assert_eq!(error.message(), "count failed"),
         other => panic!("expected preserved failure, got {other:?}"),

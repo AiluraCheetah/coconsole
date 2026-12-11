@@ -13,8 +13,9 @@
 //! an `ExitCode` arrives as a status, never stringified. The
 //! doc-hidden `__internal` `NativeValue`/`NativeReturn` seam is the
 //! compile-time bound generated adapters check against; it is not the
-//! public `CommandOutput` trait, which belongs to #18 and replaces
-//! this seam. The typed-secret redaction boundary (06.16) attaches at
+//! public `CommandOutput` trait (#18), whose values normalize through
+//! [`normalize_command_output`] at this same stage. The typed-secret
+//! redaction boundary (06.16) attaches at
 //! the same normalization stage, before any stream write.
 
 use std::{
@@ -27,9 +28,10 @@ use std::{
 use coconsole_core::{
     error::CommandError,
     lifecycle::{LifecyclePhase, SecondaryFailure},
-    outcome::{CommandOutcome, CommandResult},
+    outcome::CommandOutcome,
 };
 
+use crate::command_output::CommandOutput;
 use crate::console::MessageLevel;
 use crate::execution::SyncOutcome;
 
@@ -41,7 +43,7 @@ use crate::execution::SyncOutcome;
 /// [`PreservedNative::into_outcome`]), and `()` and an empty `String`
 /// stay silent. This is the internal seam the generated adapters
 /// compile-check against; the public `CommandOutput` trait (#18)
-/// replaces it.
+/// normalizes custom values through [`normalize_command_output`].
 #[doc(hidden)]
 #[derive(Debug)]
 pub enum PreservedNative {
@@ -78,15 +80,38 @@ impl PreservedNative {
     pub fn into_outcome(self) -> CommandOutcome<String> {
         match self {
             Self::Silent => CommandOutcome::Success(String::new()),
-            Self::Text(mut text) => {
-                if !text.is_empty() && !text.ends_with('\n') {
-                    text.push('\n');
-                }
-                CommandOutcome::Success(text)
-            }
+            Self::Text(text) => CommandOutcome::Success(terminate_once(text)),
             Self::Status(code) => CommandOutcome::ExplicitExit(code),
             Self::Failure(error) => CommandOutcome::Failure(error),
         }
+    }
+}
+
+/// Terminates native/custom text payloads exactly once: one trailing
+/// `\n` is added when missing, an existing terminator is never doubled,
+/// and an empty payload stays empty (silent, like `()`).
+fn terminate_once(mut text: String) -> String {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text
+}
+
+/// Normalization stage for a custom [`CommandOutput`] value on the text
+/// path (#18 / 06.09): borrows the typed value for its text payload,
+/// terminates that payload once (`None` stays silent), and yields the
+/// same core outcome native returns normalize to, so rendering still
+/// goes through the single pipeline below — never a parallel path.
+///
+/// This is the seam typed-preservation work (#17) rebases onto: it is
+/// the text-path normalization of a `CommandOutput` value, while JSON
+/// preservation of the typed value itself attaches at this same stage
+/// before any stringification.
+#[doc(hidden)]
+pub fn normalize_command_output<T: CommandOutput>(value: T) -> CommandOutcome<String> {
+    match value.render_text() {
+        Some(text) => CommandOutcome::Success(terminate_once(text)),
+        None => CommandOutcome::Success(String::new()),
     }
 }
 
@@ -94,8 +119,9 @@ impl PreservedNative {
 ///
 /// Implemented by the facade for `()`, `String` and `ExitCode`. The
 /// doc-hidden internal seam also lets a text-only custom type render
-/// through preservation (see the `command_output` target) without a
-/// public output trait; #18 replaces this seam with `CommandOutput`.
+/// through preservation (see the `command_output` target); custom
+/// values using the public `CommandOutput` trait (#18) normalize
+/// through [`normalize_command_output`] instead.
 #[doc(hidden)]
 pub trait NativeValue {
     /// Preserves this value without stringification.
@@ -117,7 +143,7 @@ impl<T: NativeValue> NativeReturn for T {
     }
 }
 
-impl<V: NativeValue> NativeReturn for CommandResult<V> {
+impl<V: NativeValue> NativeReturn for Result<V, CommandError> {
     fn preserved(self) -> PreservedNative {
         match self {
             Ok(value) => value.preserved_value(),
@@ -184,9 +210,9 @@ pub fn normalize_native_return(value: Box<dyn Any>) -> CommandOutcome<String> {
 /// unsupported handler return is rejected at compile time at the
 /// generated adapter. The compatible shapes are `()`, `String`,
 /// `ExitCode`, `Result<T, CommandError>` of those, and any user type
-/// implementing the internal [`NativeValue`] seam (accepted until
-/// #18 replaces the seam with the public `CommandOutput` trait).
-/// Native returns
+/// implementing the internal [`NativeValue`] seam; custom values
+/// using the public `CommandOutput` trait (#18) normalize through
+/// [`normalize_command_output`] at the same stage. Native returns
 /// keep boxing raw (the Stage 05 erasure chain tests pin); a custom
 /// seam type boxes its preserved form so the erased pipeline can
 /// render it without knowing the concrete type.
@@ -250,9 +276,9 @@ fn native_return_preserver(id: TypeId) -> Option<NativeReturnPreserver> {
         preserver_for::<()>(),
         preserver_for::<String>(),
         preserver_for::<ExitCode>(),
-        preserver_for::<CommandResult<()>>(),
-        preserver_for::<CommandResult<String>>(),
-        preserver_for::<CommandResult<ExitCode>>(),
+        preserver_for::<Result<(), CommandError>>(),
+        preserver_for::<Result<String, CommandError>>(),
+        preserver_for::<Result<ExitCode, CommandError>>(),
     ]
     .into_iter()
     .find_map(|(candidate, preserve)| (candidate == id).then_some(preserve))
@@ -267,7 +293,7 @@ fn preserver_for<T: NativeReturn + 'static>() -> (TypeId, NativeReturnPreserver)
 
 fn unsupported_return() -> CommandError {
     CommandError::general(
-        "unsupported handler return; use (), String, ExitCode or CommandResult of one of those types",
+        "unsupported handler return; use (), String, ExitCode or Result of one of those types with CommandError",
     )
 }
 

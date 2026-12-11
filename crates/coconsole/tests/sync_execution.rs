@@ -3,15 +3,15 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use coconsole::{
-    __internal::{CommandResult, SyncOutcome, execute_nested, execute_root},
-    Application, Args, Commands, command,
+    __internal::{SyncOutcome, execute_nested, execute_root},
+    Application, Args, CommandError, Commands, command,
 };
 
 #[test]
 fn root_displays_or_binds_before_invoking() {
     static CALLS: AtomicUsize = AtomicUsize::new(0);
 
-    type CountResult = CommandResult<String>;
+    type CountResult = Result<String, CommandError>;
 
     #[command]
     fn count(#[flag(short = 'v')] verbose: bool, #[arg] number: u32) -> CountResult {

@@ -16,7 +16,6 @@ use coconsole_core::{
         PlannedOutcome, SecondaryFailure, confirmation_declined, planned_decision,
     },
     metadata::PublicInput,
-    outcome::CommandResult,
 };
 
 use crate::{
@@ -116,7 +115,7 @@ pub fn generated_invocation_context(
 
 /// Confirmation callback for [`run_planned`]: asked with the prepared
 /// plan, returns whether application may proceed.
-pub type Confirmer<'a, P> = dyn FnMut(&P) -> CommandResult<bool> + 'a;
+pub type Confirmer<'a, P> = dyn FnMut(&P) -> Result<bool, CommandError> + 'a;
 
 /// Runs one planned command through the runtime-owned pipeline: prepares an immutable plan,
 /// authorizes it, then simulates or applies.
@@ -140,11 +139,11 @@ pub type Confirmer<'a, P> = dyn FnMut(&P) -> CommandResult<bool> + 'a;
 /// function. Failures from any closure propagate verbatim as the primary outcome.
 pub fn run_planned<P, S, T>(
     authorization: Authorization,
-    prepare: impl FnOnce() -> CommandResult<P>,
-    simulate: impl FnOnce(&P) -> CommandResult<S>,
-    apply: impl FnOnce(P, Authorization) -> CommandResult<T>,
+    prepare: impl FnOnce() -> Result<P, CommandError>,
+    simulate: impl FnOnce(&P) -> Result<S, CommandError>,
+    apply: impl FnOnce(P, Authorization) -> Result<T, CommandError>,
     confirm: Option<&mut Confirmer<'_, P>>,
-) -> CommandResult<PlannedOutcome<T, S>>
+) -> Result<PlannedOutcome<T, S>, CommandError>
 where
     P: Plan,
 {

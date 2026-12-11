@@ -12,12 +12,6 @@ use std::process::ExitCode;
 
 use crate::error::{CommandError, CommandErrorKind};
 
-/// The compatible command result shape: a value or a classified command failure.
-///
-/// This aliases the standard `Result` so callers can use ordinary `?`,
-/// `Ok(...)`, and `Err(...)` without learning a framework-specific result type.
-pub type CommandResult<T> = Result<T, CommandError>;
-
 /// Normalized outcome of a command invocation.
 ///
 /// This contract separates:
@@ -95,7 +89,7 @@ impl<V> From<Result<V, CommandError>> for CommandOutcome<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandOutcome, CommandResult};
+    use super::CommandOutcome;
     use crate::error::{CommandError, CommandErrorKind};
     use std::process::ExitCode;
 
@@ -139,9 +133,9 @@ mod tests {
 
     #[test]
     fn compatible_result_shape_maps_to_success_or_classified_failure() {
-        let ok: CommandResult<String> = Ok(String::from("done"));
-        let invalid: CommandResult<String> = Err(CommandError::invalid_usage("bad flag"));
-        let general: CommandResult<String> = Err(CommandError::general("broken"));
+        let ok: Result<String, CommandError> = Ok(String::from("done"));
+        let invalid: Result<String, CommandError> = Err(CommandError::invalid_usage("bad flag"));
+        let general: Result<String, CommandError> = Err(CommandError::general("broken"));
 
         let ok_outcome: CommandOutcome<String> = ok.into();
         let invalid_outcome: CommandOutcome<String> = invalid.into();

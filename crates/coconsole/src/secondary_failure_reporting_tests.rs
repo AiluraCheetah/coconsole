@@ -10,7 +10,6 @@
 
 use std::sync::Mutex;
 
-use coconsole_core::outcome::CommandResult;
 use coconsole_test_support::complete;
 
 use crate::execution::{
@@ -98,7 +97,7 @@ async fn async_leaf() -> String {
 }
 
 #[command]
-fn sync_failing_leaf() -> CommandResult<String> {
+fn sync_failing_leaf() -> Result<String, CommandError> {
     record("handler");
     Err(CommandError::invalid_usage("handler failed"))
 }
@@ -120,7 +119,7 @@ fn returned_result(outcome: SyncOutcome) -> Result<String, CommandError> {
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
-    *value.downcast::<CommandResult<String>>().unwrap()
+    *value.downcast::<Result<String, CommandError>>().unwrap()
 }
 
 #[test]

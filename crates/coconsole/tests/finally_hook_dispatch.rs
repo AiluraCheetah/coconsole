@@ -9,8 +9,7 @@
 use std::sync::Mutex;
 
 use coconsole::__internal::{
-    CommandResult, SyncOutcome, execute_nested, execute_nested_async, execute_root,
-    execute_root_async,
+    SyncOutcome, execute_nested, execute_nested_async, execute_root, execute_root_async,
 };
 use coconsole::{Application, CommandError, Commands, FrozenServices, Hooks, Services, command};
 use coconsole_test_support::complete;
@@ -121,13 +120,13 @@ async fn async_leaf() -> String {
 }
 
 #[command]
-fn sync_failing_leaf() -> CommandResult<String> {
+fn sync_failing_leaf() -> Result<String, CommandError> {
     record("handler");
     Err(CommandError::invalid_usage("handler failed"))
 }
 
 #[command]
-async fn async_failing_leaf() -> CommandResult<String> {
+async fn async_failing_leaf() -> Result<String, CommandError> {
     record("handler");
     Err(CommandError::general("async handler failed"))
 }
@@ -155,7 +154,7 @@ fn returned_result(outcome: SyncOutcome) -> Result<String, CommandError> {
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected native handler result")
     };
-    *value.downcast::<CommandResult<String>>().unwrap()
+    *value.downcast::<Result<String, CommandError>>().unwrap()
 }
 
 #[test]

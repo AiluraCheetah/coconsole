@@ -3,8 +3,8 @@
 //! zero, one, and multiple commands have defined behavior.
 
 use coconsole::{
-    __internal::{CommandResult, SyncOutcome, execute_nested, execute_root},
-    Application, Commands, RegistrationError, Services, command, service,
+    __internal::{SyncOutcome, execute_nested, execute_root},
+    Application, CommandError, Commands, RegistrationError, Services, command, service,
 };
 
 #[command(name = "two words")]
@@ -241,7 +241,7 @@ fn one_and_multiple_commands_execute_only_the_selected_leaf() {
 #[test]
 fn the_root_composes_generated_services_without_a_manual_factory() {
     #[command]
-    fn show(label: Label) -> CommandResult<String> {
+    fn show(label: Label) -> Result<String, CommandError> {
         Ok(label.0.to_owned())
     }
 
@@ -267,7 +267,10 @@ fn the_root_composes_generated_services_without_a_manual_factory() {
         panic!("expected native handler result")
     };
     assert_eq!(
-        value.downcast::<CommandResult<String>>().unwrap().unwrap(),
+        value
+            .downcast::<Result<String, CommandError>>()
+            .unwrap()
+            .unwrap(),
         "from-registry"
     );
     assert_eq!(LABEL_BUILDS.load(std::sync::atomic::Ordering::SeqCst), 1);
