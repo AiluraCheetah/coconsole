@@ -46,12 +46,33 @@ pub fn args(item: TokenStream) -> TokenStream {
 }
 
 /// Declares the application-wide flag group on the root registration function.
+///
+/// Renamed from `#[console]` (D9/D52): the facade type keeps the name
+/// `Console` (SPEC-16), while the composition attribute is `#[cli]`.
 #[proc_macro_attribute]
-pub fn console(args: TokenStream, item: TokenStream) -> TokenStream {
+pub fn cli(args: TokenStream, item: TokenStream) -> TokenStream {
     let function = parse_macro_input!(item as syn::ItemFn);
-    console::expand(args.into(), function)
+    cli::expand(args.into(), function)
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
+}
+
+/// Former name of [`cli`], retained only to emit a migration diagnostic.
+///
+/// ```compile_fail
+/// use coconsole_macros::console;
+///
+/// #[console(globals = FlagGroup)]
+/// fn register(commands: &mut ()) {}
+/// ```
+#[proc_macro_attribute]
+pub fn console(_args: TokenStream, _item: TokenStream) -> TokenStream {
+    syn::Error::new(
+        proc_macro2::Span::call_site(),
+        "#[console] was renamed to #[cli]; replace #[console(globals = FlagGroup)] with #[cli(globals = FlagGroup)]",
+    )
+    .to_compile_error()
+    .into()
 }
 
 /// Declares a transient service constructor and its generated descriptor.
@@ -170,4 +191,4 @@ pub fn compose_hooks(input: TokenStream) -> TokenStream {
     container::compose_hooks(input)
 }
 
-mod console;
+mod cli;

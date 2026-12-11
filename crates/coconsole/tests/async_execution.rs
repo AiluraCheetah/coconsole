@@ -520,7 +520,7 @@ fn async_optional_dependency_is_none_only_when_absent() {
 #[test]
 fn async_handler_receives_opted_in_globals() {
     mod declarations {
-        use coconsole::{Args, Commands, command, console};
+        use coconsole::{Args, Commands, cli, command};
 
         #[derive(Args)]
         pub struct Shared {
@@ -533,7 +533,7 @@ fn async_handler_receives_opted_in_globals() {
             flags.verbose.to_string()
         }
 
-        #[console(globals = Shared)]
+        #[cli(globals = Shared)]
         pub fn register(commands: &mut Commands) {
             commands.register(show::COMMAND);
         }

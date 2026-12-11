@@ -1,8 +1,8 @@
 //! Public declarative facade for Coconsole.
 
 pub use coconsole_macros::{
-    Args, after, app, before, command, commands, compose_hooks, compose_services, finally, hooks,
-    service, services,
+    Args, after, app, before, cli, command, commands, compose_hooks, compose_services, finally,
+    hooks, service, services,
 };
 
 /// Declares a singleton constructor. Named trait views use
@@ -33,6 +33,7 @@ pub use coconsole_macros::singleton;
 pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
+pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
 pub use coconsole_core::error::CommandError;
 pub use coconsole_core::lifecycle::{
     Authorization, CancellationToken, ExecutionContext, HookKind, LifecyclePhase, Plan,

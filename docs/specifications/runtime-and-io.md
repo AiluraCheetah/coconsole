@@ -449,7 +449,7 @@ outputs). Construction performs no I/O. The named consumers are
 failures propagate as `std::io::Error` unchanged, with no status
 classification invented here (06.17 owns output-failure mapping).
 Injecting the streams at the application composition root for handler
-use remains 06.04; this slice does not change the single pipeline's
+use is delivered by 06.04 (below); this slice does not change the single pipeline's
 sink binding, so the process entry points keep their locked process
 streams and the captured entry point keeps its buffers. The shared
 test harness lives in the dev-only `coconsole-test-support` crate —
@@ -457,6 +457,29 @@ in-memory stream fixtures and the bounded timeout the noninteractive
 cases will use — and is not public API. Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
 
+**Console facade (implemented, #13 / 06.04).** The composed facade owns
+the three stream roles behind per-stream locks and the capability
+snapshot supplied at composition
+(`Console::with_streams_and_capabilities`; availability lookup keeps
+the first boundary for a capability, as in `ExecutionContext`). Each
+role lock is held only for the synchronous read or write-and-flush
+inside one call and dropped before the call returns, so no lock is
+held across an `await` point (D33); `Console` is `Clone + Send +
+Sync` with `&self` methods, and clones share the same locked streams.
+Handlers receive the facade through frozen-service injection as a
+shared singleton (`Arc<Console>` built once at the composition root
+over `Console::with_streams`); the single text pipeline keeps its
+process/captured sink binding. A facade composed with `with_streams`
+has an empty capability snapshot by contract (`capability` returns
+`None`); composition that must expose availability supplies the
+snapshot via `with_streams_and_capabilities`. The composition attribute is renamed `#[console]` to
+`#[cli]` (D9/D52, breaking): the facade keeps the name `Console`, and
+the old name remains only as a migration diagnostic pointing at
+`#[cli]`. No prompt provider, trait, or dependency is introduced
+(D32; Stage 12 owns prompts). Verify with
+`cargo test -p coconsole --features json --test console_streams --test console_handler_injection --locked`
+and `python3 crates/coconsole-macros/tests/run-fixtures.py` (the
+`cli-migration` case).
 **Text messages (implemented, #14 / 06.05).** Info, warning and error
 messages are diagnostics with one routing table — level × mode × result:
 
@@ -481,8 +504,9 @@ introduced by this slice.
 
 The implemented text surface is `MessageLevel` (`Info`, `Warning`,
 `Error`) behind `Console`: `Console::message(level, text)` plus `info` /
-`warning` / `error` shortcuts. Each message writes all bytes to stderr and
-flushes, like the raw stream writes, and propagates the sink's `io` error
+`warning` / `error` shortcuts. Each message takes the stderr role lock,
+writes all bytes to stderr and flushes before returning, like the raw
+stream writes, and propagates the sink's `io` error
 unchanged; no exit-status classification is invented here (06.17). Message
 termination is owned by this slice and shared behind the pipeline: a
 message ends with exactly one `\n` — added when missing, never doubled
