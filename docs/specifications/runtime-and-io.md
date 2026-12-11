@@ -484,13 +484,36 @@ implementable by custom sources; `Console::with_input` injects a source so
 per-test streams need no process-global mutation. `Console::read_line`
 mirrors `BufRead::read_line`: it appends to the caller's buffer, returns the
 byte count, and returns `0` at end of input. Reads are synchronous and may
-block (D31); no readiness polling is performed, and the classified
-unavailable outcome for noninteractive or machine-mode reads belongs to
-06.15. I/O failures propagate as `std::io::Error` unchanged at this slice —
-no error classification is invented here. No prompt trait or provider
-exists in Stage 06 (Stage 12 owns prompts); the full composed facade is
-06.04. Verify with
+block (D31); no readiness polling is performed. I/O failures on the
+interactive path propagate as `std::io::Error` unchanged. No prompt
+trait or provider exists in Stage 06 (Stage 12 owns prompts); the full
+composed facade is 06.04. Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
+
+**Noninteractive reads (implemented, #25 / 06.15, caller-flag cell).**
+Caller-supplied interactivity wins (D30): a `Console` composed
+noninteractive through `Console::with_interactive(false)` is
+noninteractive regardless of the injected terminal snapshot — detection
+never decides this — and every facade is interactive by default.
+A noninteractive `read_line` refuses before the source is touched
+with the classified unavailable-input outcome (D44; [ADR-29](../decisions/ADR-29.md),
+maintainer decision via the stage coordinator, 2026-12-11): an
+`std::io::Error` of kind
+`Unsupported` carrying the fixed message
+`input unavailable: noninteractive mode`, pinned by the
+`noninteractive` tests. The read keeps its `io::Result` signature; no
+new error type is introduced. Nothing is appended and no input is
+consumed by a refused read, so an interactive derivation over the
+same streams still sees every byte. EOF is not this outcome: on the
+interactive path an at-EOF source still returns `Ok(0)`, exactly as
+06.01 specified. Interactive reads may block (D31); only the shared
+`coconsole-test-support` harness bounds them in tests (D45), with no
+readiness polling in `Console`. Active machine mode making reads
+noninteractive (D44) is the remaining cell: it lands behind the #20
+mode-API seam after #20 merges, by coordinated rebase of this slice —
+this slice stages the caller-flag cell only and invents no parallel
+mode mechanism. Verify with
+`cargo test -p coconsole --features json --test noninteractive --locked`.
 
 **Stream management (implemented, #12 / 06.03).** The facade exposes
 `Streams`, the three roles behind `Console` in SPEC-16 order: stdin for
@@ -892,8 +915,10 @@ handler parameter and use the framework flag; an application that must
 keep incompatible `--json` semantics keeps the feature off, where the
 spelling is unreserved and its own flag works. Enabling the feature is
 therefore the breaking step, and it is already sequenced: the facade
-`Cargo.toml` currently carries `json` in `default` as reserved wiring
-(its comment says it serializes nothing), and 06.11/package P8 removes
+`Cargo.toml` currently carries `json` in `default` backing the
+serializer for derived JSON-capable custom output (#19) while its
+machine-output consumption stays reserved wiring, and 06.11/package
+P8 removes
 it from the default feature set (`json` opt-in only, D18) — until that
 lands, the built-in flag exists in default builds once 06.11
 implements this section. The `cli-migration` macro fixture from the
@@ -1046,10 +1071,40 @@ preservation (#17) attaches to; it adds no parallel output API. The
 intermediate `CommandResult` alias is removed everywhere (core
 definition, facade re-export, and the planned-execution signatures,
 which now spell `Result<T, CommandError>`; type identity
-is unchanged); the derive is separate unconditional work (#19).
+is unchanged); the derive is implemented separately (#19, below).
 Verify with
 `cargo test -p coconsole --no-default-features --test command_output_trait --locked`
 and `cargo test -p coconsole --features json --test command_output_trait --locked`.
+
+**Output derive (implemented, #19 / 06.10).** The unconditional
+derive in `coconsole-macros` (no feature gate, D54; re-exported by
+the facade under the trait's name in the macro namespace) generates
+a `CommandOutput` implementation referencing the resolved facade
+trait path, so Cargo renames of the facade keep working. A bare
+derive is text-only: the capability constant is `false`,
+`render_text` delegates to the type's `std::fmt::Display`
+implementation, and no serializer enters the dependency graph; a
+type without `Display` fails to compile. The type-level
+`#[coconsole(json)]` helper — confirmed by the maintainer via the
+stage coordinator on 2026-12-11 — opts into JSON capability: the
+constant is `true` and `render_json` delegates to the facade's
+internal serializer, whose `serde_core`/`serde_json` dependencies
+exist only under the facade `json` feature, so a JSON-opted type
+compiled without that feature fails to compile instead of silently
+degrading to text. The type supplies its own `serde::Serialize`
+implementation (typically a serde derive beside this one); which
+fields serialize and how they are named or skipped stay serde's
+grammar, and the derive declares no field attributes. `json`
+accepts the bare spelling or a boolean value (`json = false` is the
+explicit text-only spelling); unknown, duplicate and non-boolean
+uses are spanned compile errors. Consuming the payload for machine
+output remains behind the `json` feature (#20); the derive only
+expresses capability and payload. Verify with
+`cargo test -p coconsole --no-default-features --test command_output_trait --locked`,
+`cargo test -p coconsole --features json --test command_output_trait --locked`,
+`python3 crates/coconsole-macros/tests/run-fixtures.py`, and
+`python3 scripts/check_architecture.py` (the minimal facade tree
+resolves no serde package).
 
 **Structured machine errors (proposed amendment, #22 / package P3).**
 The error object shape above is proposed here, pending maintainer

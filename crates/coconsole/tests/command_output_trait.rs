@@ -5,7 +5,7 @@
 //! This target is deliberately named apart from `command_output`, which
 //! the parallel typed-preservation issue (#17) owns.
 
-use std::{cell::Cell, process::ExitCode};
+use std::{cell::Cell, fmt, process::ExitCode};
 
 use coconsole::__internal::{normalize_command_output, render_text};
 use coconsole::CommandError;
@@ -32,6 +32,18 @@ impl CommandOutput for JsonCount {
 
     fn render_json(&self) -> Option<String> {
         Some(format!("{{\"count\":{}}}", self.0))
+    }
+}
+
+/// Derived text-only custom output (#19): the unconditional derive
+/// delegates text rendering to `Display` and stays JSON-incapable,
+/// in every feature combination.
+#[derive(CommandOutput)]
+struct DerivedCount(u32);
+
+impl fmt::Display for DerivedCount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "derived: {}", self.0)
     }
 }
 
@@ -73,6 +85,19 @@ fn text_only_custom_type_renders_through_the_pipeline() {
 }
 
 #[test]
+fn derived_text_only_type_renders_text_without_json_capability() {
+    assert_eq!(
+        DerivedCount(5).render_text(),
+        Some("derived: 5".to_string())
+    );
+    assert_eq!(DerivedCount(5).render_json(), None);
+    assert_eq!(
+        render_through_pipeline(DerivedCount(5)),
+        (ExitCode::SUCCESS, b"derived: 5\n".to_vec(), Vec::new())
+    );
+}
+
+#[test]
 fn custom_text_is_terminated_once_and_silent_types_write_nothing() {
     struct Terminated;
 
@@ -97,6 +122,7 @@ fn capability_defaults_false_and_is_queryable_without_an_instance() {
     const {
         assert!(!<Count as CommandOutput>::JSON_CAPABLE);
         assert!(!<Quiet as CommandOutput>::JSON_CAPABLE);
+        assert!(!<DerivedCount as CommandOutput>::JSON_CAPABLE);
         assert!(<JsonCount as CommandOutput>::JSON_CAPABLE);
     }
 }

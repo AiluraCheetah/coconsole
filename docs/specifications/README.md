@@ -67,6 +67,7 @@ ADR in the original register.
 | [ADR-25](../../references/decisions.md#agents-packaging-and-quality) | [SPEC-25](quality-and-packaging.md#spec-25) | [11.05–11.12](../../plan/11-quality-dogfooding-and-public-release.md#substages)                                                                                                                                                         |
 | [ADR-26](../../references/decisions.md#agents-packaging-and-quality) | [SPEC-26](quality-and-packaging.md#spec-26) | [00.06–00.07](../../plan/00-project-foundation.md#substages); [09.14–09.15](../../plan/09-human-and-ai-developer-experience.md#substages); [11.13–11.14, 11.18–11.20](../../plan/11-quality-dogfooding-and-public-release.md#substages) |
 | [ADR-27](../../references/decisions.md#prompt-provider)              | [SPEC-27](runtime-and-io.md#spec-27)        | [06.04](../../plan/06-console-results-and-errors.md#substages); [Stage 12](../../plan/post-mvp.md#stage-12--prompt-provider-work)                                                                                                       |
+| [ADR-29](../../references/decisions.md#execution-and-io)             | [SPEC-16](runtime-and-io.md#spec-16)        | [06.15](../../plan/06-console-results-and-errors.md#substages)                                                                                                                                                                           |
 
 The issue keeps the original design material in `references/` and the work
 sequence in `plan/` unchanged.

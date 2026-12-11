@@ -13,6 +13,17 @@
 //! Mode *activation* (how an invocation resolves to machine rendering)
 //! is owned by #20; this module only defines the document, the mapping,
 //! and the payload rendering the single output pipeline emits.
+//!
+//! The facade serializer from #49 (`serialize_json`, serde-backed) was
+//! evaluated for this document during the ordered #47 -> #49 -> #48
+//! integration and deliberately not adopted: it exists only under the
+//! `json` feature (without serde's `derive` feature), while this
+//! document must render byte-identically in both feature
+//! configurations — the `machine_output` gate runs with and without
+//! `json`. Adopting it would force a dual serializer path or
+//! feature-gating this public type, so the deterministic
+//! feature-independent serializer below stays, pinned by exact-string
+//! tests in both configurations.
 
 use std::error::Error;
 

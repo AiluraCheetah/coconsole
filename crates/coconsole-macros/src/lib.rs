@@ -10,10 +10,43 @@ mod derive_args;
 mod descriptor;
 mod hook;
 mod inputs;
+mod output_derive;
 mod service;
 mod signature;
 mod support;
 mod type_check;
+
+/// Generates a `CommandOutput` implementation for a custom output type.
+///
+/// The derive is unconditional: no cargo feature gates it, and the
+/// same expansion is emitted in every feature combination (D54). A
+/// bare derive is text-only: `render_text` delegates to the type's
+/// `std::fmt::Display` implementation, the `JSON_CAPABLE` constant is
+/// `false`, and no serializer enters the dependency graph. Opt into
+/// JSON capability with the `#[coconsole(json)]` helper attribute
+/// (bare `json`, `json = true`, or the explicit text-only
+/// `json = false`): the generated `render_json` then delegates to
+/// the facade's internal serializer, which exists only under the
+/// facade `json` feature, so a JSON-opted type compiled without that
+/// feature fails loudly instead of silently degrading to text. The
+/// type must also implement `serde::Serialize` (typically via a
+/// serde derive beside this one); which fields serialize, and how
+/// they are named or skipped, stay serde's grammar -- this derive
+/// declares no field attributes.
+///
+/// The implementation references the facade trait by its resolved
+/// `coconsole` path, so Cargo renames of the facade keep working.
+/// Decision provenance: the maintainer confirmed this contract via
+/// the stage coordinator on 2026-12-11 (see SPEC-17). Compiled
+/// examples live in the downstream fixtures, which cover the derive
+/// with and without JSON capability plus malformed use.
+#[proc_macro_derive(CommandOutput, attributes(coconsole))]
+pub fn command_output(item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as syn::DeriveInput);
+    output_derive::expand(item)
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
 
 /// Declares a command on a function, or a named reuse on a unit struct.
 /// The original handler remains callable; register either generated companion
