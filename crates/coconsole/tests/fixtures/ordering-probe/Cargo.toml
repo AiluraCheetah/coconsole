@@ -1,0 +1,23 @@
+# Isolated downstream probe for commit-order evidence (Stage 06.18
+# spike, #29 / POC-04): a real consumer crate shape (own workspace,
+# path dependency on the facade) because the facade's own targets
+# cannot use `#[command]` (the macro resolves the facade as `crate::`
+# there). Built on demand by
+# `crates/coconsole/tests/commit_ordering.rs`, which redirects this
+# binary's stdout and stderr to one file so hook/handler markers
+# (consumer writes, flushed) interleave with the framework render in
+# true write order.
+[workspace]
+
+[package]
+name = "ordering-probe-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+coconsole = { path = "../../.." }
+
+[[bin]]
+name = "ordering-probe"
+path = "src/main.rs"
