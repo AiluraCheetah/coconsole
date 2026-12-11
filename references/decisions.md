@@ -27,6 +27,7 @@ Status: design-input summaries, subordinate to Accepted ADRs and the normative s
 - ADR-15: Annotated hook functions and generated adapters. Before registration order; after/finally reverse. Failed before prevents handler and finalizes initiated hooks. After observes without modifying result. Preserve primary error and report secondary finalization errors.
 - ADR-16: Composed Console facade; stdout results, stderr diagnostics, stdin input. In JSON mode auxiliary messages go to stderr or are suppressed.
 - ADR-17: Native returns (), String, ExitCode, compatible Result<T,E>. Custom output through CommandOutput, optional derive; JSON gated by features. Successful JSON is direct data. Structured errors on stderr. Exit 0 success, 1 general failure, 2 invalid usage, custom codes permitted.
+- ADR-29: Noninteractive Console reads refuse before the source is touched with io::ErrorKind::Unsupported and a fixed message ("input unavailable: noninteractive mode"); read_line keeps io::Result, EOF stays Ok(0) interactively, caller interactivity wins over detection, machine-mode cell pending behind #20. ADR-28 is reserved by the approved Stage 08 test-standardization design.
 
 ## Configuration
 
