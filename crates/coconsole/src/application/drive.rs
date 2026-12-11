@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 
 use crate::execution::ExecOutcome;
+#[cfg(feature = "signals")]
 use crate::output::PipelineRendering;
 use crate::output::write_process_result_full_with_rendering;
 
