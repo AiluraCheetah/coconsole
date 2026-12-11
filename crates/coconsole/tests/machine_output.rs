@@ -326,8 +326,11 @@ fn invalid_usage_maps_to_its_kind_and_exit_code_2() {
 
 #[test]
 fn custom_kind_keeps_its_exit_code_without_a_new_taxonomy_value() {
-    let document =
-        MachineErrorDocument::new(Some(&CommandError::custom(7, "policy rejected")), &[], &[]);
+    let document = MachineErrorDocument::new(
+        Some(&CommandError::custom(7, "policy rejected").unwrap()),
+        &[],
+        &[],
+    );
 
     assert_eq!(
         document.render_json(),
@@ -362,7 +365,7 @@ fn failing_handler_plus_two_failing_finalizers_is_one_folded_document() {
     let secondary = [
         SecondaryFailure::new(
             LifecyclePhase::Finally,
-            CommandError::custom(7, "cleanup a failed"),
+            CommandError::custom(7, "cleanup a failed").unwrap(),
         ),
         SecondaryFailure::new(
             LifecyclePhase::Finally,
@@ -391,7 +394,7 @@ fn failing_handler_plus_two_failing_finalizers_is_one_folded_document() {
 fn secondaries_without_a_primary_failure_emit_a_null_error() {
     let secondary = [SecondaryFailure::new(
         LifecyclePhase::After,
-        CommandError::custom(3, "after failed"),
+        CommandError::custom(3, "after failed").unwrap(),
     )];
 
     let document = MachineErrorDocument::new(None, &secondary, &[]);
@@ -555,9 +558,10 @@ fn machine_truth_table_native_shapes_emit_no_payload_or_verbatim_text() {
         assert_eq!(outcome.stderr, "", "{name}");
     }
 
-    // ExitCode emits no payload and carries its explicit status.
+    // ExitCode emits no payload; its status reduces to binary
+    // failure (D25, 06.14) instead of carrying the explicit code.
     let outcome = run(&["tool", "--json", "status-cmd"]);
-    assert_eq!(outcome.exit_code, ExitCode::from(7));
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
     assert_eq!(outcome.stdout, "");
     assert_eq!(outcome.stderr, "");
 

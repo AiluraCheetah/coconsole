@@ -34,7 +34,7 @@ pub use commands::{CommandSet, Commands, RegistrationError};
 pub use hooks::{HookEntry, HookRegistrationError, HookSet, Hooks};
 
 pub use coconsole_core::capability::{Availability, Capability, CapabilityBoundary};
-pub use coconsole_core::error::CommandError;
+pub use coconsole_core::error::{CommandError, InvalidCustomCode};
 pub use coconsole_core::lifecycle::{
     Authorization, CancellationToken, ExecutionContext, HookKind, LifecyclePhase, Plan,
     PlannedDecision, PlannedOutcome, SecondaryFailure, planned_decision,
@@ -135,7 +135,7 @@ pub mod __internal {
     pub use coconsole_core::command::{
         AsyncCommand, AsyncInvoker, CommandDeclaration, ExecutionMode, SyncCommand, SyncInvoker,
     };
-    pub use coconsole_core::error::CommandError;
+    pub use coconsole_core::error::{CommandError, InvalidCustomCode};
     pub use coconsole_core::metadata::{
         CommandIdentity, CommandMetadata, CommandName, CommandSpellingCollision, FlagMode,
         FlagRules, InputKind, PublicInput, SchemaVersion, ShortFlag, Validation,

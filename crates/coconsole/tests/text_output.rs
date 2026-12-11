@@ -46,14 +46,20 @@ fn native_strings_are_newline_terminated_once_and_unit_or_status_stay_silent() {
         render(normalize_native_return(Box::new(()))),
         (ExitCode::SUCCESS, Vec::new(), Vec::new())
     );
+    // D25 (06.14): native ExitCode returns reduce to binary
+    // success/failure; nonzero codes become FAILURE, not their value.
     assert_eq!(
         render(normalize_native_return(Box::new(ExitCode::from(8)))),
-        (ExitCode::from(8), Vec::new(), Vec::new())
+        (ExitCode::FAILURE, Vec::new(), Vec::new())
     );
     let returned = Ok::<_, CommandError>(ExitCode::from(9));
     assert_eq!(
         render(normalize_native_return(Box::new(returned))),
-        (ExitCode::from(9), Vec::new(), Vec::new())
+        (ExitCode::FAILURE, Vec::new(), Vec::new())
+    );
+    assert_eq!(
+        render(normalize_native_return(Box::new(ExitCode::SUCCESS))),
+        (ExitCode::SUCCESS, Vec::new(), Vec::new())
     );
 }
 
@@ -84,7 +90,11 @@ fn classified_failures_and_unsupported_returns_use_only_stderr() {
             CommandError::invalid_usage("bad argument\n"),
             "bad argument\n",
         ),
-        (23, CommandError::custom(23, "rejected"), "rejected\n"),
+        (
+            23,
+            CommandError::custom(23, "rejected").unwrap(),
+            "rejected\n",
+        ),
     ] {
         let returned: Result<(), CommandError> = Err(failure);
         assert_eq!(
@@ -107,11 +117,12 @@ fn classified_failures_and_unsupported_returns_use_only_stderr() {
 }
 
 #[test]
-fn unrepresentable_custom_status_is_never_truncated() {
-    let result = CommandOutcome::Failure(CommandError::custom(256, "rejected"));
-    let error = render_text(result, &mut io::sink(), &mut io::sink()).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-    assert!(error.to_string().contains("256"));
+fn unrepresentable_custom_status_is_rejected_at_construction() {
+    // 06.14: the former late render-time rejection is now a
+    // construction-time typed rejection carrying the code.
+    let invalid = CommandError::custom(256, "rejected").unwrap_err();
+    assert_eq!(invalid.code(), 256);
+    assert_eq!(invalid.to_string(), "invalid custom exit code: 256");
 }
 
 #[test]

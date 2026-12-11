@@ -31,9 +31,11 @@ fn non_string_success_value_reaches_output_layer_unstringified() {
     // never stringified into text such as "7" or "Success".
     let preserved = preserve_erased_native_return(Box::new(ExitCode::from(7)) as Box<dyn Any>);
     assert_eq!(preserved, PreservedNative::Status(ExitCode::from(7)));
+    // Preservation keeps the typed status; rendering reduces it
+    // to binary success/failure (D25, 06.14).
     assert_eq!(
         render_preserved(preserve_erased_native_return(Box::new(ExitCode::from(7)))),
-        (ExitCode::from(7), Vec::new(), Vec::new())
+        (ExitCode::FAILURE, Vec::new(), Vec::new())
     );
 
     // The typed (non-erased) seam preserves the same way.
@@ -53,7 +55,7 @@ fn non_string_success_value_reaches_output_layer_unstringified() {
     .unwrap();
     let app = App::new("tool").commands(commands).unwrap();
     let outcome = app.try_run_with_args(["tool", "status-cmd"]);
-    assert_eq!(outcome.exit_code, ExitCode::from(7));
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
     assert_eq!(outcome.stdout, "");
     assert_eq!(outcome.stderr, "");
 }
@@ -272,7 +274,7 @@ fn native_string_termination_truth_table_in_text_mode() {
     );
     assert_eq!(
         render_preserved(ExitCode::from(8).preserved()),
-        (ExitCode::from(8), Vec::new(), Vec::new())
+        (ExitCode::FAILURE, Vec::new(), Vec::new())
     );
 
     // Preservation itself does not mutate the String value;

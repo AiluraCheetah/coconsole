@@ -46,7 +46,8 @@ pub fn after_fail() -> Result<(), CommandError> {
 #[finally]
 pub fn finally_fail() -> Result<(), CommandError> {
     record("finally_fail");
-    Err(CommandError::custom(7, "finally failed"))
+    Err(CommandError::custom(7, "finally failed")
+        .expect("7 is a valid custom code on every platform"))
 }
 
 // ---------------------------------------------------------------------------

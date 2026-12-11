@@ -60,17 +60,14 @@ pub fn render_text(
     render_text_with_secondary(result, &[], stdout, stderr)
 }
 
-/// Returns a portable exit status for a classified error, rejecting
-/// out-of-range custom statuses rather than truncating them.
-fn portable_exit_code(code: u16) -> io::Result<ExitCode> {
-    // Portable exit status (SPEC-17).
-    let code = u8::try_from(code).map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("unrepresentable portable exit status: {code}"),
-        )
-    })?;
-    Ok(ExitCode::from(code))
+/// Returns the process status for a classified error's code.
+///
+/// Standard codes are `1`/`2` and custom codes are validated at
+/// construction against the per-platform range (06.14, D24-D26),
+/// so every code a `CommandError` can carry is representable as a
+/// `u8`; no late rejection or collapse remains at rendering.
+fn validated_exit_code(code: u16) -> ExitCode {
+    ExitCode::from(u8::try_from(code).expect("error codes are validated at construction (06.14)"))
 }
 
 /// Lowercase label naming the phase a secondary failure came from.
@@ -212,9 +209,10 @@ impl From<OutputMode> for PipelineRendering {
 /// order dispatch produced them (after failures in reverse registration
 /// order, then finally failures in reverse registration order). When
 /// the primary outcome is not a failure (success or explicit exit) but
-/// secondaries exist, the first secondary fixes the process status. An
-/// out-of-range primary code is rejected only after every secondary has
-/// been reported, never before.
+/// secondaries exist, the first secondary fixes the process status. A
+/// native `ExitCode` explicit-exit status is reduced to binary
+/// success/failure here (06.14, D25); classified codes (standard or
+/// validated custom) keep their value.
 pub(crate) fn render_text_with_secondary(
     result: CommandOutcome<String>,
     secondary: &[SecondaryFailure],
@@ -243,9 +241,9 @@ pub(crate) fn render_text_with_secondary(
 /// secondaries no document exists and machine rendering is the text
 /// success rendering. Status precedence is unchanged: a primary
 /// failure keeps its code, otherwise the first secondary fixes it.
-/// An out-of-range code collapses to general failure after the
-/// document has been reported — never a second stderr line —
-/// because core custom codes are range-checked only in 06.14.
+/// Custom codes were validated at construction (06.14), so the
+/// status the document reports is the status the process returns:
+/// no post-document collapse and never a second stderr line.
 pub(crate) fn render_with_secondary_and_rendering(
     result: CommandOutcome<String>,
     secondary: &[SecondaryFailure],
@@ -265,36 +263,35 @@ pub(crate) fn render_with_secondary_and_rendering(
         let rendered = document.render_json();
         stderr.write_all(rendered.as_bytes())?;
         stderr.write_all(b"\n")?;
-        // Out-of-range codes collapse to general failure here, after
-        // the document: propagating the portable-code rejection as an
-        // io error would make the process caller write a second
-        // plain-text line to this same stderr, breaking the one
-        // parseable document (the captured path already resolves
-        // such an Err to FAILURE).
+        // Every code in the document was validated at construction
+        // (06.14), so the reported status is returned directly: no
+        // collapse, and no second stderr line can follow the one
+        // document.
         return Ok(match primary {
-            Some(error) => portable_exit_code(error.exit_code()).unwrap_or(ExitCode::FAILURE),
-            None => portable_exit_code(
+            Some(error) => validated_exit_code(error.exit_code()),
+            None => validated_exit_code(
                 secondary
                     .first()
                     .expect("machine document requires a failure or a secondary")
                     .error()
                     .exit_code(),
-            )
-            .unwrap_or(ExitCode::FAILURE),
+            ),
         });
     }
-    // Retain the conversion result until after secondary reporting: an
-    // out-of-range primary code must still reject, but only after every
-    // secondary failure has been reported on stderr.
     let mut code = match result {
         CommandOutcome::Success(text) => {
             stdout.write_all(text.as_bytes())?;
             Ok(ExitCode::SUCCESS)
         }
-        CommandOutcome::ExplicitExit(code) => Ok(code),
+        // Native ExitCode returns reduce to binary success/failure
+        // (06.14, D25) in both renderings; the conversion in the
+        // normalization stage already reduced preserved returns, and
+        // reducing again here keeps directly constructed explicit
+        // exits on the same rule.
+        CommandOutcome::ExplicitExit(code) => Ok(crate::native_return::binary_exit_code(code)),
         CommandOutcome::Failure(error) => {
             write_terminated_message(stderr, error.message())?;
-            portable_exit_code(error.exit_code())
+            Ok(validated_exit_code(error.exit_code()))
         }
     };
     for failure in secondary {
@@ -306,7 +303,7 @@ pub(crate) fn render_with_secondary_and_rendering(
         write_terminated_message(stderr, &line)?;
     }
     if !primary_is_failure && let Some(first) = secondary.first() {
-        code = portable_exit_code(first.error().exit_code());
+        code = Ok(validated_exit_code(first.error().exit_code()));
     }
     code
 }
