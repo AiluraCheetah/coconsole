@@ -250,7 +250,11 @@ impl HookSet {
     /// both the synchronous and asynchronous entry points. Asynchronous
     /// after/finally hooks would never run on the sync path anyway;
     /// asynchronous before hooks are dropped here instead of rejected
-    /// at dispatch.
+    /// at dispatch. The generated sync builder does not use this
+    /// conversion: async hooks reach sync dispatch, where before hooks
+    /// are rejected by name and secondary hooks are skipped by the
+    /// runner contract.
+    #[doc(hidden)]
     pub fn sync_only(self) -> Self {
         // The semantic for dropped asynchronous before hooks is decided in the DX4 issue.
         HookSet {

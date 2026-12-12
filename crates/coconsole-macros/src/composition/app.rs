@@ -133,7 +133,7 @@ fn expand_app(input: TokenStream) -> syn::Result<TokenStream2> {
         quote! {
             pub fn build_sync(
             ) -> Result<#facade::CommandApplication, #facade::CompositionError> {
-                build_inner(#facade::compose_hooks![#(#hooks),*]?.sync_only())
+                build_inner(#facade::compose_hooks![#(#hooks),*]?)
             }
         }
     } else {
