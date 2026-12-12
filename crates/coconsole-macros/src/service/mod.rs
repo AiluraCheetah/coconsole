@@ -66,9 +66,7 @@ pub(crate) fn expand(
     let service_identity_ty = result_success_type(&output).unwrap_or_else(|| output.clone());
 
     let facade = support::facade_path(name.span())?;
-    let raw = name.to_string();
-    let declared = raw.strip_prefix("r#").unwrap_or(&raw);
-    let service_name = syn::LitStr::new(declared, name.span());
+    let service_name = support::declared_name(&name);
     let gates = support::conditional_attrs(&function.attrs)?;
 
     let dep_entries = dep_entries(&deps, &facade);

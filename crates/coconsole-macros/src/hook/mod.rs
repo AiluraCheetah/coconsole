@@ -72,8 +72,7 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
     }
     let param_types: Vec<&Type> = params.iter().map(|parameter| &parameter.ty).collect();
 
-    let raw = name.to_string();
-    let declared = syn::LitStr::new(raw.strip_prefix("r#").unwrap_or(&raw), name.span());
+    let declared = support::declared_name(&name);
     let variant = format_ident!(
         "{}",
         match attribute {

@@ -25,6 +25,15 @@ pub(crate) struct FlagSpellings {
     pub(crate) help: Option<LitStr>,
 }
 
+/// Claims one option key, rejecting a second declaration at its path.
+fn claim(seen: &mut bool, pair: &syn::MetaNameValue, message: &str) -> Result<()> {
+    if *seen {
+        return Err(support::unsupported(&pair.path, message));
+    }
+    *seen = true;
+    Ok(())
+}
+
 /// Parse short, aliases, conflicts, requires, default and help from a marker.
 pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
     let mut spellings = FlagSpellings::default();
@@ -43,6 +52,7 @@ pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
             ));
         }
     };
+    let mut short_seen = false;
     let mut aliases_seen = false;
     let mut conflicts_seen = false;
     let mut requires_seen = false;
@@ -56,12 +66,11 @@ pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
             ));
         };
         if pair.path.is_ident("short") {
-            if spellings.short.is_some() {
-                return Err(support::unsupported(
-                    &pair.path,
-                    "short option declared more than once",
-                ));
-            }
+            claim(
+                &mut short_seen,
+                pair,
+                "short option declared more than once",
+            )?;
             let Expr::Lit(syn::ExprLit {
                 lit: Lit::Char(value),
                 ..
@@ -80,60 +89,39 @@ pub(crate) fn flag_spellings(marker: &Attribute) -> Result<FlagSpellings> {
             }
             spellings.short = Some(value.clone());
         } else if pair.path.is_ident("aliases") {
-            if aliases_seen {
-                return Err(support::unsupported(
-                    &pair.path,
-                    "flag aliases declared more than once",
-                ));
-            }
-            aliases_seen = true;
+            claim(
+                &mut aliases_seen,
+                pair,
+                "flag aliases declared more than once",
+            )?;
             spellings.aliases = lit_string_list(pair, "alias", "aliases")?;
         } else if pair.path.is_ident("conflicts") {
-            if conflicts_seen {
-                return Err(support::unsupported(
-                    &pair.path,
-                    "flag conflicts declared more than once",
-                ));
-            }
-            conflicts_seen = true;
+            claim(
+                &mut conflicts_seen,
+                pair,
+                "flag conflicts declared more than once",
+            )?;
             spellings.conflicts = lit_string_list(pair, "conflict", "conflicts")?;
         } else if pair.path.is_ident("requires") {
-            if requires_seen {
-                return Err(support::unsupported(
-                    &pair.path,
-                    "flag requirements declared more than once",
-                ));
-            }
-            requires_seen = true;
+            claim(
+                &mut requires_seen,
+                pair,
+                "flag requirements declared more than once",
+            )?;
             spellings.requires = lit_string_list(pair, "requirement", "requirements")?;
         } else if pair.path.is_ident("default") {
-            if default_seen {
-                return Err(support::unsupported(
-                    &pair.path,
-                    "flag default declared more than once",
-                ));
-            }
-            default_seen = true;
+            claim(
+                &mut default_seen,
+                pair,
+                "flag default declared more than once",
+            )?;
             spellings.default = Some(default_literal(pair)?);
         } else if pair.path.is_ident("help") {
-            if help_seen {
-                return Err(support::unsupported(
-                    &pair.path,
-                    "help option declared more than once",
-                ));
-            }
-            help_seen = true;
-            let Expr::Lit(syn::ExprLit {
-                lit: Lit::Str(value),
-                ..
-            }) = &pair.value
-            else {
-                return Err(support::unsupported(
-                    &pair.value,
-                    "help text must be a string literal",
-                ));
-            };
-            spellings.help = Some(value.clone());
+            claim(&mut help_seen, pair, "help option declared more than once")?;
+            spellings.help = Some(support::string_literal(
+                &pair.value,
+                "help text must be a string literal",
+            )?);
         } else {
             return Err(support::unsupported(
                 &pair.path,
@@ -177,23 +165,15 @@ fn lit_string_list(pair: &syn::MetaNameValue, singular: &str, plural: &str) -> R
     };
     let mut values = Vec::new();
     for item in &items.elems {
-        let Expr::Lit(syn::ExprLit {
-            lit: Lit::Str(value),
-            ..
-        }) = item
-        else {
-            return Err(support::unsupported(
-                item,
-                &format!("flag {singular} must be a string literal"),
-            ));
-        };
+        let value =
+            support::string_literal(item, &format!("flag {singular} must be a string literal"))?;
         if !valid_long_flag(&value.value()) {
             return Err(support::unsupported(
-                value,
+                &value,
                 &format!("flag {singular} must be lowercase kebab-case without leading dashes"),
             ));
         }
-        values.push(value.clone());
+        values.push(value);
     }
     Ok(values)
 }
@@ -216,6 +196,7 @@ pub(super) fn positional_help(marker: &Attribute) -> Result<Option<LitStr>> {
         }
     };
     let mut help = None;
+    let mut help_seen = false;
     for option in options {
         let Meta::NameValue(pair) = &option else {
             return Err(support::unsupported(
@@ -229,23 +210,11 @@ pub(super) fn positional_help(marker: &Attribute) -> Result<Option<LitStr>> {
                 "only 'help' is supported on #[arg]",
             ));
         }
-        if help.is_some() {
-            return Err(support::unsupported(
-                &pair.path,
-                "help option declared more than once",
-            ));
-        }
-        let Expr::Lit(syn::ExprLit {
-            lit: Lit::Str(value),
-            ..
-        }) = &pair.value
-        else {
-            return Err(support::unsupported(
-                &pair.value,
-                "help text must be a string literal",
-            ));
-        };
-        help = Some(value.clone());
+        claim(&mut help_seen, pair, "help option declared more than once")?;
+        help = Some(support::string_literal(
+            &pair.value,
+            "help text must be a string literal",
+        )?);
     }
     Ok(help)
 }

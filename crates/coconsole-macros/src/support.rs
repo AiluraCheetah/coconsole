@@ -4,7 +4,8 @@ use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
-    Attribute, Error, Ident, Meta, Path, Result, Token, Type, parse::Parser, punctuated::Punctuated,
+    Attribute, Error, Expr, GenericArgument, Ident, Lit, LitStr, Meta, Path, PathArguments, Result,
+    Token, Type, TypePath, parse::Parser, punctuated::Punctuated,
 };
 
 /// Parses comma-separated Rust metadata without assigning command semantics.
@@ -57,6 +58,58 @@ pub(crate) fn ungroup(mut ty: &Type) -> &Type {
             _ => return ty,
         };
     }
+}
+
+/// Returns the type path when `ty` spells one of `spellings` exactly
+/// (segment-for-segment, no qualified self type).
+pub(crate) fn spelled_path<'a>(ty: &'a Type, spellings: &[&[&str]]) -> Option<&'a TypePath> {
+    let Type::Path(path) = ungroup(ty) else {
+        return None;
+    };
+    if path.qself.is_some() {
+        return None;
+    }
+    let segments = &path.path.segments;
+    spellings
+        .iter()
+        .any(|spelling| {
+            segments.len() == spelling.len()
+                && segments
+                    .iter()
+                    .zip(spelling.iter())
+                    .all(|(segment, name)| segment.ident == *name)
+        })
+        .then_some(path)
+}
+
+/// Returns the sole type argument of a spelled generic path
+/// (`Option<T>`, `Vec<T>`, ...), when it has exactly one.
+pub(crate) fn single_argument<'a>(ty: &'a Type, spellings: &[&[&str]]) -> Option<&'a Type> {
+    let path = spelled_path(ty, spellings)?;
+    let PathArguments::AngleBracketed(arguments) = &path.path.segments.last()?.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        GenericArgument::Type(inner) if arguments.args.len() == 1 => Some(inner),
+        _ => None,
+    }
+}
+
+/// Extracts a string literal, or an error at `expr` with `message`.
+pub(crate) fn string_literal(expr: &Expr, message: &str) -> Result<LitStr> {
+    if let Expr::Lit(literal) = expr
+        && let Lit::Str(value) = &literal.lit
+    {
+        Ok(value.clone())
+    } else {
+        Err(unsupported(expr, message))
+    }
+}
+
+/// The declared identity of `ident` as a string literal (raw prefix stripped).
+pub(crate) fn declared_name(ident: &Ident) -> LitStr {
+    let raw = ident.to_string();
+    LitStr::new(raw.strip_prefix("r#").unwrap_or(&raw), ident.span())
 }
 
 /// Fresh `__coconsole_<name>` local at mixed site, so generated locals cannot capture or collide with user identifiers.

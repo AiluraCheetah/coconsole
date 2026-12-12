@@ -17,20 +17,19 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
         let Some(marker) = parameter.marker else {
             continue;
         };
-        let raw = parameter.name.to_string();
-        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
+        let declared = support::declared_name(parameter.name);
         let (spelling, kind, help, duplicate) = match parameter.source {
             signature::Source::Positional => {
                 let help = positional_help(marker)?;
                 (
-                    declared.to_owned(),
+                    declared.value(),
                     Kind::Positional,
                     help,
                     "duplicate positional argument name",
                 )
             }
             signature::Source::Flag => {
-                let spelling = declared.replace('_', "-");
+                let spelling = declared.value().replace('_', "-");
                 if !valid_long_flag(&spelling) {
                     return Err(support::unsupported(
                         parameter.name,
@@ -90,7 +89,7 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
                         "use bare #[args] for an explicit argument group",
                     ));
                 }
-                (declared.to_owned(), Kind::Group, None, "")
+                (declared.value(), Kind::Group, None, "")
             }
             signature::Source::Injected
             | signature::Source::Globals

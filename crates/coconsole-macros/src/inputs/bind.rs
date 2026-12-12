@@ -2,11 +2,22 @@
 
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
-use syn::{Ident, Path, spanned::Spanned};
+use syn::{Ident, Path, Type, spanned::Spanned};
 
 use super::metadata_gen::metadata_entry;
 use super::{Input, Kind, option_argument, repeatable_element};
 use crate::support::fresh_local;
+
+/// The trailing-positionals rejection shared by both binders.
+fn too_many_positionals(values: &Ident, facade: &Path) -> TokenStream {
+    quote! {
+        if #values.next().is_some() {
+            return ::core::result::Result::Err(
+                #facade::__internal::CommandError::invalid_usage("too many positional arguments"),
+            );
+        }
+    }
+}
 
 pub(crate) fn positional_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     let inputs: Vec<_> = inputs
@@ -21,6 +32,7 @@ pub(crate) fn positional_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStr
     let read = inputs
         .iter()
         .map(|input| bind_value(input, facade, &values, &values));
+    let too_many = too_many_positionals(&values, facade);
 
     quote! {
         #[doc(hidden)]
@@ -30,11 +42,7 @@ pub(crate) fn positional_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStr
         ) -> ::core::result::Result<(#(#types,)*), #facade::__internal::CommandError> {
             let mut #values = ::core::iter::IntoIterator::into_iter(#values);
             let parsed = (#(#read,)*);
-            if #values.next().is_some() {
-                return ::core::result::Result::Err(
-                    #facade::__internal::CommandError::invalid_usage("too many positional arguments"),
-                );
-            }
+            #too_many
             ::core::result::Result::Ok(parsed)
         }
     }
@@ -91,45 +99,46 @@ pub(crate) fn bind_value(
             switch: false,
             default,
             ..
-        } if repeatable_element(ty).is_some() => {
-            let element = repeatable_element(ty).expect("repeatable element checked above");
-            match (option_argument(ty), default) {
-                (Some(_), Some(default)) => quote_spanned!(span=>
-                    ::core::option::Option::Some(
-                        #facade::__internal::defaulted_repeatable_flag::<#element>(#name, #default, #flags(#name))?
-                    )
+        } => {
+            // One table for repeatable and single flags: the element
+            // type and the three callee names are the only differences.
+            // A defaulted `Option` keeps the `?` inside `Some(...)`.
+            let (generic, defaulted, optional, plain): (&Type, &str, &str, &str) =
+                match repeatable_element(ty) {
+                    Some(element) => (
+                        element,
+                        "defaulted_repeatable_flag",
+                        "optional_repeatable_flag",
+                        "repeatable_flag",
+                    ),
+                    None => (
+                        option_argument(ty).unwrap_or(ty),
+                        "defaulted_flag",
+                        "optional_flag",
+                        "required_flag",
+                    ),
+                };
+            let wrap_some = option_argument(ty).is_some() && default.is_some();
+            let defaulted = format_ident!("{defaulted}");
+            let optional = format_ident!("{optional}");
+            let plain = format_ident!("{plain}");
+            let flag_call = match default {
+                Some(default) => quote_spanned!(span=>
+                    #facade::__internal::#defaulted::<#generic>(#name, #default, #flags(#name))?
                 ),
-                (Some(_), None) => quote_spanned!(span=>
-                    #facade::__internal::optional_repeatable_flag::<#element>(#name, #flags(#name))?
+                None if option_argument(ty).is_some() => quote_spanned!(span=>
+                    #facade::__internal::#optional::<#generic>(#name, #flags(#name))?
                 ),
-                (None, Some(default)) => quote_spanned!(span=>
-                    #facade::__internal::defaulted_repeatable_flag::<#element>(#name, #default, #flags(#name))?
+                None => quote_spanned!(span=>
+                    #facade::__internal::#plain::<#generic>(#name, #flags(#name))?
                 ),
-                (None, None) => quote_spanned!(span=>
-                    #facade::__internal::repeatable_flag::<#element>(#name, #flags(#name))?
-                ),
+            };
+            if wrap_some {
+                quote_spanned!(span=> ::core::option::Option::Some(#flag_call))
+            } else {
+                flag_call
             }
         }
-        Kind::Flag {
-            switch: false,
-            default,
-            ..
-        } => match (option_argument(ty), default) {
-            (Some(inner), Some(default)) => quote_spanned!(span=>
-                ::core::option::Option::Some(
-                    #facade::__internal::defaulted_flag::<#inner>(#name, #default, #flags(#name))?
-                )
-            ),
-            (Some(inner), None) => quote_spanned!(span=>
-                #facade::__internal::optional_flag::<#inner>(#name, #flags(#name))?
-            ),
-            (None, Some(default)) => quote_spanned!(span=>
-                #facade::__internal::defaulted_flag::<#ty>(#name, #default, #flags(#name))?
-            ),
-            (None, None) => quote_spanned!(span=>
-                #facade::__internal::required_flag::<#ty>(#name, #flags(#name))?
-            ),
-        },
         Kind::Group => {
             quote_spanned!(span=> #facade::__internal::ArgumentGroup::<#ty>::bind(
                 &<#ty>::__COCONSOLE_ARGS, &mut #pos, &mut #flags
@@ -171,6 +180,7 @@ pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     let read = inputs
         .iter()
         .map(|input| bind_value(input, facade, &pos, &flags));
+    let too_many = too_many_positionals(&pos, facade);
     quote! {
         #[doc(hidden)]
         pub fn __parse_inputs<'__coconsole>(
@@ -182,11 +192,7 @@ pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
             let mut #pos = ::core::iter::IntoIterator::into_iter(#pos);
             #check
             let parsed = (#(#read,)*);
-            if #pos.next().is_some() {
-                return ::core::result::Result::Err(
-                    #facade::__internal::CommandError::invalid_usage("too many positional arguments"),
-                );
-            }
+            #too_many
             ::core::result::Result::Ok(parsed)
         }
     }

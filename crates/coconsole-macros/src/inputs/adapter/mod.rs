@@ -7,6 +7,7 @@ use syn::{Ident, LitStr, Path, Result};
 use super::{Input, Kind, fresh_local, has_group};
 use crate::service::{DepOwnership, dependency_kind, shared_assertion};
 use crate::signature;
+use crate::support;
 
 /// Sync invocation adapter; empty for async handlers.
 pub(crate) fn sync_adapter(
@@ -57,9 +58,7 @@ fn adapter_impl(
         let local = fresh_local(&format!("injected_{index}"));
         injected_locals.push(Some(local.clone()));
         let (kind, service_ty, ownership) = dependency_kind(parameter.ty)?;
-        let raw = parameter.name.to_string();
-        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
-        let dep_name = LitStr::new(declared, parameter.name.span());
+        let dep_name = support::declared_name(parameter.name);
         handler_roots.push(dep_name.clone());
         if ownership == DepOwnership::Shared {
             assertions.push(shared_assertion(parameter.ty, kind, &service_ty));
@@ -133,11 +132,7 @@ fn adapter_impl(
         })
         .collect::<Vec<_>>();
 
-    let handler_raw = handler.to_string();
-    let handler_name = LitStr::new(
-        handler_raw.strip_prefix("r#").unwrap_or(&handler_raw),
-        handler.span(),
-    );
+    let handler_name = support::declared_name(handler);
     let sync_precheck = crate::service::resolve::sync_precheck(
         facade,
         &services,

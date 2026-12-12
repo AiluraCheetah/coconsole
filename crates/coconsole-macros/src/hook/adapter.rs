@@ -7,6 +7,7 @@ use syn::{Ident, LitStr, Path};
 use super::analyze::HookParameter;
 use crate::inputs;
 use crate::service::{DepOwnership, dependency_kind, shared_assertion};
+use crate::support;
 
 /// Generates the erased adapter for one hook. A `#[cancellation]`
 /// parameter receives a clone of the adapter's token argument and
@@ -43,9 +44,7 @@ pub(super) fn adapter(
         let local = inputs::fresh_local(&format!("injected_{index}"));
         locals.push(quote!(#local));
         let (kind, service_ty, ownership) = dependency_kind(full_ty)?;
-        let raw = param_name.to_string();
-        let declared = raw.strip_prefix("r#").unwrap_or(&raw);
-        let dep_name = LitStr::new(declared, param_name.span());
+        let dep_name = support::declared_name(param_name);
         roots.push(dep_name.clone());
         if ownership == DepOwnership::Shared {
             assertions.push(shared_assertion(full_ty, kind, &service_ty));

@@ -26,9 +26,9 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
     let public_inputs = inputs::collect(&analysis.parameters)?;
 
     // The authored Rust identity is preserved even when the CLI spelling is explicit.
-    let raw = name.to_string();
-    let declared = raw.strip_prefix("r#").unwrap_or(&raw);
-    let parts = declared.split('_');
+    let declared = support::declared_name(name);
+    let declared_value = declared.value();
+    let parts = declared_value.split('_');
     if options.name.is_none()
         && !parts.clone().all(|part| {
             !part.is_empty()
@@ -43,7 +43,6 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
         ));
     }
     let effective = LitStr::new(&parts.collect::<Vec<_>>().join("-"), name.span());
-    let declared = LitStr::new(declared, name.span());
     let annotation = match options.name {
         Some(name) => quote!(::core::option::Option::Some(CommandName::new(#name))),
         None => quote!(::core::option::Option::None),

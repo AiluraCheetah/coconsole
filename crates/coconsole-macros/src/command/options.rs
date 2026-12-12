@@ -36,7 +36,7 @@ impl Naming {
                         "duplicate command name option",
                     ));
                 }
-                naming.name = Some(string_literal(
+                naming.name = Some(support::string_literal(
                     &option.value,
                     "command name must be a string literal",
                 )?);
@@ -57,7 +57,9 @@ impl Naming {
                     array
                         .elems
                         .iter()
-                        .map(|expr| string_literal(expr, "command alias must be a string literal"))
+                        .map(|expr| {
+                            support::string_literal(expr, "command alias must be a string literal")
+                        })
                         .collect::<Result<_>>()?,
                 );
             } else if option.path.is_ident("machine") {
@@ -103,16 +105,6 @@ pub(super) fn parse_machine_disabled(value: &Expr) -> Result<bool> {
     ))
 }
 
-pub(super) fn string_literal(expr: &Expr, message: &str) -> Result<LitStr> {
-    if let Expr::Lit(literal) = expr
-        && let Lit::Str(value) = &literal.lit
-    {
-        Ok(value.clone())
-    } else {
-        Err(support::unsupported(expr, message))
-    }
-}
-
 pub(super) struct ReuseOptions {
     pub(super) reuse: Path,
     pub(super) name: LitStr,
@@ -150,7 +142,7 @@ pub(super) fn parse_reuse(args: TokenStream, ident: &Ident) -> Result<ReuseOptio
             }
             reuse = Some(path.path);
         } else if option.path.is_ident("name") && name.is_none() {
-            name = Some(string_literal(
+            name = Some(support::string_literal(
                 &option.value,
                 "command name must be a string literal",
             )?);
