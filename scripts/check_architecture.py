@@ -129,6 +129,27 @@ def fitness_errors(root, packages):
                     f"QA-only crate {dep['name']} must not be a normal/build "
                     f"dependency of {package['name']} (dev-dependencies only)"
                 )
+    # No unwrap() in production code (expect() with an established
+    # invariant is the sanctioned alternative; see the coding
+    # standard). Clippy's unwrap_used cannot express this split
+    # cleanly because integration-test helpers sit outside #[test]
+    # functions, so the checker scans production heads directly,
+    # skipping doc-comment lines (examples may unwrap) and stopping
+    # at the first #[cfg(test)] module (the workspace convention).
+    for path in sorted((root / "crates").glob("*/src/**/*.rs")):
+        if path.name == "tests.rs" or "tests" in path.parts:
+            continue
+        for line in path.read_text().splitlines():
+            if line.lstrip().startswith("#[cfg(test)]"):
+                break
+            if line.lstrip().startswith("//"):
+                continue
+            if ".unwrap()" in line:
+                errors.append(
+                    f"Production source {path.relative_to(root)} uses unwrap(); "
+                    "propagate the error or use expect() with an established invariant"
+                )
+                break
     return errors
 
 

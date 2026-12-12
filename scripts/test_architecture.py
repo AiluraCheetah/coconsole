@@ -130,25 +130,41 @@ class ArchitectureTests(unittest.TestCase):
             self.assertTrue(all("imports coconsole_core directly" in e for e in errors))
 
     def test_fitness_functions(self):
-        # Strata owns the text forbids and the normal-edge QA ban
-        # (strata.toml deny_normal); the checker retains build-kind QA bans.
+        # Strata owns the text forbids and the normal-edge QA ban is
+        # split: checker owns normal/build QA deps and the prod unwrap scan.
+        import tempfile
         from pathlib import Path
 
-        packages = workspace()
-        packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph", "build"))
-        errors = guard.fitness_errors(Path("."), packages.values())
-        self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "crates" / "coconsole" / "src"
+            src.mkdir(parents=True)
+            prod = src / "x.rs"
+            prod.write_text("pub fn f() {}\n")
 
-        packages = workspace()
-        packages[guard.CONTAINER]["dependencies"].append(dependency("proptest", "dev"))
-        self.assertEqual([], guard.fitness_errors(Path("."), packages.values()))
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph", "build"))
+            errors = guard.fitness_errors(root, packages.values())
+            self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
 
-        # Normal-kind QA bans stay in the checker: strata's allow lists
-        # judge workspace crates, not external QA crates.
-        packages = workspace()
-        packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph"))
-        errors = guard.fitness_errors(Path("."), packages.values())
-        self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("proptest", "dev"))
+            self.assertEqual([], guard.fitness_errors(root, packages.values()))
+
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph"))
+            errors = guard.fitness_errors(root, packages.values())
+            self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
+
+            # unwrap() in production heads is flagged; doc examples and
+            # cfg(test) tails are exempt.
+            prod.write_text("/// let x = thing.unwrap();\npub fn f() { let _ = thing.unwrap(); }\n")
+            errors = guard.fitness_errors(root, workspace().values())
+            self.assertTrue(any("uses unwrap()" in e for e in errors))
+            prod.write_text(
+                "pub fn f() {}\n#[cfg(test)]\nmod tests { fn t() { let _ = thing.unwrap(); } }\n"
+            )
+            self.assertEqual([], guard.fitness_errors(root, workspace().values()))
 
     def test_strata_allowlist_matches_checker(self):
         # The edge matrix lives in two places by design (strata.toml for
