@@ -14,7 +14,7 @@ decision exists. It is not a prototype report.
 
 ## Accepted baseline
 
-The initial 26 IDs match the original register; subsequent decisions extend it (ADR-29 records the 06.15 caller-flag cell under ADR-16; ADR-28 is reserved by the approved Stage 08 test-standardization design). “Accepted” is a design status, not an
+The initial 26 IDs match the original register; subsequent decisions extend it (ADR-29 records the 06.15 caller-flag cell under ADR-16; the Stage 08 isolation inventory is proposed as ADR-30 below — the design's earlier ADR-28 reservation was taken by the machine-error proposal). “Accepted” is a design status, not an
 assertion of implementation, compilation, test, or benchmark results.
 
 | ID | Decision | Status | Requirement |
@@ -53,3 +53,4 @@ assertion of implementation, compilation, test, or benchmark results.
 | ID | Decision | Status | Requirement |
 | --- | --- | --- | --- |
 | [ADR-28](ADR-28.md) | Structured machine error document | Proposed | [SPEC-17](../specifications/runtime-and-io.md#spec-17) |
+| [ADR-30](ADR-30.md) | Test global-state isolation inventory | Proposed | [SPEC-24](../specifications/quality-and-packaging.md#spec-24) |

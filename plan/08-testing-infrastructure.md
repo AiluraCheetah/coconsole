@@ -8,7 +8,11 @@ Provide consumer-facing testing tools, distinct from internal framework tests.
 
 ## Dependencies and constraints
 
-01.13; relevant 03–07 slices. Crate: coconsole-testing. Framework tests required from first implementation commit.
+01.13 evidence reconciled at 01.16; per-substage slice map and gates in
+[the test-standardization design](../docs/designs/standardizing-tests-and-stage-08-testing-tools.md)
+(Unit 7). Crate: coconsole-testing (experimental until its freeze rule
+passes). Framework tests exist and pass independently of this crate
+from the first implementation commit (Layer A, Stage 00.08).
 
 See [approved decisions](../references/decisions.md) and [master plan](README.md). Dependency notes are planning guidance, not existing GitHub issue links.
 

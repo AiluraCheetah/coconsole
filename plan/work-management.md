@@ -17,7 +17,7 @@ Purpose; scope and non-goals; architecture and source references; dependencies; 
 
 | Area | Requirement |
 | --- | --- |
-| Testing | Every new behavior is covered; macro positive/negative tests where relevant |
+| Testing | Every new behavior is covered; macro positive/negative tests where relevant; tests use the per-crate support module — no new lock, counter, or build/reset helper is redeclared in a test file (enforced by `scripts/check_test_organization.py`) |
 | Documentation | Public contracts documented; examples compiled |
 | Architecture | Crate boundaries and declarative-only component API respected |
 | Performance | Measure cost of abstractions and regressions against comparable baselines |

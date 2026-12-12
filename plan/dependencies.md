@@ -12,6 +12,7 @@ graph TD
   S04 --> S05
   S02 --> S06[06 I/O]
   S01 --> S07[07 Config]
+  S01 --> S08[08 Test tooling]
   S04 --> S07
   S05 --> S08[08 Test tooling]
   S06 --> S08
@@ -31,7 +32,7 @@ graph TD
 - Async DI (04.12–04.16) and optional async execution (05.03–05.05, 05.15) require coordinated integration, with one owner per shared contract and no circular issue blockers.
 - Core I/O/result contracts are implemented early; final lifecycle/output integration (05.19, 06.18) is coordinated, with output finalization resolved before successful output is promised.
 - Config loader and persistence proceed independently after their POCs; only injection requires the DI integration.
-- Test utilities begin with minimal app execution. Framework tests exist throughout, independently of stage 08.
+- Test utilities begin with minimal app execution. Framework tests exist throughout, independently of stage 08. Arrows above are stage-level only: S08 edges gate Layer B (consumer testing tools) slices; Layer A test organization is a continuous Stage 00.08 responsibility and is not gated on S08.
 - Human help, examples, agent metadata design and performance measurement begin with their relevant implementation, not at the end.
 
 ## Mandatory stage consolidation
