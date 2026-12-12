@@ -28,6 +28,7 @@ name: QA
       - "**/Cargo.toml"
       - "**/Cargo.lock"
       - "rust-toolchain.toml"
+      - "ucache.toml"
       - "scripts/**"
       - "deny.toml"
       - ".github/workflows/**"
@@ -54,18 +55,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-tools
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ runner.os }}-cargo-qa-hack-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-qa-hack-
+          config: ucache.toml
+          cache: qa-tool-hack
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-deps
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-target
+        with:
+          config: ucache.toml
+          cache: qa-target-hack
+          version: v0.1.0
       - name: Install cargo-hack (pinned)
         run: |
           if ! cargo hack --version 2>/dev/null | grep -q 'cargo-hack 0.6.48'; then
@@ -76,16 +83,24 @@ jobs:
       - name: Feature powerset depth 2 (scheduled/dispatch only)
         if: ${{ github.event_name != 'pull_request' }}
         run: cargo hack check -p coconsole --feature-powerset --depth 2 --locked
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-tools.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: qa-tool-hack
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-deps.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-target.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-target-hack
+          version: v0.1.0
 
   dependency-policy:
     name: Dependency policy (cargo-deny)
@@ -95,18 +110,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: deny-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-tools
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            ~/.cargo/advisory-dbs
-          key: ${{ runner.os }}-cargo-deny-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'deny.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-deny-
+          config: ucache.toml
+          cache: qa-tool-deny
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-deps
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
       - name: Install cargo-deny (pinned)
         run: |
           if ! cargo deny --version 2>/dev/null | grep -q 'cargo-deny 0.22.3'; then
@@ -114,16 +129,18 @@ jobs:
           fi
       - name: Check advisories, licenses, bans, and sources
         run: cargo deny check
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.deny-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-tools.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            ~/.cargo/advisory-dbs
-          key: ${{ steps.deny-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: qa-tool-deny
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-deps.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
 
   strata:
     name: Architecture strata
@@ -133,35 +150,50 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-tools
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ runner.os }}-cargo-qa-strata-0.5.2-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-qa-strata-
+          config: ucache.toml
+          cache: qa-tool-strata
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-deps
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-target
+        with:
+          config: ucache.toml
+          cache: qa-target-strata
+          version: v0.1.0
       # cargo-strata prints no --version, so its pin rides in the
-      # cache key above: a pin bump misses the key and reinstalls.
+      # qa-tool-strata entry above (key + internal-tools fingerprint):
+      # a pin bump misses the entry and reinstalls.
       - name: Install cargo-strata (pinned by tools/internal-tools)
-        if: ${{ steps.cargo-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.ucache-tools.outputs.cache-hit != 'true' }}
         run: cargo install --locked cargo-strata --version =0.5.2
       - name: Check crate, module, and source rules
         run: cargo strata check
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-tools.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: qa-tool-strata
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-deps.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-target.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-target-strata
+          version: v0.1.0
 
   nextest:
     name: Nextest run
@@ -172,18 +204,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-tools
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ runner.os }}-cargo-qa-nextest-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-qa-nextest-
+          config: ucache.toml
+          cache: qa-tool-nextest
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-deps
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-target
+        with:
+          config: ucache.toml
+          cache: qa-target-nextest
+          version: v0.1.0
       - name: Install cargo-nextest (pinned)
         run: |
           if ! cargo nextest --version 2>/dev/null | grep -q 'cargo-nextest 0.9.152'; then
@@ -193,16 +231,24 @@ jobs:
         run: cargo nextest run --workspace --locked
       - name: Run doctests (nextest does not execute them)
         run: cargo test --doc --workspace --locked
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-tools.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: qa-tool-nextest
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-deps.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-target.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-target-nextest
+          version: v0.1.0
 
   coverage:
     name: Coverage baseline (informational)
@@ -213,18 +259,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-tools
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ runner.os }}-cargo-qa-cov-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-qa-cov-
+          config: ucache.toml
+          cache: qa-tool-llvm-cov
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-deps
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-target
+        with:
+          config: ucache.toml
+          cache: qa-target-cov
+          version: v0.1.0
       - name: Install cargo-llvm-cov (pinned)
         run: |
           if ! cargo llvm-cov --version 2>/dev/null | grep -q 'cargo-llvm-cov 0.9.4'; then
@@ -249,16 +301,24 @@ jobs:
           name: coverage-lcov
           path: coverage.lcov
           if-no-files-found: ignore
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-tools.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: qa-tool-llvm-cov
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-deps.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-target.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-target-cov
+          version: v0.1.0
 
   mutants:
     name: Mutation baseline (informational)
@@ -272,18 +332,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-tools
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ runner.os }}-cargo-qa-mutants-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-qa-mutants-
+          config: ucache.toml
+          cache: qa-tool-mutants
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-deps
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-target
+        with:
+          config: ucache.toml
+          cache: qa-target-mutants
+          version: v0.1.0
       - name: Install cargo-mutants (pinned by tools/internal-tools)
         run: |
           if ! cargo mutants --version 2>/dev/null | grep -q 'cargo-mutants 27.1.0'; then
@@ -293,16 +359,24 @@ jobs:
         run: cargo mutants -p coconsole-core --file crates/coconsole-core/src/error.rs --timeout 120
       - name: Mutate container registration errors
         run: cargo mutants -p coconsole-container --file crates/coconsole-container/src/registry/errors.rs --timeout 120
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ !cancelled() && steps.cargo-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ !cancelled() && steps.ucache-tools.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            ~/.cargo/bin
-            target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: qa-tool-mutants
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ !cancelled() && steps.ucache-deps.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ !cancelled() && steps.ucache-target.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-target-mutants
+          version: v0.1.0
 
   proptest-extended:
     name: Property tests (extended cases)
@@ -315,5 +389,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-deps
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache-target
+        with:
+          config: ucache.toml
+          cache: qa-target-proptest
+          version: v0.1.0
       - name: Run graph properties with extended cases
         run: cargo test -p coconsole-container --locked --test graph_properties
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-deps.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-deps
+          version: v0.1.0
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache-target.outputs.cache-hit != 'true' }}
+        with:
+          config: ucache.toml
+          cache: qa-target-proptest
+          version: v0.1.0
