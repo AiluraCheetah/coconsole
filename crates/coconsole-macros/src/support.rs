@@ -221,4 +221,19 @@ mod tests {
         let reference: Type = syn::parse_str("&bool").expect("reference type");
         assert_eq!(ungroup(&reference).to_token_stream().to_string(), "& bool");
     }
+
+    #[test]
+    fn parse_options_rejects_malformed_metadata() {
+        let tokens: TokenStream = "a = ,".parse().expect("tokens");
+        assert!(super::parse_options(tokens).is_err());
+        let tokens: TokenStream = "a, b = 1".parse().expect("tokens");
+        assert_eq!(super::parse_options(tokens).expect("options").len(), 2);
+    }
+
+    #[test]
+    fn unsupported_carries_the_given_message() {
+        let ty: Type = syn::parse_str("u32").expect("type");
+        let err = super::unsupported(&ty, "custom diagnostic");
+        assert_eq!(err.to_string(), "custom diagnostic");
+    }
 }

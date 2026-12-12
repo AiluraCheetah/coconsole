@@ -229,3 +229,186 @@ pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {
         _ => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use quote::ToTokens as _;
+    use syn::{Attribute, ItemFn, Signature};
+
+    use super::{
+        Analysis, Mode, Return, Source, analyze, input_marker, is_cancellation_token_type,
+        require_explicit_type,
+    };
+
+    fn signature(source: &str) -> Signature {
+        syn::parse_str::<ItemFn>(source).expect("fixture fn").sig
+    }
+
+    fn with_analysis<R>(source: &str, check: impl FnOnce(&Analysis<'_>) -> R) -> R {
+        let signature = signature(source);
+        let analysis = analyze(&signature).expect("analysis");
+        check(&analysis)
+    }
+
+    fn analyze_err(source: &str) -> String {
+        match analyze(&signature(source)) {
+            Ok(_) => panic!("expected rejection for {source}"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn modes_outputs_and_sources() {
+        with_analysis(
+            "fn handler(#[arg] count: u32, #[flag] verbose: bool, config: Config, #[globals] globals: FlagGroup, #[cancellation] token: CancellationToken) -> u32 {}",
+            |analysis| {
+                assert_eq!(analysis.mode, Mode::Sync);
+                let sources: Vec<String> = analysis
+                    .parameters
+                    .iter()
+                    .map(|parameter| format!("{:?}", parameter.source))
+                    .collect();
+                assert_eq!(
+                    sources,
+                    ["Positional", "Flag", "Injected", "Globals", "Cancellation"]
+                );
+                let names: Vec<String> = analysis
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.name.to_string())
+                    .collect();
+                assert_eq!(names, ["count", "verbose", "config", "globals", "token"]);
+                match &analysis.output {
+                    Return::Declared(ty) => {
+                        assert_eq!(ty.to_token_stream().to_string(), "u32")
+                    }
+                    Return::ImplicitUnit => panic!("expected a declared return"),
+                }
+            },
+        );
+
+        with_analysis("async fn handler() {}", |analysis| {
+            assert_eq!(analysis.mode, Mode::Async);
+            assert!(matches!(analysis.output, Return::ImplicitUnit));
+            assert!(analysis.parameters.is_empty());
+        });
+    }
+
+    #[test]
+    fn analyze_rejects_unsupported_shapes() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "unsafe fn handler() {}",
+                "command handlers cannot be unsafe",
+            ),
+            (
+                "fn handler<T>() {}",
+                "command handlers cannot declare generic parameters",
+            ),
+            (
+                "fn handler() where u32: Sized {}",
+                "command handlers cannot have a where clause",
+            ),
+            (
+                "fn handler((a, b): (u32, u32)) {}",
+                "use a named command parameter without destructuring",
+            ),
+            (
+                "fn handler(ref a: u32) {}",
+                "use a plain or mutable parameter name",
+            ),
+            (
+                "fn handler(#[arg] #[flag] a: u32) {}",
+                "use only one input marker per command parameter",
+            ),
+            (
+                "fn handler(#[globals] a: A, #[globals] b: B) {}",
+                "declare only one #[globals] parameter",
+            ),
+            (
+                "fn handler(#[cancellation] a: CancellationToken, #[cancellation] b: CancellationToken) {}",
+                "declare only one #[cancellation] parameter",
+            ),
+            (
+                "fn handler(#[cancellation] token: u32) {}",
+                "the #[cancellation] parameter must be a CancellationToken",
+            ),
+            (
+                "fn handler(#[cancellation(x)] token: CancellationToken) {}",
+                "use bare #[cancellation] for the invocation cancellation token",
+            ),
+            (
+                "fn handler(#[globals(x)] globals: FlagGroup) {}",
+                "use bare #[globals] for the application flag group",
+            ),
+            (
+                "fn handler(a: &u32) {}",
+                "borrowed command injection is unsupported; use an owned service type",
+            ),
+            (
+                "fn handler(a: impl Sized) {}",
+                "command signatures need an explicit type; opaque, inferred and macro types are unsupported",
+            ),
+            (
+                "fn handler() -> impl Sized {}",
+                "command signatures need an explicit type; opaque, inferred and macro types are unsupported",
+            ),
+        ];
+        for (source, expected) in cases {
+            let err = analyze_err(source);
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
+
+    #[test]
+    fn input_marker_defaults_to_injected() {
+        let function: ItemFn =
+            syn::parse_str("fn handler(#[doc = \"note\"] a: u32) {}").expect("fixture fn");
+        let syn::FnArg::Typed(typed) = &function.sig.inputs[0] else {
+            panic!("typed parameter");
+        };
+        let (source, marker) = input_marker(&typed.attrs, "thing").expect("marker");
+        assert_eq!(source, Source::Injected);
+        assert!(marker.is_none());
+
+        let attrs: &[Attribute] = &[];
+        let (source, marker) = input_marker(attrs, "thing").expect("marker");
+        assert_eq!(source, Source::Injected);
+        assert!(marker.is_none());
+    }
+
+    #[test]
+    fn cancellation_token_type_uses_final_segment_only() {
+        for source in [
+            "CancellationToken",
+            "crate::CancellationToken",
+            "(CancellationToken)",
+        ] {
+            let ty: syn::Type = syn::parse_str(source).expect("fixture type");
+            assert!(is_cancellation_token_type(&ty), "{source}");
+        }
+        for source in ["u32", "Vec<CancellationToken>", "MyCancellationToken"] {
+            let ty: syn::Type = syn::parse_str(source).expect("fixture type");
+            assert!(!is_cancellation_token_type(&ty), "{source}");
+        }
+    }
+
+    #[test]
+    fn shallow_explicit_check_rejects_only_top_level_opaque() {
+        // The shallow check is deliberately top-level only: nested
+        // `impl` under a named path passes here (the deep
+        // `type_check` recursion serves services/hooks instead).
+        for source in ["Vec<impl Sized>", "u32", "(bool)"] {
+            let ty: syn::Type = syn::parse_str(source).expect("fixture type");
+            assert!(require_explicit_type(&ty).is_ok(), "{source}");
+        }
+        for source in ["impl Sized", "_"] {
+            let ty: syn::Type = syn::parse_str(source).expect("fixture type");
+            let err = require_explicit_type(&ty).expect_err("opaque type");
+            assert!(
+                err.to_string().contains("need an explicit type"),
+                "{source}"
+            );
+        }
+    }
+}

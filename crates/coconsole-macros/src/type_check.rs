@@ -58,10 +58,21 @@ pub(crate) fn require_explicit_type(ty: &Type, message: &str) -> Result<()> {
             for bound in &t.bounds {
                 if let syn::TypeParamBound::Trait(bound) = bound {
                     for segment in &bound.path.segments {
-                        if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
-                            for arg in &args.args {
-                                if let syn::GenericArgument::Type(inner) = arg {
-                                    require_explicit_type(inner, message)?;
+                        match &segment.arguments {
+                            syn::PathArguments::None => {}
+                            syn::PathArguments::AngleBracketed(args) => {
+                                for arg in &args.args {
+                                    if let syn::GenericArgument::Type(inner) = arg {
+                                        require_explicit_type(inner, message)?;
+                                    }
+                                }
+                            }
+                            syn::PathArguments::Parenthesized(args) => {
+                                for input in &args.inputs {
+                                    require_explicit_type(&input.ty, message)?;
+                                }
+                                if let ReturnType::Type(_, ret) = &args.output {
+                                    require_explicit_type(ret, message)?;
                                 }
                             }
                         }
@@ -72,4 +83,55 @@ pub(crate) fn require_explicit_type(ty: &Type, message: &str) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::Type;
+
+    use super::require_explicit_type;
+
+    fn ty(source: &str) -> Type {
+        syn::parse_str(source).expect("fixture type")
+    }
+
+    #[test]
+    fn deep_check_rejects_nested_opaque_types_with_caller_message() {
+        for source in [
+            "impl Sized",
+            "Vec<impl Sized>",
+            "(u32, impl Sized)",
+            "[impl Sized; 2]",
+            "fn(impl Sized) -> u32",
+            "fn(u32) -> impl Sized",
+            "Box<dyn Fn(impl Sized)>",
+            "Option<Result<impl Sized, String>>",
+            "_",
+        ] {
+            let err = require_explicit_type(&ty(source), "custom explicit message")
+                .expect_err("nested opaque type");
+            assert_eq!(err.to_string(), "custom explicit message", "{source}");
+        }
+    }
+
+    #[test]
+    fn deep_check_accepts_explicit_types() {
+        for source in [
+            "u32",
+            "Vec<u32>",
+            "(u32, String)",
+            "[u8; 3]",
+            "*const u32",
+            "&str",
+            "fn(u32) -> String",
+            "Box<dyn Fn(u32) -> String>",
+            "std::sync::Arc<dyn Read + Send>",
+            "Result<Vec<u32>, String>",
+        ] {
+            assert!(
+                require_explicit_type(&ty(source), "custom explicit message").is_ok(),
+                "{source}"
+            );
+        }
+    }
 }

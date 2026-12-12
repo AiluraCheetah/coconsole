@@ -129,3 +129,71 @@ fn parse_options(attrs: &[Attribute]) -> Result<bool> {
     }
     Ok(json)
 }
+
+#[cfg(test)]
+mod tests {
+    use syn::{Attribute, DeriveInput};
+
+    use super::parse_options;
+
+    fn attrs(source: &str) -> Vec<Attribute> {
+        syn::parse_str::<DeriveInput>(source)
+            .expect("fixture struct")
+            .attrs
+    }
+
+    fn option(source: &str) -> Result<bool, String> {
+        parse_options(&attrs(source)).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn json_option_spellings() {
+        assert_eq!(option("struct S;"), Ok(false));
+        assert_eq!(option("#[other] struct S;"), Ok(false));
+        assert_eq!(option("#[coconsole(json)] struct S;"), Ok(true));
+        assert_eq!(option("#[coconsole(json = true)] struct S;"), Ok(true));
+        assert_eq!(option("#[coconsole(json = false)] struct S;"), Ok(false));
+    }
+
+    #[test]
+    fn json_option_rejections() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "#[coconsole(bogus)] struct S;",
+                "unknown coconsole option; use `json`",
+            ),
+            (
+                "#[coconsole(json, json)] struct S;",
+                "duplicate coconsole option `json`",
+            ),
+            (
+                "#[coconsole(json = \"yes\")] struct S;",
+                "coconsole option `json` needs a boolean value",
+            ),
+            (
+                "#[coconsole(json = 1)] struct S;",
+                "coconsole option `json` needs a boolean value",
+            ),
+            (
+                "#[coconsole(json(x))] struct S;",
+                "coconsole option `json` needs a boolean value",
+            ),
+            (
+                "#[coconsole] struct S;",
+                "coconsole attribute needs an option; use #[coconsole(json)]",
+            ),
+            (
+                "#[coconsole()] struct S;",
+                "coconsole attribute needs an option; use #[coconsole(json)]",
+            ),
+            (
+                "#[coconsole(json)] #[coconsole(json)] struct S;",
+                "duplicate #[coconsole] attribute; keep only one",
+            ),
+        ];
+        for (source, expected) in cases {
+            let err = option(source).expect_err("rejected option");
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
+}
