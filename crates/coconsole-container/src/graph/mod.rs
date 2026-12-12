@@ -38,6 +38,10 @@ impl DependencyGraph {
         &self.nodes
     }
 
+    pub(crate) fn from_nodes(nodes: Vec<DependencyNode>) -> Self {
+        Self { nodes }
+    }
+
     /// Number of projected nodes.
     pub fn len(&self) -> usize {
         self.nodes.len()
@@ -182,6 +186,8 @@ impl core::fmt::Display for DependencyGraphError {
 impl std::error::Error for DependencyGraphError {}
 
 mod validation;
+
+pub(crate) use validation::{validate_indexed, validate_sync_handler_indexed};
 
 #[cfg(test)]
 mod tests {

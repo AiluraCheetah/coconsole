@@ -1,50 +1,12 @@
-//! Declared-graph validation: projection from the frozen registry, cycle
-//! detection over declared edges, and sync-handler mode checks.
+//! Declared-graph validation over projected nodes: cycle detection and
+//! sync-handler mode checks. Projection from frozen entries and the
+//! `FrozenServices` validation entry points live with the registry
+//! (`registry::frozen`); this module owns the graph algorithms.
 
 use std::any::TypeId;
 
-use super::{GraphCache, NodeIndex, build_node_index};
-use crate::ResolveError;
-use crate::{
-    DependencyGraph, DependencyGraphError, DependencyNode, EntryKind, EntryPayload, FrozenServices,
-};
-
-impl FrozenServices {
-    fn project_graph(&self) -> DependencyGraph {
-        let mut nodes = Vec::with_capacity(self.entries.len());
-        for entry in &self.entries {
-            let metadata = entry.payload.metadata();
-            let kind = match entry.payload {
-                EntryPayload::Service { .. } => EntryKind::Service,
-                EntryPayload::Binding(_) => EntryKind::Binding,
-            };
-            nodes.push(DependencyNode {
-                name: entry.name,
-                type_id: metadata.type_id(),
-                kind,
-                lifetime: metadata.lifetime(),
-                constructor_mode: metadata.constructor_mode(),
-                dependencies: metadata.dependencies(),
-                binding_target: metadata.binding_target(),
-                generated: metadata.generated(),
-            });
-        }
-        DependencyGraph { nodes }
-    }
-
-    /// The immutable projected graph and its name index, built once on
-    /// first use and reused by every later validation. Entries cannot
-    /// change after freeze, so the projection never invalidates.
-    fn graph_cache(&self) -> &GraphCache {
-        self.graph_cache
-            .get_or_init(|| GraphCache::new(self.project_graph()))
-    }
-
-    /// Projects the frozen declared dependency graph without constructing services.
-    pub fn dependency_graph(&self) -> DependencyGraph {
-        self.graph_cache().graph.clone()
-    }
-}
+use super::{NodeIndex, build_node_index};
+use crate::{DependencyGraph, DependencyGraphError, DependencyNode};
 
 /// Node registered under `name`, if any. Later duplicate names win, as
 /// they did in the collected map this index replaces.
@@ -99,7 +61,7 @@ impl DependencyGraph {
 
 /// Graph validation over an explicit name index, so a caller retaining
 /// one immutable graph builds the index only once.
-fn validate_indexed(
+pub(crate) fn validate_indexed(
     nodes: &[DependencyNode],
     index: &NodeIndex,
 ) -> Result<(), DependencyGraphError> {
@@ -161,7 +123,7 @@ fn validate_indexed(
     Ok(())
 }
 
-fn validate_sync_handler_indexed(
+pub(crate) fn validate_sync_handler_indexed(
     handler: &'static str,
     roots: &[&'static str],
     nodes: &[DependencyNode],
@@ -229,44 +191,6 @@ fn sync_async_path(
     }
 }
 
-impl crate::FrozenServices {
-    /// Validates the declared graph, mapping failure to [`ResolveError::Graph`].
-    pub(crate) fn validate_graph<E>(&self) -> Result<(), ResolveError<E>> {
-        self.validate()
-            .map_err(|error| ResolveError::Graph { error })
-    }
-
-    /// Validates the declared dependency graph without constructing services.
-    ///
-    /// The graph is immutable after freeze, so the result is memoized on
-    /// first use and reused by every later validation. Resolution paths
-    /// still check it before any lookup (including warm cache reads), so
-    /// an invalid graph keeps returning the same error.
-    pub fn validate(&self) -> Result<(), DependencyGraphError> {
-        self.graph_validation
-            .get_or_init(|| {
-                let cache = self.graph_cache();
-                validate_indexed(cache.graph.nodes(), &cache.index)
-            })
-            .clone()
-    }
-
-    /// Validates the dependencies reachable from a synchronous handler
-    /// declared by `roots`, without constructing any service.
-    ///
-    /// The diagnostic path starts at the handler name and continues
-    /// through the dependency chain to the async service. The projected
-    /// graph and its index are built once per registry and reused.
-    pub fn validate_sync_handler(
-        &self,
-        handler: &'static str,
-        roots: &[&'static str],
-    ) -> Result<(), DependencyGraphError> {
-        let cache = self.graph_cache();
-        validate_sync_handler_indexed(handler, roots, cache.graph.nodes(), &cache.index)
-    }
-}
-
 /// First declared cycle through the node edges, as a name path, if any.
 fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Vec<&'static str>> {
     use std::collections::BTreeMap;
@@ -320,7 +244,7 @@ fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ConstructorMode, DependencyRequest, ServiceLifetime};
+    use crate::{ConstructorMode, DependencyRequest, EntryKind, ServiceLifetime};
 
     fn node(
         name: &'static str,

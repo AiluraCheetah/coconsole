@@ -8,8 +8,8 @@ use crate::graph;
 use crate::singleton_slot::resolve_singleton_cached;
 use crate::wait_edges::{Coordinator, ResolutionDepthGuard};
 use crate::{
-    ConstructorMode, ErasedInvokeError, ServiceDescriptor, ServiceIdentity, ServiceLifetime,
-    erased_error::ErasedConstructorError,
+    ConstructorMode, EntryKind, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
+    ServiceLifetime, erased_error::ErasedConstructorError,
 };
 
 use super::entries::{CheckedService, Entry, EntryPayload, ErasedInstance};
@@ -258,6 +258,79 @@ impl FrozenServices {
     /// Registered service names in registration order.
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.entries.iter().map(|entry| entry.name).collect()
+    }
+}
+
+impl FrozenServices {
+    fn project_graph(&self) -> graph::DependencyGraph {
+        let mut nodes = Vec::with_capacity(self.entries.len());
+        for entry in &self.entries {
+            let metadata = entry.payload.metadata();
+            let kind = match entry.payload {
+                EntryPayload::Service { .. } => EntryKind::Service,
+                EntryPayload::Binding(_) => EntryKind::Binding,
+            };
+            nodes.push(graph::DependencyNode {
+                name: entry.name,
+                type_id: metadata.type_id(),
+                kind,
+                lifetime: metadata.lifetime(),
+                constructor_mode: metadata.constructor_mode(),
+                dependencies: metadata.dependencies(),
+                binding_target: metadata.binding_target(),
+                generated: metadata.generated(),
+            });
+        }
+        graph::DependencyGraph::from_nodes(nodes)
+    }
+
+    /// The immutable projected graph and its name index, built once on
+    /// first use and reused by every later validation. Entries cannot
+    /// change after freeze, so the projection never invalidates.
+    fn graph_cache(&self) -> &graph::GraphCache {
+        self.graph_cache
+            .get_or_init(|| graph::GraphCache::new(self.project_graph()))
+    }
+
+    /// Projects the frozen declared dependency graph without constructing services.
+    pub fn dependency_graph(&self) -> graph::DependencyGraph {
+        self.graph_cache().graph.clone()
+    }
+
+    /// Validates the declared graph, mapping failure to [`ResolveError::Graph`].
+    pub(crate) fn validate_graph<E>(&self) -> Result<(), ResolveError<E>> {
+        self.validate()
+            .map_err(|error| ResolveError::Graph { error })
+    }
+
+    /// Validates the declared dependency graph without constructing services.
+    ///
+    /// The graph is immutable after freeze, so the result is memoized on
+    /// first use and reused by every later validation. Resolution paths
+    /// still check it before any lookup (including warm cache reads), so
+    /// an invalid graph keeps returning the same error.
+    pub fn validate(&self) -> Result<(), graph::DependencyGraphError> {
+        self.graph_validation
+            .get_or_init(|| {
+                let cache = self.graph_cache();
+                graph::validate_indexed(cache.graph.nodes(), &cache.index)
+            })
+            .clone()
+    }
+
+    /// Validates the dependencies reachable from a synchronous handler
+    /// declared by `roots`, without constructing any service.
+    ///
+    /// The diagnostic path starts at the handler name and continues
+    /// through the dependency chain to the async service. The projected
+    /// graph and its index are built once per registry and reused.
+    pub fn validate_sync_handler(
+        &self,
+        handler: &'static str,
+        roots: &[&'static str],
+    ) -> Result<(), graph::DependencyGraphError> {
+        let cache = self.graph_cache();
+        graph::validate_sync_handler_indexed(handler, roots, cache.graph.nodes(), &cache.index)
     }
 }
 
