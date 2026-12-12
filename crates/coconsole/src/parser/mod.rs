@@ -24,7 +24,7 @@ pub struct Parser {
 #[derive(Debug)]
 struct Scope {
     name: String,
-    aliases: &'static [CommandName<'static>],
+    aliases: Vec<CommandName<'static>>,
     inputs: Vec<PublicInput<'static>>,
     globals: usize,
     children: Option<Vec<Self>>,

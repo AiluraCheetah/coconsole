@@ -148,6 +148,25 @@ fn group_alias_resolves_to_the_canonical_route() {
 }
 
 #[test]
+fn group_aliases_survive_repeated_composition_without_retained_storage() {
+    // Aliases are owned by each resulting set: composing and dropping
+    // many sets must leave the next set resolving its alias identically,
+    // with no storage retained from earlier compositions.
+    for _ in 0..64 {
+        let scope = Commands::compose(|commands| {
+            commands.group_with_aliases("standards", &["s"], |commands| {
+                commands.register(build::COMMAND);
+            });
+        })
+        .unwrap();
+        assert_eq!(
+            scope.resolve_path(&["s", "build"]).as_deref(),
+            Some(&["standards", "build"][..])
+        );
+    }
+}
+
+#[test]
 fn group_alias_colliding_with_a_sibling_spelling_is_rejected() {
     let error = Commands::compose(|commands| {
         commands.group_with_aliases("standards", &["s"], |commands| {

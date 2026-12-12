@@ -3,7 +3,6 @@
 
 use crate::core_contracts::metadata::{
     CommandIdentity, CommandMetadata, CommandName, PublicInput, first_inherited_input_collision,
-    validate_command_identities,
 };
 
 use super::RegistrationError;
@@ -83,8 +82,8 @@ impl Commands {
     /// Composes a named group that also answers to explicit aliases.
     ///
     /// Aliases are single CLI tokens in the parent scope, validated against
-    /// every sibling spelling at composition. Registration is process-lifetime
-    /// composition, so the aliases are retained for the resulting command set.
+    /// every sibling spelling at composition. The aliases are owned by
+    /// the resulting command set and freed with it.
     pub fn group_with_aliases(
         &mut self,
         name: &'static str,
@@ -94,19 +93,13 @@ impl Commands {
         let mut children = Self::empty();
         register(&mut children);
         let name = CommandName::new(name);
-        let aliases: &'static [CommandName<'static>] = if aliases.is_empty() {
-            &[]
-        } else {
-            Box::leak(
-                aliases
-                    .iter()
-                    .map(|alias| CommandName::new(alias))
-                    .collect::<Vec<_>>()
-                    .into_boxed_slice(),
-            )
-        };
+        let aliases: Vec<CommandName<'static>> = aliases
+            .iter()
+            .map(|alias| CommandName::new(alias))
+            .collect();
         self.scope.entries.push(Entry::Group {
-            identity: CommandIdentity::new(name, name, aliases),
+            identity: CommandIdentity::new(name, name, &[]),
+            aliases,
             children: children.scope,
         });
     }
@@ -151,6 +144,9 @@ pub(crate) enum Entry {
     Command(RegisteredCommand),
     Group {
         identity: CommandIdentity<'static>,
+        /// Group aliases owned by this entry, freed with the command set.
+        /// The identity carries no aliases slice; consumers read these.
+        aliases: Vec<CommandName<'static>>,
         children: CommandSet,
     },
 }
@@ -169,6 +165,13 @@ impl Entry {
         match self {
             Self::Command(command) => command.metadata.identity(),
             Self::Group { identity, .. } => identity,
+        }
+    }
+
+    pub(crate) fn aliases(&self) -> &[CommandName<'static>] {
+        match self {
+            Self::Command(command) => command.metadata.identity().aliases(),
+            Self::Group { aliases, .. } => aliases,
         }
     }
 }
@@ -229,7 +232,10 @@ impl CommandSet {
         let (leaf, parents) = path.split_last()?;
         let mut scope = self;
         for parent in parents {
-            let Entry::Group { identity, children } = scope.find(parent.as_ref())? else {
+            let Entry::Group {
+                identity, children, ..
+            } = scope.find(parent.as_ref())?
+            else {
                 return None;
             };
             group(identity.effective_name().as_str());
@@ -242,9 +248,13 @@ impl CommandSet {
     }
 
     fn find(&self, spelling: &str) -> Option<&Entry> {
-        self.entries
-            .iter()
-            .find(|entry| entry.identity().matches(spelling))
+        self.entries.iter().find(|entry| {
+            entry.identity().effective_name().as_str() == spelling
+                || entry
+                    .aliases()
+                    .iter()
+                    .any(|alias| alias.as_str() == spelling)
+        })
     }
 
     pub(crate) fn validate(&self, root: bool) -> Result<(), RegistrationError> {
@@ -254,22 +264,51 @@ impl CommandSet {
             _ => {}
         }
 
-        validate_command_identities(self.entries.iter().map(Entry::identity)).map_err(
-            |collision| RegistrationError::DuplicateSpelling {
-                spelling: collision.spelling.as_str(),
-                first: collision.first.as_str(),
-                second: collision.second.as_str(),
-            },
-        )?;
+        // Spelling collisions over each entry's effective name and
+        // aliases (group aliases live on the entry, not the identity),
+        // replicating `validate_command_identities` reporting: entries
+        // in order, spellings in declaration order, a within-entry
+        // repeat reported before an earlier-entry match.
+        for (index, entry) in self.entries.iter().enumerate() {
+            let declared = entry.identity().declared_name();
+            let spellings = core::iter::once(entry.identity().effective_name())
+                .chain(entry.aliases().iter().copied());
+            let mut seen: Vec<CommandName<'static>> = Vec::new();
+            for spelling in spellings {
+                let earlier = if seen.contains(&spelling) {
+                    Some(declared)
+                } else {
+                    self.entries[..index]
+                        .iter()
+                        .find(|earlier| {
+                            earlier.identity().effective_name() == spelling
+                                || earlier.aliases().contains(&spelling)
+                        })
+                        .map(|earlier| earlier.identity().declared_name())
+                };
+                if let Some(first) = earlier {
+                    return Err(RegistrationError::DuplicateSpelling {
+                        spelling: spelling.as_str(),
+                        first: first.as_str(),
+                        second: declared.as_str(),
+                    });
+                }
+                seen.push(spelling);
+            }
+        }
         for entry in &self.entries {
             let name = entry.identity().effective_name().as_str();
             match entry {
                 Entry::Command(command) => validate_command(&command.metadata)?,
-                Entry::Group { identity, children } => {
+                Entry::Group {
+                    identity: _,
+                    aliases,
+                    children,
+                } => {
                     if !CommandName::new(name).is_cli_token() {
                         return Err(RegistrationError::InvalidGroupName { name });
                     }
-                    for alias in identity.aliases() {
+                    for alias in aliases {
                         if !alias.is_cli_token() {
                             return Err(RegistrationError::InvalidGroupName {
                                 name: alias.as_str(),
@@ -305,12 +344,14 @@ impl CommandSet {
                         });
                     }
                 }
-                Entry::Group { identity, children } => children
-                    .validate_inherited(globals)
-                    .map_err(|source| RegistrationError::InGroup {
+                Entry::Group {
+                    identity, children, ..
+                } => children.validate_inherited(globals).map_err(|source| {
+                    RegistrationError::InGroup {
                         group: identity.effective_name().as_str(),
                         source: Box::new(source),
-                    })?,
+                    }
+                })?,
             }
         }
         Ok(())

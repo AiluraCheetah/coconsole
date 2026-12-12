@@ -13,7 +13,7 @@ use super::Scope;
 impl Scope {
     pub(super) fn new(
         name: &str,
-        aliases: &'static [CommandName<'static>],
+        aliases: &[CommandName<'static>],
         globals: &'static [PublicInput<'static>],
         locals: &'static [PublicInput<'static>],
         children: Option<Vec<Self>>,
@@ -22,7 +22,7 @@ impl Scope {
         flatten(locals, &mut inputs)?;
         Ok(Self {
             name: name.to_owned(),
-            aliases,
+            aliases: aliases.to_vec(),
             inputs,
             globals: globals.len(),
             children,
@@ -31,7 +31,7 @@ impl Scope {
 
     pub(super) fn group(
         name: &str,
-        aliases: &'static [CommandName<'static>],
+        aliases: &[CommandName<'static>],
         commands: &CommandSet,
         globals: &'static [PublicInput<'static>],
     ) -> Result<Self, CommandError> {
@@ -41,7 +41,7 @@ impl Scope {
             .map(|entry| {
                 let identity = entry.identity();
                 let name = identity.effective_name().as_str();
-                let aliases = identity.aliases();
+                let aliases = entry.aliases();
                 match entry {
                     Entry::Command(command) => {
                         let metadata = &command.metadata;
@@ -56,7 +56,7 @@ impl Scope {
 
     pub(super) fn validate(&self, root: bool) -> Result<(), CommandError> {
         check_token(&self.name)?;
-        for alias in self.aliases {
+        for alias in &self.aliases {
             check_token(alias.as_str())?;
         }
         for input in &self.inputs {
