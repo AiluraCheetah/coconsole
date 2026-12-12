@@ -284,3 +284,69 @@ fn interrupted_flush_is_retried_then_success_delivers() {
     assert_eq!(stdout.flush_calls(), 2, "interrupted flush, then the retry");
     assert!(stderr.is_empty());
 }
+
+#[test]
+fn stderr_interrupted_is_terminal_and_keeps_primary_status() {
+    // No-retry on stderr includes Interrupted: the primary line
+    // attempt fails, secondaries are never written, and the
+    // primary code stands.
+    let secondaries = [secondary(
+        LifecyclePhase::Finally,
+        CommandError::general("finally boom"),
+    )];
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::Interrupted)], vec![]);
+    let status = render_text_with_secondary(
+        CommandOutcome::Failure(CommandError::invalid_usage("bad flag")),
+        &secondaries,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(status, ExitCode::from(2));
+    assert_eq!(stderr.write_calls(), 1, "one attempt, no retry");
+    assert!(stderr.received().is_empty());
+}
+
+#[test]
+fn partial_write_after_one_byte_uses_singular_diagnostic() {
+    // The diagnostic wording is part of the class contract: one
+    // accepted byte reads "1 byte", not "1 bytes".
+    let mut stdout = ScriptedWriter::new(
+        vec![
+            ScriptStep::Accept(1),
+            ScriptStep::Err(io::ErrorKind::BrokenPipe),
+        ],
+        vec![],
+    );
+    let mut stderr: Vec<u8> = Vec::new();
+    let status = render_text(
+        CommandOutcome::Success("payload\n".to_string()),
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(status, ExitCode::FAILURE);
+    assert_eq!(stdout.received(), b"p");
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "could not write command result to stdout: partial write after 1 byte: broken pipe\n"
+    );
+}
+
+#[test]
+fn unlisted_error_kind_names_scripted_sink_failure_in_diagnostic() {
+    // The shared double names kinds it does not special-case with
+    // one fixed message, so every suite asserting diagnostics sees
+    // deterministic text for any kind.
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::InvalidData)], vec![]);
+    let mut stderr: Vec<u8> = Vec::new();
+    let status = render_text(
+        CommandOutcome::Success("payload\n".to_string()),
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(status, ExitCode::FAILURE);
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "could not write command result to stdout: scripted sink failure\n"
+    );
+}

@@ -203,3 +203,19 @@ pipeline unit; no Writer trigger).
   -> 15. Remaining probes keep unique edges only (interrupted retries, partial
   stderr writes, mid-list secondary failure, ExplicitExit in machine mode,
   supersession over a custom secondary code).
+- L10 (2026-12-12): Review-response pass (CodeRabbit, Kody, Codecov). CR Minor:
+  `Interrupted` retries in place on stdout only; on stderr it is a terminal
+  failure keeping the decided status (write and flush loops), pinned by a new
+  scripted probe — matches SPEC-17 as written. CR Major: the real-pipe test's
+  English-substring assertion is Unix-only by gating the whole test
+  `#[cfg(unix)]` (Windows real-pipe evidence remains recorded unavailable; `sh`
+  spawn is Unix-only here). Kody: removed the stale "failure surfacing" SPEC
+  sentence, documented the `Interrupted` rule in SPEC-17, and added ADR-32
+  (Proposed) as the decision record for the 141/1 matrix and the `render_text`
+  signature break, linked from SPEC-17 and indexed in
+  `docs/decisions/README.md`. Codecov patch coverage (98.03%, 4 lines): the
+  genuinely uncovered behavior was singular-byte diagnostic wording, the
+  empty-primary-message blank line, the shared writer's default-kind message,
+  and an unreachable match arm in `intended_status` (now `unreachable!` with the
+  invariant stated); each is pinned by a behavior test asserting
+  status/diagnostic/bytes, not by line execution alone.

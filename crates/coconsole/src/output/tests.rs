@@ -925,3 +925,20 @@ fn machine_stderr_flush_failure_keeps_primary_code() {
         "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\"message\":\"handler failed\",\"exit_code\":1},\"secondary_failures\":[],\"diagnostics\":[]}\n"
     );
 }
+
+#[test]
+fn empty_primary_message_renders_one_blank_line() {
+    // Message termination policy: an empty diagnostic is exactly
+    // one blank line on stderr, with the primary code as status.
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr: Vec<u8> = Vec::new();
+    let code = render_text_with_secondary(
+        CommandOutcome::Failure(CommandError::general("")),
+        &[],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(stdout.is_empty());
+    assert_eq!(String::from_utf8(stderr).unwrap(), "\n");
+}

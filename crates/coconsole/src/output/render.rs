@@ -132,15 +132,6 @@ impl OutputFailure {
         }
     }
 
-    /// The underlying error kind, for status mapping.
-    fn kind(&self) -> io::ErrorKind {
-        match self {
-            Self::Write { error, .. }
-            | Self::PartialWrite { error, .. }
-            | Self::Flush { error, .. } => error.kind(),
-        }
-    }
-
     /// The process status this failure fixes on the stdout role:
     /// an immediate broken pipe — at write, before any byte was
     /// accepted, or at flush — maps to 141, the shell SIGPIPE
@@ -150,7 +141,9 @@ impl OutputFailure {
     fn status(&self) -> ExitCode {
         match self {
             Self::PartialWrite { .. } => ExitCode::FAILURE,
-            Self::Write { .. } | Self::Flush { .. } if self.kind() == io::ErrorKind::BrokenPipe => {
+            Self::Write { error, .. } | Self::Flush { error, .. }
+                if error.kind() == io::ErrorKind::BrokenPipe =>
+            {
                 ExitCode::from(141)
             }
             Self::Write { .. } | Self::Flush { .. } => ExitCode::FAILURE,
@@ -164,10 +157,11 @@ impl OutputFailure {
 }
 
 /// Writes all of `bytes` to one framework stream and flushes it, so
-/// a returned write is a delivered write. `Interrupted` retries in
-/// place (writes and flushes alike), as `write_all` does; a
-/// zero-byte accept is a write failure; any failure is classified
-/// with the byte count accepted before it.
+/// a returned write is a delivered write. On stdout an
+/// `Interrupted` write or flush retries in place, as `write_all`
+/// does; on stderr any error — `Interrupted` included — stops
+/// reporting. A zero-byte accept is a write failure; any failure
+/// is classified with the byte count accepted before it.
 fn write_all_classified(
     stream: FailureStream,
     sink: &mut impl Write,
@@ -188,7 +182,12 @@ fn write_all_classified(
                 accepted += count;
                 rest = &rest[count..];
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            // Interrupted retries in place on stdout only: on
+            // stderr any error stops reporting (no retry), keeping
+            // the status already decided.
+            Err(error)
+                if error.kind() == io::ErrorKind::Interrupted
+                    && stream == FailureStream::Stdout => {}
             Err(error) => return Err(OutputFailure::write_failure(stream, accepted, error)),
         }
     }
@@ -201,7 +200,9 @@ fn flush_classified(stream: FailureStream, sink: &mut impl Write) -> Result<(), 
     loop {
         match sink.flush() {
             Ok(()) => return Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error)
+                if error.kind() == io::ErrorKind::Interrupted
+                    && stream == FailureStream::Stdout => {}
             Err(error) => {
                 return Err(OutputFailure::Flush {
                     stream: stream.label(),
@@ -340,8 +341,11 @@ fn intended_status(result: &CommandOutcome<String>, secondary: &[SecondaryFailur
     match result {
         CommandOutcome::Success(_) => ExitCode::SUCCESS,
         CommandOutcome::ExplicitExit(code) => super::native_return::binary_exit_code(*code),
-        // Already handled by the primary-failure return above.
-        CommandOutcome::Failure(_) => ExitCode::FAILURE,
+        // Established by the primary-failure return above: a
+        // Failure outcome never reaches this match.
+        CommandOutcome::Failure(_) => {
+            unreachable!("primary failures return through the failure check above")
+        }
     }
 }
 

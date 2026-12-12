@@ -307,6 +307,7 @@ fn stderr_failure_while_reporting_stdout_failure_keeps_mapped_status() {
     assert_eq!(status, ExitCode::from(141));
     assert_eq!(stderr.write_calls(), 1, "one diagnostic attempt, no retry");
 }
+#[cfg(unix)]
 #[test]
 fn real_closed_pipe_broken_pipe_maps_to_141() {
     use std::process::{Command, Stdio};

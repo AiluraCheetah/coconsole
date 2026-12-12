@@ -1092,17 +1092,18 @@ and `cargo test -p coconsole --features json --test machine_output --locked`;
 both platform rules are unit-proven on any host and exercised through
 the public constructor on the host platform in CI (Linux and Windows).
 
-**Output failure handling (implemented, #27 / 06.17; D36-D37).** Framework
-pipeline writes — success and display payloads, primary and secondary
-diagnostics, and the machine error document — are classified at the
-rendering stage per stream and failure class, and each such write
-flushes after writing, so a returned write is a delivered write. The
-classes are an immediate write failure (no byte accepted), a partial
-write (bytes accepted, then an error; accepted bytes cannot be
-retracted), and a flush failure. Rendering failures of the pipeline
-itself are these stream failures: payloads and documents are built
-in memory before any write, so no other render error reaches a
-stream. The status/diagnostic matrix is:
+**Output failure handling (implemented, #27 / 06.17; D36-D37;
+[ADR-32](../decisions/ADR-32.md)).** Framework pipeline writes — success and
+display payloads, primary and secondary diagnostics, and the machine error
+document — are classified at the rendering stage per stream and failure class,
+and each such write flushes after writing, so a returned write is a delivered
+write. An `Interrupted` write or flush retries in place on stdout and is not a
+failure; on stderr an `Interrupted` error is a stderr failure like any other.
+The classes are an immediate write failure (no byte accepted), a partial write
+(bytes accepted, then an error; accepted bytes cannot be retracted), and a flush
+failure. Rendering failures of the pipeline itself are these stream failures:
+payloads and documents are built in memory before any write, so no other render
+error reaches a stream. The status/diagnostic matrix is:
 
 | Stream | Failure class | Status | Diagnostic |
 | --- | --- | --- | --- |
@@ -1153,7 +1154,7 @@ outcome contract (display text verbatim, native returns by type identity,
 classified errors unchanged), then rendered and written with
 secondary-failure reporting, then mapped to the process status. The
 process entry point and the in-process captured entry point share every
-stage and differ only in sink binding and failure surfacing, so no second
+stage and differ only in sink binding, so no second
 rendering path exists. `__internal::render_text` remains the
 generated-code entry into the rendering stage for an already-normalized
 outcome. This slice adds no public output interface: typed native values
