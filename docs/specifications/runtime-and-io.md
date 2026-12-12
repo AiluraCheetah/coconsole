@@ -1087,7 +1087,7 @@ Broken-pipe, partial-write, and flush-failure classes are owned by
 `CommandError` codes and never enter this mapping. Verify construction
 pass/fail per platform rule, the standard/custom document rows, and
 the text-mode reduction with
-`cargo test -p coconsole --features json --test output_failures --locked`
+`cargo test -p coconsole --features json --test text_output --locked`
 and `cargo test -p coconsole --features json --test machine_output --locked`;
 both platform rules are unit-proven on any host and exercised through
 the public constructor on the host platform in CI (Linux and Windows).
@@ -1139,7 +1139,7 @@ unrepresentable `CommandError` codes remain construction failures
 not framework pipeline writes: their `io` errors propagate to the
 handler unchanged (06.03), and classifying them stays the
 handler's decision. Verify with
-`cargo test -p coconsole --features json --test output_failures --locked`
+`cargo test -p coconsole --features json --test text_output --locked`
 and `cargo test -p coconsole --features json --test machine_output --locked`;
 the synthetic-sink matrix runs on every CI platform (Linux and
 Windows in CI, macOS by recorded manual evidence per D41, with any

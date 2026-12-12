@@ -177,3 +177,19 @@ pipeline unit; no Writer trigger).
   advisory for writer duplication is closed by this. Gates: workspace tests exit
   0, clippy `-D warnings`, fmt, test-organization and architecture checks exit
   0, fixtures PASS.
+- L8 (2026-12-12): Fixture/test-organization audit against the new testing
+  guidelines (`docs/testing/README.md`, standardizing-tests design, checker
+  rules). Macro fixtures comply (trybuild pass case `output-derive`; the deleted
+  `command-output` fixture stays deleted; Python specials untouched) and
+  downstream fixture packages comply (only the `ordering-probe` lockfile sync).
+  One deviation corrected: the resurrected `tests/output_failures.rs`
+  integration target contradicted the new catalog (main dissolved it; its 06.14
+  rows live in `output` unit tests and `coconsole-core` units). Its
+  integration-level rows (host-platform construction, per-class failing-sink
+  matrix, Unix real pipe) moved into the existing capability file
+  `tests/text_output.rs` (16 tests); rows already covered there or in units were
+  not duplicated. Plan Slice D gate/enumeration/completion-gate references and
+  SPEC-17 verify commands now name `text_output`; the testing catalog inventory
+  count is updated. Gates: workspace tests, clippy, fmt, test-organization and
+  architecture checks, macro fixtures, `make check-md` all pass on the merged
+  tree.

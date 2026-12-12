@@ -139,10 +139,11 @@ re-invocation loops · `planned_execution` 5 dry-run/confirm ·
 `planned_execution_pipeline` 6 confirmer pipeline · `repeatable_value_flags` 16
 repeatable binding · `service_composition` 15 generated-only registration ·
 `signal_cancellation` 10 live-signal subprocess · `standalone_root` 3 root
-binding · `sync_execution` 4 sync-only dispatch · `text_output` 4 stream routing
-· `tokio_multithread` 11 flavor opt-in · `tokio_runtime` 6 current-thread
-runtime · `tokio_runtime_ownership` 5 owned runtimes · `trait_bindings` 11
-trait/concrete equivalence.
+binding · `sync_execution` 4 sync-only dispatch · `text_output` 16 stream
+routing, exit-status construction, output-failure matrix · `tokio_multithread`
+11 flavor opt-in · `tokio_runtime` 6 current-thread runtime ·
+`tokio_runtime_ownership` 5 owned runtimes · `trait_bindings` 11 trait/concrete
+equivalence.
 
 Container `tests/`: `async_resolution` 10 async DI · `async_singleton_wakeup` 8
 wakeup/cycle protocol · `concurrent_initialization` 4 races/cross-task cycles ·
