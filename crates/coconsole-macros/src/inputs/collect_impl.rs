@@ -7,6 +7,7 @@ use syn::{Attribute, Error, Expr, Lit, LitStr, Meta, Result};
 use super::{FlagSpellings, Input, Kind, flag_spellings, is_bool, valid_long_flag};
 use crate::{signature, support};
 
+/// Classifies marked parameters into inputs, validating spellings and rejecting duplicate names/shorts; injected/globals/cancellation parameters are skipped.
 pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec<Input<'a>>> {
     let mut names = HashSet::new();
     let mut shorts = HashSet::new();

@@ -108,12 +108,23 @@ pub fn console(_args: TokenStream, _item: TokenStream) -> TokenStream {
 /// Declares a transient service constructor and its generated descriptor.
 #[proc_macro_attribute]
 pub fn service(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand_service(args, item, quote!(Transient), "service")
+}
+
+/// Shared body of [`service`]/[`singleton`]: the two attributes differ
+/// only in the lifetime token and the diagnostic label.
+fn expand_service(
+    args: TokenStream,
+    item: TokenStream,
+    lifetime: proc_macro2::TokenStream,
+    label: &'static str,
+) -> TokenStream {
     let item = parse_macro_input!(item as Item);
     let expanded = match item {
-        Item::Fn(function) => service::expand(args.into(), function, quote!(Transient), "service"),
+        Item::Fn(function) => service::expand(args.into(), function, lifetime, label),
         other => Err(support::unsupported(
             &other,
-            "#[service] requires a constructor function",
+            &format!("#[{label}] requires a constructor function"),
         )),
     };
     expanded
@@ -124,19 +135,7 @@ pub fn service(args: TokenStream, item: TokenStream) -> TokenStream {
 /// Declares a singleton service constructor and its generated descriptor.
 #[proc_macro_attribute]
 pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
-    let item = parse_macro_input!(item as Item);
-    let expanded = match item {
-        Item::Fn(function) => {
-            service::expand(args.into(), function, quote!(Singleton), "singleton")
-        }
-        other => Err(support::unsupported(
-            &other,
-            "#[singleton] requires a constructor function",
-        )),
-    };
-    expanded
-        .unwrap_or_else(|error| error.into_compile_error())
-        .into()
+    expand_service(args, item, quote!(Singleton), "singleton")
 }
 
 /// Declares a before lifecycle hook on a function and emits its typed descriptor.
@@ -150,8 +149,14 @@ pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
 /// context is passed to hooks — the dispatcher owns it.
 #[proc_macro_attribute]
 pub fn before(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand_hook(args, item, "before")
+}
+
+/// Shared body of the lifecycle-hook attributes; they differ only in
+/// the registration kind passed to `hook::expand_item`.
+fn expand_hook(args: TokenStream, item: TokenStream, kind: &'static str) -> TokenStream {
     let item = parse_macro_input!(item as Item);
-    hook::expand_item(args.into(), item, "before")
+    hook::expand_item(args.into(), item, kind)
         .unwrap_or_else(|error| error.into_compile_error())
         .into()
 }
@@ -161,10 +166,7 @@ pub fn before(args: TokenStream, item: TokenStream) -> TokenStream {
 /// See [`before`] for the supported signature and registration contract.
 #[proc_macro_attribute]
 pub fn after(args: TokenStream, item: TokenStream) -> TokenStream {
-    let item = parse_macro_input!(item as Item);
-    hook::expand_item(args.into(), item, "after")
-        .unwrap_or_else(|error| error.into_compile_error())
-        .into()
+    expand_hook(args, item, "after")
 }
 
 /// Declares a finally lifecycle hook on a function and emits its typed descriptor.
@@ -172,10 +174,7 @@ pub fn after(args: TokenStream, item: TokenStream) -> TokenStream {
 /// See [`before`] for the supported signature and registration contract.
 #[proc_macro_attribute]
 pub fn finally(args: TokenStream, item: TokenStream) -> TokenStream {
-    let item = parse_macro_input!(item as Item);
-    hook::expand_item(args.into(), item, "finally")
-        .unwrap_or_else(|error| error.into_compile_error())
-        .into()
+    expand_hook(args, item, "finally")
 }
 
 /// Generates `register_all(&mut Services)` from the tagged items inside a

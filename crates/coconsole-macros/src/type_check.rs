@@ -1,28 +1,29 @@
+//! Recursively validates service-constructor signatures and explicit types.
+//! The deep `require_explicit_type` here recurses into nested types;
+//! `signature::require_explicit_type` is the shallow top-level-only check.
+
 use syn::{Result, ReturnType, Type};
 
 use crate::support::ungroup;
 
-pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {
+pub(crate) fn require_explicit_type(ty: &Type, message: &str) -> Result<()> {
     match ungroup(ty) {
         Type::ImplTrait(_) | Type::Infer(_) | Type::Macro(_) | Type::Verbatim(_) => {
-            return Err(crate::support::unsupported(
-                ty,
-                "service constructors need an explicit type; opaque, inferred and macro types are unsupported",
-            ));
+            return Err(crate::support::unsupported(ty, message));
         }
-        Type::Array(t) => require_explicit_type(&t.elem)?,
+        Type::Array(t) => require_explicit_type(&t.elem, message)?,
         Type::FnPtr(t) => {
             for input in &t.inputs {
-                require_explicit_type(&input.ty)?;
+                require_explicit_type(&input.ty, message)?;
             }
             if let ReturnType::Type(_, ret) = &t.output {
-                require_explicit_type(ret)?;
+                require_explicit_type(ret, message)?;
             }
         }
-        Type::Paren(t) => require_explicit_type(&t.elem)?,
+        Type::Paren(t) => require_explicit_type(&t.elem, message)?,
         Type::Path(t) => {
             if let Some(qself) = &t.qself {
-                require_explicit_type(&qself.ty)?;
+                require_explicit_type(&qself.ty, message)?;
             }
             for segment in &t.path.segments {
                 match &segment.arguments {
@@ -30,27 +31,27 @@ pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {
                     syn::PathArguments::AngleBracketed(args) => {
                         for arg in &args.args {
                             if let syn::GenericArgument::Type(inner) = arg {
-                                require_explicit_type(inner)?;
+                                require_explicit_type(inner, message)?;
                             }
                         }
                     }
                     syn::PathArguments::Parenthesized(args) => {
                         for input in &args.inputs {
-                            require_explicit_type(&input.ty)?;
+                            require_explicit_type(&input.ty, message)?;
                         }
                         if let ReturnType::Type(_, ret) = &args.output {
-                            require_explicit_type(ret)?;
+                            require_explicit_type(ret, message)?;
                         }
                     }
                 }
             }
         }
-        Type::Ptr(t) => require_explicit_type(&t.elem)?,
-        Type::Reference(t) => require_explicit_type(&t.elem)?,
-        Type::Slice(t) => require_explicit_type(&t.elem)?,
+        Type::Ptr(t) => require_explicit_type(&t.elem, message)?,
+        Type::Reference(t) => require_explicit_type(&t.elem, message)?,
+        Type::Slice(t) => require_explicit_type(&t.elem, message)?,
         Type::Tuple(t) => {
             for elem in &t.elems {
-                require_explicit_type(elem)?;
+                require_explicit_type(elem, message)?;
             }
         }
         Type::TraitObject(t) => {
@@ -60,7 +61,7 @@ pub(crate) fn require_explicit_type(ty: &Type) -> Result<()> {
                         if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
                             for arg in &args.args {
                                 if let syn::GenericArgument::Type(inner) = arg {
-                                    require_explicit_type(inner)?;
+                                    require_explicit_type(inner, message)?;
                                 }
                             }
                         }

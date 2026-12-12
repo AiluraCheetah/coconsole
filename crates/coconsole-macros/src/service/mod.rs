@@ -78,7 +78,10 @@ pub(crate) fn expand(
             ));
         }
 
-        require_explicit_type(&input.ty)?;
+        require_explicit_type(
+            &input.ty,
+            "service constructors need an explicit type; opaque, inferred and macro types are unsupported",
+        )?;
         if matches!(support::ungroup(&input.ty), Type::Reference(_)) {
             return Err(support::unsupported(
                 &input.ty,
@@ -106,7 +109,10 @@ pub(crate) fn expand(
     let output = match &sig.output {
         ReturnType::Default => syn::parse_quote!(()),
         ReturnType::Type(_, ty) => {
-            require_explicit_type(ty)?;
+            require_explicit_type(
+                ty,
+                "service constructors need an explicit type; opaque, inferred and macro types are unsupported",
+            )?;
             (**ty).clone()
         }
     };
@@ -177,14 +183,8 @@ pub(crate) fn expand(
         let identity = quote! {
             #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
         };
-        let base = match (dep.kind, dep.ownership, is_dyn_trait(service_ty)) {
-            (DepKind::Required, DepOwnership::Owned, _) => "resolve_transient_erased",
-            (DepKind::Required, DepOwnership::Shared, false) => "resolve_singleton_erased",
-            (DepKind::Required, DepOwnership::Shared, true) => "resolve_singleton_trait",
-            (DepKind::Optional, DepOwnership::Owned, _) => "resolve_optional_transient_erased",
-            (DepKind::Optional, DepOwnership::Shared, false) => "resolve_optional_singleton_erased",
-            (DepKind::Optional, DepOwnership::Shared, true) => "resolve_optional_singleton_trait",
-        };
+        let base =
+            crate::inputs::dependency_base(dep.kind, dep.ownership, is_dyn_trait(service_ty)).0;
         // Same runtime dispatch rule as command handlers: an async
         // invoker always calls the async trait API and the container
         // selects the registered resolver.

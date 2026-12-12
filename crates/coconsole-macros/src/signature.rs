@@ -41,6 +41,7 @@ pub(crate) struct Analysis<'a> {
     pub(crate) output: Return<'a>,
 }
 
+/// Classifies a handler signature by syntax only; no type resolution.
 pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
     if let syn::Safety::Unsafe(unsafety) = &signature.safety {
         return Err(unsupported(unsafety, "command handlers cannot be unsafe"));
@@ -165,6 +166,7 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
     })
 }
 
+/// Maps a parameter's marker attribute to its source (`Injected` when unmarked); rejects multiple markers.
 pub(crate) fn input_marker<'a>(
     attrs: &'a [Attribute],
     target: &str,

@@ -153,6 +153,7 @@ fn expand_container_inner(
     Ok(with_generated(item_mod, generated))
 }
 
+/// Parsed `app!` grammar: required `name:`/`hooks:`, optional `as:` rename, `sync_hooks: derived`, `flavor: multi_thread`.
 struct AppArgs {
     name: LitStr,
     services: Vec<Path>,
@@ -306,6 +307,7 @@ pub fn app(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Expands `app!` into the generated `pub mod <name>` with build/run entry points.
 fn expand_app(input: TokenStream) -> syn::Result<TokenStream2> {
     let args: AppArgs = syn::parse(input)?;
     let AppArgs {

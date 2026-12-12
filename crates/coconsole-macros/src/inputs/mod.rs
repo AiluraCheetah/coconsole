@@ -44,7 +44,7 @@ pub(crate) use classify::{is_bool, option_argument, repeatable_element};
 pub(crate) use metadata_gen::{flag_rules_check, metadata};
 pub(crate) use spellings::{FlagSpellings, flag_spellings, valid_long_flag};
 
-/// Remove the declaration markers (`#[arg]`/`#[flag]`/`#[args]`) from a
+/// Remove the declaration markers (`#[arg]`/`#[flag]`/`#[args]`/`#[globals]`/`#[cancellation]`) from a
 /// handler function before it is emitted.
 pub(crate) fn strip_markers(function: &mut ItemFn) {
     for argument in &mut function.sig.inputs {

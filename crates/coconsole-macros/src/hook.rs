@@ -441,7 +441,10 @@ fn analyze(sig: &syn::Signature, facade: &Path) -> syn::Result<HookAnalysis> {
                 "conditional hook parameters are not supported",
             ));
         }
-        require_explicit_hook_type(&input.ty)?;
+        crate::type_check::require_explicit_type(
+            &input.ty,
+            "lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported",
+        )?;
         if matches!(support::ungroup(&input.ty), Type::Reference(_)) {
             return Err(support::unsupported(
                 &input.ty,
@@ -521,80 +524,4 @@ fn is_hook_result(ty: &Type) -> bool {
                     .is_some_and(|last| last.ident == "CommandError")
     );
     unit_ok && error_ok
-}
-
-/// Requires an explicit type for a hook parameter, with wording that is
-/// part of the attribute's diagnostic contract.
-fn require_explicit_hook_type(ty: &Type) -> syn::Result<()> {
-    match support::ungroup(ty) {
-        Type::ImplTrait(_) | Type::Infer(_) | Type::Macro(_) | Type::Verbatim(_) => {
-            Err(support::unsupported(
-                ty,
-                "lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported",
-            ))
-        }
-        Type::Array(t) => require_explicit_hook_type(&t.elem),
-        Type::FnPtr(t) => {
-            for input in &t.inputs {
-                require_explicit_hook_type(&input.ty)?;
-            }
-            if let ReturnType::Type(_, ret) = &t.output {
-                require_explicit_hook_type(ret)?;
-            }
-            Ok(())
-        }
-        Type::Paren(t) => require_explicit_hook_type(&t.elem),
-        Type::Path(t) => {
-            if let Some(qself) = &t.qself {
-                require_explicit_hook_type(&qself.ty)?;
-            }
-            for segment in &t.path.segments {
-                match &segment.arguments {
-                    PathArguments::None => {}
-                    PathArguments::AngleBracketed(args) => {
-                        for arg in &args.args {
-                            if let GenericArgument::Type(inner) = arg {
-                                require_explicit_hook_type(inner)?;
-                            }
-                        }
-                    }
-                    PathArguments::Parenthesized(args) => {
-                        for input in &args.inputs {
-                            require_explicit_hook_type(&input.ty)?;
-                        }
-                        if let ReturnType::Type(_, ret) = &args.output {
-                            require_explicit_hook_type(ret)?;
-                        }
-                    }
-                }
-            }
-            Ok(())
-        }
-        Type::Ptr(t) => require_explicit_hook_type(&t.elem),
-        Type::Reference(t) => require_explicit_hook_type(&t.elem),
-        Type::Slice(t) => require_explicit_hook_type(&t.elem),
-        Type::Tuple(t) => {
-            for elem in &t.elems {
-                require_explicit_hook_type(elem)?;
-            }
-            Ok(())
-        }
-        Type::TraitObject(t) => {
-            for bound in &t.bounds {
-                if let syn::TypeParamBound::Trait(bound) = bound {
-                    for segment in &bound.path.segments {
-                        if let PathArguments::AngleBracketed(args) = &segment.arguments {
-                            for arg in &args.args {
-                                if let GenericArgument::Type(inner) = arg {
-                                    require_explicit_hook_type(inner)?;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Ok(())
-        }
-        _ => Ok(()),
-    }
 }
