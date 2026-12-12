@@ -16,14 +16,10 @@ use crate::{CommandSet, HookSet};
 #[cfg(feature = "tokio")]
 use super::abi::TokioFlavor;
 use super::abi::{generated_invocation_context, resolve_output_mode};
-#[cfg(feature = "tokio")]
-use super::fold::unwrap_invoke;
 use super::fold::{ExecOutcome, execute_full, execute_full_async, missing_descriptor, parse};
 use super::globals::GlobalFlags;
 #[cfg(feature = "tokio")]
-use super::root::block_on_tokio;
-#[cfg(feature = "tokio")]
-use crate::parser::ParseOutcome;
+use super::root::execute_tokio_full_with;
 
 /// Execution parameters shared by the registered-hierarchy executors:
 /// the plain, tree, and application entry points all delegate here so
@@ -167,36 +163,29 @@ impl<'a> TreeExec<'a> {
         I: IntoIterator<Item = T>,
         T: Into<OsString> + Clone,
     {
-        match unwrap_invoke(
+        execute_tokio_full_with(
+            flavor,
             Parser::nested(self.name, self.commands, self.inputs)
                 .and_then(|parser| parse(parser, self.version, args)),
-        ) {
-            Err(pair) => pair,
-            Ok(input) => {
-                let machine_disabled = self
-                    .commands
+            self.per_call_mode,
+            |input| {
+                self.commands
                     .leaf(input.path(), |_| {})
-                    .map_or(false, |command| command.metadata.machine_disabled());
-                let output_mode = resolve_output_mode(self.per_call_mode, &input, machine_disabled);
-                match block_on_tokio(flavor, || {
-                    execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| async move {
-                        invoke_tree_async(
-                            self.name,
-                            self.commands,
-                            &input,
-                            self.globals,
-                            self.services,
-                            self.hooks,
-                            self.per_call_mode,
-                        )
-                        .await
-                    })
-                }) {
-                    Ok(outcome) => outcome,
-                    Err(error) => (Err(error), Vec::new(), output_mode, Vec::new()),
-                }
-            }
-        }
+                    .map_or(false, |command| command.metadata.machine_disabled())
+            },
+            |input| async move {
+                invoke_tree_async(
+                    self.name,
+                    self.commands,
+                    &input,
+                    self.globals,
+                    self.services,
+                    self.hooks,
+                    self.per_call_mode,
+                )
+                .await
+            },
+        )
     }
 }
 

@@ -135,25 +135,13 @@ impl<D> RootApplication<D> {
         I: IntoIterator<Item = T>,
         T: Into<OsString> + Clone,
     {
-        match unwrap_invoke(Parser::root(self).and_then(|parser| parse(parser, version, args))) {
-            Err(pair) => pair,
-            Ok(input) => {
-                let descriptor = root_descriptor(self);
-                let output_mode = resolve_output_mode(
-                    per_call_mode,
-                    &input,
-                    descriptor.metadata().machine_disabled(),
-                );
-                match block_on_tokio(self.tokio_flavor(), || {
-                    execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| async move {
-                        self.dispatch_async(&input, per_call_mode).await
-                    })
-                }) {
-                    Ok(outcome) => outcome,
-                    Err(error) => (Err(error), Vec::new(), output_mode, Vec::new()),
-                }
-            }
-        }
+        execute_tokio_full_with(
+            self.tokio_flavor(),
+            Parser::root(self).and_then(|parser| parse(parser, version, args)),
+            per_call_mode,
+            |_input| root_descriptor(self).metadata().machine_disabled(),
+            |input| async move { self.dispatch_async(&input, per_call_mode).await },
+        )
     }
 
     async fn dispatch_async(
@@ -269,4 +257,37 @@ where
         .with_source(error)
     })?;
     Ok(runtime.block_on(future()))
+}
+
+/// Shared Tokio skeleton for the root and tree executors: fold the parse
+/// result, resolve the output mode for the selected leaf (its
+/// `machine_disabled` flag comes from the caller, whose descriptor
+/// lookup differs), drive the selected async dispatch on a
+/// framework-owned runtime, and fold a runtime failure into the error
+/// tuple under that resolved mode. Root and tree keep their own
+/// parsing, descriptor lookup, and dispatch; only this orchestration
+/// sequence is shared.
+#[cfg(feature = "tokio")]
+pub(super) fn execute_tokio_full_with<F>(
+    flavor: TokioFlavor,
+    result: Result<ParseOutcome, CommandError>,
+    per_call_mode: Option<OutputMode>,
+    machine_disabled: impl FnOnce(&Invocation) -> bool,
+    selected: impl FnOnce(Invocation) -> F,
+) -> ExecOutcome
+where
+    F: Future<Output = ExecOutcome>,
+{
+    match unwrap_invoke(result) {
+        Err(pair) => pair,
+        Ok(input) => {
+            let output_mode = resolve_output_mode(per_call_mode, &input, machine_disabled(&input));
+            match block_on_tokio(flavor, || {
+                execute_full_async(Ok(ParseOutcome::Invoke(input)), selected)
+            }) {
+                Ok(outcome) => outcome,
+                Err(error) => (Err(error), Vec::new(), output_mode, Vec::new()),
+            }
+        }
+    }
 }
