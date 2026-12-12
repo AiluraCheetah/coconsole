@@ -6,7 +6,10 @@
 //! shared helpers are pulled in with `mod common;`.
 
 #[allow(dead_code, unused_imports)]
-pub use coconsole_test_support::{Gate, OuterError, RootError, run_bounded};
+pub use coconsole_test_support::{AsyncGate, Gate, OuterError, RootError, run_bounded};
+
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use coconsole_container::{DependencyOwnership, DependencyRequest, ServiceIdentityRef};
 
@@ -33,6 +36,52 @@ use std::pin::Pin;
 use std::sync::{Mutex, MutexGuard};
 
 use coconsole_container::{FrozenServices, TypedInvokeError};
+
+/// Serializes the gated async-resolution tests in their binary. The
+/// gated tests share one gate; run them one at a time.
+#[allow(dead_code)]
+pub static GATE_SERIAL: Mutex<()> = Mutex::new(());
+/// Tests that reset and assert on `TRANSIENT_BUILDS` must not interleave.
+#[allow(dead_code)]
+pub static COUNTER_SERIAL: Mutex<()> = Mutex::new(());
+/// Shared counters/gate for the async-resolution cases.
+#[allow(dead_code)]
+pub static TRANSIENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static GATED_BUILDS: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static GATE: AsyncGate = AsyncGate::new();
+
+/// Cycle-coordination state for the concurrent-initialization cases:
+/// first-attempt flags rendezvousing constructors on barriers so the
+/// wait cycle forms deterministically, plus the recorded cycle paths.
+#[allow(dead_code)]
+pub static A_FIRST: AtomicBool = AtomicBool::new(true);
+#[allow(dead_code)]
+pub static B_FIRST: AtomicBool = AtomicBool::new(true);
+#[allow(dead_code)]
+pub static C_FIRST: AtomicBool = AtomicBool::new(true);
+#[allow(dead_code)]
+pub static CYCLE_ENABLED: AtomicBool = AtomicBool::new(true);
+#[allow(dead_code)]
+pub static PAIR_BARRIER: Barrier = Barrier::new(2);
+#[allow(dead_code)]
+pub static CHAIN_BARRIER: Barrier = Barrier::new(3);
+#[allow(dead_code)]
+pub static CYCLE_PATHS: Mutex<Vec<Vec<&'static str>>> = Mutex::new(Vec::new());
+
+/// Resets the cycle-coordination state above to its initial values.
+#[allow(dead_code)]
+pub fn reset_cycle_state() {
+    A_FIRST.store(true, Ordering::SeqCst);
+    B_FIRST.store(true, Ordering::SeqCst);
+    C_FIRST.store(true, Ordering::SeqCst);
+    CYCLE_ENABLED.store(true, Ordering::SeqCst);
+    CYCLE_PATHS
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clear();
+}
 
 /// Serializes tests that share process-wide counters/statics in this
 /// binary. Poison-tolerant: a panicking holder does not wedge later cases.

@@ -7,7 +7,7 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicUsize, Ordering},
     },
     task::Poll,
@@ -18,14 +18,14 @@ use coconsole_container::{
     FrozenServices, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
     TypedAsyncServiceInvoker, TypedInvokeError, erase_dependency_error,
 };
-use coconsole_test_support::{AsyncGate, complete, poll};
+use coconsole_test_support::{complete, poll};
+
+use common::{COUNTER_SERIAL, GATE, GATE_SERIAL, GATED_BUILDS, TRANSIENT_BUILDS};
 
 #[derive(Debug)]
 struct Local(u32);
 #[derive(Debug)]
 struct Shared(u32);
-
-static TRANSIENT_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
 fn next_transient() -> Local {
     Local(TRANSIENT_BUILDS.fetch_add(1, Ordering::SeqCst) as u32 + 1)
@@ -46,13 +46,6 @@ fn erase_sync_transient(_services: &FrozenServices) -> Result<Box<dyn Any>, Eras
 fn build_sync_transient() -> Local {
     next_transient()
 }
-
-/// The gated tests share one gate; run them one at a time.
-static GATE_SERIAL: Mutex<()> = Mutex::new(());
-/// Tests that reset and assert on `TRANSIENT_BUILDS` must not interleave.
-static COUNTER_SERIAL: Mutex<()> = Mutex::new(());
-static GATED_BUILDS: AtomicUsize = AtomicUsize::new(0);
-static GATE: AsyncGate = AsyncGate::new();
 
 fn erase_gated_singleton<'a>(_services: &'a FrozenServices) -> ErasedAsyncFuture<'a> {
     Box::pin(async move {

@@ -12,8 +12,8 @@
 //! bounded watchdog around each scenario: a hypothetical deadlock fails the
 //! test explicitly instead of hanging it.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier, Mutex};
 
 use coconsole_container::{
     ConstructorMode, DependencyGraphError, FrozenServices, ResolveError, ServiceDescriptor,
@@ -21,7 +21,10 @@ use coconsole_container::{
 };
 
 mod common;
-use common::{Gate, run_bounded};
+use common::{
+    A_FIRST, B_FIRST, C_FIRST, CHAIN_BARRIER, CYCLE_ENABLED, CYCLE_PATHS, Gate, PAIR_BARRIER,
+    reset_cycle_state, run_bounded,
+};
 
 // --- multi-worker race -----------------------------------------------------
 
@@ -200,14 +203,6 @@ struct CycleB;
 #[derive(Debug)]
 struct CycleC;
 
-static A_FIRST: AtomicBool = AtomicBool::new(true);
-static B_FIRST: AtomicBool = AtomicBool::new(true);
-static C_FIRST: AtomicBool = AtomicBool::new(true);
-static CYCLE_ENABLED: AtomicBool = AtomicBool::new(true);
-static PAIR_BARRIER: Barrier = Barrier::new(2);
-static CHAIN_BARRIER: Barrier = Barrier::new(3);
-static CYCLE_PATHS: Mutex<Vec<Vec<&'static str>>> = Mutex::new(Vec::new());
-
 const CYCLE_A_ID: ServiceIdentity<CycleA> = ServiceIdentity::new("cycle_a");
 const CYCLE_B_ID: ServiceIdentity<CycleB> = ServiceIdentity::new("cycle_b");
 const CYCLE_C_ID: ServiceIdentity<CycleC> = ServiceIdentity::new("cycle_c");
@@ -252,17 +247,6 @@ fn build_cycle_b(services: &FrozenServices) -> Result<CycleB, &'static str> {
         nested.map_err(|_| "cycle")?;
     }
     Ok(CycleB)
-}
-
-fn reset_cycle_state() {
-    A_FIRST.store(true, Ordering::SeqCst);
-    B_FIRST.store(true, Ordering::SeqCst);
-    C_FIRST.store(true, Ordering::SeqCst);
-    CYCLE_ENABLED.store(true, Ordering::SeqCst);
-    CYCLE_PATHS
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .clear();
 }
 
 fn cross_task_paths() -> Vec<Vec<&'static str>> {
