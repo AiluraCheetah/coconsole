@@ -128,3 +128,31 @@ fn tokio_path_retains_secondaries_in_deterministic_order() {
     assert_eq!(secondary[0].error().message(), "tokio sync finally failed");
     assert_eq!(take_calls(), ["failing_before", "failing_sync_finally"]);
 }
+
+#[cfg(not(feature = "tokio-multithread"))]
+#[test]
+fn tokio_refusal_keeps_the_resolved_machine_mode() {
+    use crate::execution::{TokioFlavor, TreeExec};
+    use crate::{Commands, OutputMode};
+
+    let commands = Commands::compose(|commands| {
+        commands.register(leaf::COMMAND);
+    })
+    .unwrap();
+    let (primary, _secondary, mode, _diagnostics) = TreeExec::new(
+        "tool",
+        &commands,
+        &[],
+        None,
+        None,
+        None,
+        None,
+        Some(OutputMode::Machine),
+    )
+    .exec_tokio(TokioFlavor::MultiThread, ["tool", "leaf"]);
+    assert!(
+        primary.unwrap_err().message().contains("tokio-multithread"),
+        "expected the multithread refusal"
+    );
+    assert_eq!(mode, OutputMode::Machine);
+}

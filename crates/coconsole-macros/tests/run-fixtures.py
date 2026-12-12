@@ -86,6 +86,7 @@ PASS_CASES = [
     ("machine-mode", "machine-mode.rs"),
     ("output-derive", "output-derive.rs"),
     ("container", "container.rs"),
+    ("app-sync", "app-sync.rs"),
 ]
 
 # Fail cases: (case directory stem, fixture source, expected diagnostics).

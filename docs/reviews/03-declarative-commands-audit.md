@@ -54,7 +54,7 @@ developer experience verified. This audit makes no production changes.
    The input `#[command(name = "deploy")]` yields “command attribute options
    are not supported yet”; calling `COMMAND.name("ship").alias("s")` yields
    E0599 on `name`. The macro supplies an inferred identity and empty aliases
-   in [command.rs](../../crates/coconsole-macros/src/command.rs) while
+   in [command.rs](../../crates/coconsole-macros/src/command/mod.rs) while
    `CommandMetadata::resolve_names` is exercised only by technical tests
    in this workspace. Approve one public declaration syntax and wire the
    existing validation, not a separate builder or public manual registration.

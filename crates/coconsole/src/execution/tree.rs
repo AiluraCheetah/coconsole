@@ -19,8 +19,6 @@ use crate::{CommandSet, HookSet};
 use super::abi::TokioFlavor;
 use super::abi::{generated_invocation_context, resolve_output_mode};
 #[cfg(feature = "tokio")]
-use super::fold::error_outcome;
-#[cfg(feature = "tokio")]
 use super::fold::unwrap_invoke;
 use super::fold::{ExecOutcome, execute_full, execute_full_async, missing_descriptor, parse};
 use super::globals::GlobalFlags;
@@ -176,6 +174,11 @@ impl<'a> TreeExec<'a> {
         ) {
             Err(pair) => pair,
             Ok(input) => {
+                let machine_disabled = self
+                    .commands
+                    .leaf(input.path(), |_| {})
+                    .map_or(false, |command| command.metadata.machine_disabled());
+                let output_mode = resolve_output_mode(self.per_call_mode, &input, machine_disabled);
                 match block_on_tokio(flavor, || {
                     execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| {
                         tree_async_future(
@@ -190,7 +193,7 @@ impl<'a> TreeExec<'a> {
                     })
                 }) {
                     Ok(outcome) => outcome,
-                    Err(error) => error_outcome(error),
+                    Err(error) => (Err(error), Vec::new(), output_mode, Vec::new()),
                 }
             }
         }

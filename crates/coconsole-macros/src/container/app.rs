@@ -158,7 +158,14 @@ fn expand_app(input: TokenStream) -> syn::Result<TokenStream2> {
             }
         }
     };
-    let run_tokio_fn = run_entrypoint("run_tokio", &quote!(build()), "run_tokio");
+    // The Tokio entrypoint exists only with the multithread flavor:
+    // `CommandApplication::run_tokio` is feature-gated upstream, so
+    // emitting it unconditionally breaks synchronous-only builds.
+    let run_tokio_fn = if flavor_multi_thread {
+        run_entrypoint("run_tokio", &quote!(build()), "run_tokio")
+    } else {
+        TokenStream2::new()
+    };
     let run_sync_fn = run_entrypoint("run_sync", &run_sync_body, "run");
     Ok(quote! {
         pub mod #module {

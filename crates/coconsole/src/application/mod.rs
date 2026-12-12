@@ -13,9 +13,6 @@ use crate::{
     output::OutputMode,
 };
 
-#[cfg(feature = "signals")]
-use crate::output::PipelineRendering;
-
 #[cfg(feature = "tokio")]
 use crate::execution::TokioFlavor;
 
