@@ -163,6 +163,14 @@ mod tests {
     fn unix_custom_range_is_3_to_127_including_signal_reserve_exclusion() {
         // Unix permits 3..=127; 0/1/2 clash with the
         // standard meanings and 128+n is the signal reserve.
+        // Exhaustive over the whole u16 domain.
+        for code in 0..=u16::MAX {
+            assert_eq!(
+                is_valid_custom_code(code, false),
+                (3..=127).contains(&code),
+                "unix range at {code}"
+            );
+        }
         for code in [3, 7, 42, 127] {
             assert!(is_valid_custom_code(code, false), "unix valid {code}");
         }
@@ -175,6 +183,14 @@ mod tests {
     fn windows_custom_range_is_3_to_255_excluding_141() {
         // Windows permits 3..=255 except the 141
         // broken-pipe reserve; 0/1/2 clash with the standard meanings.
+        // Exhaustive over the whole u16 domain.
+        for code in 0..=u16::MAX {
+            assert_eq!(
+                is_valid_custom_code(code, true),
+                (3..=255).contains(&code) && code != 141,
+                "windows range at {code}"
+            );
+        }
         for code in [3, 7, 42, 128, 140, 142, 255] {
             assert!(is_valid_custom_code(code, true), "windows valid {code}");
         }
