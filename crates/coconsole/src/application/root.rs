@@ -1,7 +1,21 @@
 //! `RootApplication` process entry points: run, run_async, and
 //! framework-owned Tokio execution for a standalone root.
 
+use std::ffi::OsString;
+
 use super::*;
+use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
+use crate::core_contracts::command::ExecutionMode;
+use crate::core_contracts::error::CommandError;
+use crate::dispatch::{AsyncDispatch, SyncDispatch, invoke, invoke_async};
+use crate::execution::{
+    SyncOutcome, execute_full, execute_full_async, generated_invocation_context, parse,
+    resolve_output_mode,
+};
+use crate::parser::{Invocation, Parser};
+
+#[cfg(feature = "tokio")]
+use crate::execution::execute_tokio_full_with;
 
 /// A validated standalone root, separate from hierarchical composition.
 ///
@@ -261,4 +275,189 @@ impl<D> RootApplication<D> {
             }
         })
     }
+
+    pub(crate) fn execute_full<I, T>(
+        &self,
+        version: Option<&str>,
+        per_call_mode: Option<OutputMode>,
+        args: I,
+    ) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        execute_full(
+            Parser::root_with_inputs(self.name(), root_descriptor(self).metadata().inputs())
+                .and_then(|parser| parse(parser, version, args)),
+            |input| {
+                let mut context =
+                    generated_invocation_context(self.name(), input, ExecutionMode::Sync);
+                let descriptor = root_descriptor(self);
+                let output_mode = resolve_output_mode(
+                    per_call_mode,
+                    input,
+                    descriptor.metadata().machine_disabled(),
+                );
+                // Handler diagnostic capture: entered for the
+                // whole synchronous dispatch when machine.
+                let capture = DiagnosticCapture::for_mode(output_mode);
+                let _capture_guard = capture.enter();
+                let (result, secondary) = invoke(SyncDispatch {
+                    context: &mut context,
+                    input,
+                    globals: None,
+                    services: self.services(),
+                    hooks: self.hooks(),
+                    sync_adapter: descriptor.sync_adapter(),
+                    mode_rejection: None,
+                    output_mode,
+                });
+                (result, secondary, output_mode, capture.take())
+            },
+        )
+    }
+
+    pub(crate) async fn execute_async_full<I, T>(
+        &self,
+        version: Option<&str>,
+        per_call_mode: Option<OutputMode>,
+        args: I,
+    ) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        execute_full_async(
+            Parser::root_with_inputs(self.name(), root_descriptor(self).metadata().inputs())
+                .and_then(|parser| parse(parser, version, args)),
+            |input| async move { self.dispatch_async(&input, per_call_mode).await },
+        )
+        .await
+    }
+
+    #[cfg(feature = "tokio")]
+    pub(crate) fn execute_tokio_full<I, T>(
+        &self,
+        version: Option<&str>,
+        per_call_mode: Option<OutputMode>,
+        args: I,
+    ) -> ExecOutcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        execute_tokio_full_with(
+            self.tokio_flavor(),
+            Parser::root_with_inputs(self.name(), root_descriptor(self).metadata().inputs())
+                .and_then(|parser| parse(parser, version, args)),
+            per_call_mode,
+            |_input| root_descriptor(self).metadata().machine_disabled(),
+            |input| async move { self.dispatch_async(&input, per_call_mode).await },
+        )
+    }
+
+    async fn dispatch_async(
+        &self,
+        input: &Invocation,
+        per_call_mode: Option<OutputMode>,
+    ) -> ExecOutcome {
+        let mut context = generated_invocation_context(self.name(), input, ExecutionMode::Async);
+        let descriptor = root_descriptor(self);
+        let output_mode = resolve_output_mode(
+            per_call_mode,
+            input,
+            descriptor.metadata().machine_disabled(),
+        );
+        // Handler diagnostic capture: entered per poll
+        // segment by the wrapper future when machine.
+        let capture = DiagnosticCapture::for_mode(output_mode);
+        let (result, secondary) = DiagnosticCaptureFuture::new(
+            capture.clone(),
+            invoke_async(AsyncDispatch {
+                context: &mut context,
+                input,
+                globals: None,
+                services: self.services(),
+                hooks: self.hooks(),
+                sync_adapter: descriptor.sync_adapter(),
+                async_adapter: descriptor.async_adapter(),
+                output_mode,
+            }),
+        )
+        .await;
+        (result, secondary, output_mode, capture.take())
+    }
+}
+
+/// Generate one plain (non-`_full`) root executor delegating to its
+/// `_full` method counterpart, surfacing dropped diagnostics and
+/// discarding secondary failures. The non-async arm also serves the
+/// Tokio plain form (same signature and body; the caller passes the
+/// `cfg` attribute in).
+macro_rules! root_plain {
+    ($(#[$attr:meta])* async fn $name:ident = $full:ident) => {
+        $(#[$attr])*
+        pub async fn $name<D, I, T>(
+            root: &RootApplication<D>,
+            version: Option<&str>,
+            args: I,
+        ) -> Result<SyncOutcome, CommandError>
+        where
+            I: IntoIterator<Item = T>,
+            T: Into<OsString> + Clone,
+        {
+            crate::execution::plain_result(root.$full(version, None, args).await)
+        }
+    };
+    ($(#[$attr:meta])* fn $name:ident = $full:ident) => {
+        $(#[$attr])*
+        pub fn $name<D, I, T>(
+            root: &RootApplication<D>,
+            version: Option<&str>,
+            args: I,
+        ) -> Result<SyncOutcome, CommandError>
+        where
+            I: IntoIterator<Item = T>,
+            T: Into<OsString> + Clone,
+        {
+            crate::execution::plain_result(root.$full(version, None, args))
+        }
+    };
+}
+
+root_plain! {
+ /// Parses and executes a declaratively composed root without an async runtime.
+ ///
+ /// The plain executor discards secondary after/finally failures;
+ /// the crate-internal full form retains them. The application
+ /// process paths use the full form.
+    #[doc(hidden)]
+    fn execute_root = execute_full
+}
+
+root_plain! {
+ /// Parses and asynchronously executes a declaratively composed root.
+ ///
+ /// Help and version stay display-only: no handler is polled and no
+ /// service is constructed for them. An asynchronous leaf runs
+ /// through its generated async adapter; a synchronous leaf runs
+/// inline on the polling thread and may block it. The framework
+ /// starts no runtime and calls no `block_on`; the caller polls the
+ /// returned future.
+    #[doc(hidden)]
+    async fn execute_root_async = execute_async_full
+}
+
+root_plain! {
+ /// Parses and runs a root on a framework-owned Tokio runtime.
+ ///
+ /// The flavor is the one declared before running (see
+ /// [`TokioFlavor`]); parsing runs first, so help and version return
+ /// display text without starting a runtime or polling a handler. An
+ /// invocation is driven with `block_on` on a runtime built for this
+ /// call and dropped when it returns; see `block_on_tokio` for the
+ /// nested-runtime refusal.
+    #[cfg(feature = "tokio")]
+    #[doc(hidden)]
+    fn execute_root_tokio = execute_tokio_full
 }

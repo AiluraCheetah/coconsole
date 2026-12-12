@@ -13,7 +13,7 @@ use crate::parser::{Invocation, ParseOutcome, Parser};
 
 use super::abi::SyncOutcome;
 
-pub(super) fn parse<I, T>(
+pub(crate) fn parse<I, T>(
     parser: Parser,
     version: Option<&str>,
     args: I,
@@ -49,7 +49,7 @@ pub(super) fn display_outcome(text: String) -> ExecOutcome {
 
 /// Surfaces dropped diagnostics on stderr and returns the primary outcome
 /// of a plain (non-captured) executor call.
-pub(super) fn plain_result(outcome: ExecOutcome) -> Result<SyncOutcome, CommandError> {
+pub(crate) fn plain_result(outcome: ExecOutcome) -> Result<SyncOutcome, CommandError> {
     let (primary, _secondary, _mode, diagnostics) = outcome;
     surface_dropped_diagnostics(&mut std::io::stderr().lock(), &diagnostics);
     primary

@@ -33,8 +33,18 @@ struct Scope {
 impl Parser {
     /// Builds a standalone root parser, without adding a subcommand prefix.
     pub fn root<D>(app: &RootApplication<D>) -> Result<Self, CommandError> {
-        let inputs = root_descriptor(app).metadata().inputs();
-        Self::build(Scope::new(app.name(), &[], &[], inputs, None)?)
+        Self::root_with_inputs(app.name(), root_descriptor(app).metadata().inputs())
+    }
+
+    /// Builds a standalone root parser from the concrete name and inputs
+    /// it needs, without reference to the owning application type. The
+    /// execution paths construct roots this way; [`Parser::root`] remains
+    /// the `__internal` compatibility entry point.
+    pub(crate) fn root_with_inputs(
+        name: &str,
+        inputs: &'static [PublicInput<'static>],
+    ) -> Result<Self, CommandError> {
+        Self::build(Scope::new(name, &[], &[], inputs, None)?)
     }
 
     /// Builds a nested parser from descriptors and declared global metadata.

@@ -10,11 +10,12 @@ mod tree;
 
 #[cfg(feature = "tokio")]
 pub use abi::TokioFlavor;
+pub(crate) use abi::resolve_output_mode;
 pub use abi::{
     AsyncAdapter, SyncAdapter, SyncOutcome, generated_invocation_context, missing_service_registry,
     resolve_service_error, validate_sync_handler,
 };
-pub(crate) use fold::ExecOutcome;
+pub(crate) use fold::{ExecOutcome, execute_full, execute_full_async, parse, plain_result};
 #[cfg(feature = "tokio")]
 pub use nested::execute_nested_tokio;
 pub use nested::{execute_nested, execute_nested_async};
@@ -29,8 +30,10 @@ pub use planned::{Confirmer, run_planned};
 mod root;
 
 #[cfg(feature = "tokio")]
-pub use root::execute_root_tokio;
-pub use root::{execute_root, execute_root_async};
+pub use crate::application::execute_root_tokio;
+pub use crate::application::{execute_root, execute_root_async};
+#[cfg(feature = "tokio")]
+pub(crate) use root::execute_tokio_full_with;
 
 #[cfg(test)]
 mod tests;

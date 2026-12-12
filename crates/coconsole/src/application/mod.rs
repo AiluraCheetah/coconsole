@@ -251,6 +251,9 @@ mod root;
 pub use command::CommandApplication;
 pub use outcome::ProcessOutcome;
 pub use root::RootApplication;
+#[cfg(feature = "tokio")]
+pub use root::execute_root_tokio;
+pub use root::{execute_root, execute_root_async};
 
 /// Technical read access for the parser-neutral integration fixture;
 /// not a standalone runner or a supported handwritten adapter contract.
