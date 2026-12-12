@@ -59,61 +59,6 @@ pub(crate) fn ungroup(mut ty: &Type) -> &Type {
     }
 }
 
-/// Returns whether any of `tys` mentions `Rc` as a path segment or generic
-/// argument. The conservative `Send` heuristic for generated async wrappers
-/// treats an `Rc` dependency held across an await as making the wrapper
-/// future `!Send`.
-pub(crate) fn any_type_mentions_rc(tys: &[Type]) -> bool {
-    tys.iter().any(type_mentions_rc)
-}
-
-fn type_mentions_rc(ty: &Type) -> bool {
-    match ungroup(ty) {
-        Type::Path(path) => path_mentions_rc(&path.path),
-        Type::Reference(r) => type_mentions_rc(&r.elem),
-        Type::Ptr(p) => type_mentions_rc(&p.elem),
-        Type::Slice(s) => type_mentions_rc(&s.elem),
-        Type::Array(a) => type_mentions_rc(&a.elem),
-        Type::Tuple(t) => t.elems.iter().any(type_mentions_rc),
-        Type::TraitObject(o) => o.bounds.iter().any(|bound| match bound {
-            syn::TypeParamBound::Trait(b) => path_mentions_rc(&b.path),
-            _ => false,
-        }),
-        _ => false,
-    }
-}
-
-fn path_mentions_rc(path: &Path) -> bool {
-    path.segments.iter().any(|seg| seg.ident == "Rc")
-        || path.segments.iter().any(|seg| match &seg.arguments {
-            syn::PathArguments::AngleBracketed(args) => args.args.iter().any(
-                |arg| matches!(arg, syn::GenericArgument::Type(inner) if type_mentions_rc(inner)),
-            ),
-            _ => false,
-        })
-}
-
-/// Returns whether a trait-object type (e.g. `dyn Read + Send + Sync`) carries
-/// both auto-trait bounds as written. Used only to decide whether a
-/// synchronous constructor's binding also registers an async resolver: written
-/// bounds prove the object may cross the async boundary.
-pub(crate) fn trait_object_is_thread_safe(ty: &Type) -> bool {
-    let Type::TraitObject(object) = ungroup(ty) else {
-        return false;
-    };
-    let mut send = false;
-    let mut sync = false;
-    for bound in &object.bounds {
-        if let syn::TypeParamBound::Trait(bound) = bound
-            && let Some(segment) = bound.path.segments.last()
-        {
-            send |= segment.ident == "Send";
-            sync |= segment.ident == "Sync";
-        }
-    }
-    send && sync
-}
-
 /// Resolves the consumer's Cargo alias and generates an absolute extern path.
 pub(crate) fn facade_path(span: Span) -> Result<Path> {
     let found = crate_name("coconsole").map_err(|error| {
@@ -144,7 +89,7 @@ mod tests {
     use quote::ToTokens;
     use syn::{ItemFn, Type};
 
-    use super::{any_type_mentions_rc, conditional_attrs, trait_object_is_thread_safe, ungroup};
+    use super::{conditional_attrs, ungroup};
 
     fn attrs(source: &str) -> Vec<syn::Attribute> {
         syn::parse_str::<ItemFn>(source)
@@ -217,40 +162,5 @@ mod tests {
 
         let reference: Type = syn::parse_str("&bool").expect("reference type");
         assert_eq!(ungroup(&reference).to_token_stream().to_string(), "& bool");
-    }
-
-    #[test]
-    fn any_type_mentions_rc_reaches_every_type_position() {
-        for source in [
-            "Rc<u32>",
-            "std::rc::Rc<u32>",
-            "Vec<Rc<u32>>",
-            "&Rc<u32>",
-            "*const Rc<u32>",
-            "[Rc<u32>]",
-            "[Rc<u32>; 3]",
-            "(u32, Rc<u32>)",
-            "dyn Rc",
-        ] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(any_type_mentions_rc(&[ty]), "{source}");
-        }
-        for source in ["u32", "Vec<u8>", "Box<u32>", "&u32"] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(!any_type_mentions_rc(&[ty]), "{source}");
-        }
-        assert!(!any_type_mentions_rc(&[]));
-    }
-
-    #[test]
-    fn trait_object_thread_safety_requires_both_written_bounds() {
-        for source in ["dyn Send + Sync", "dyn Sync + Send", "(dyn Send + Sync)"] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(trait_object_is_thread_safe(&ty), "{source}");
-        }
-        for source in ["dyn Send", "dyn Sync", "dyn Send + Send", "dyn Read", "u32"] {
-            let ty: Type = syn::parse_str(source).expect("fixture type");
-            assert!(!trait_object_is_thread_safe(&ty), "{source}");
-        }
     }
 }

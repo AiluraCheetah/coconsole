@@ -1,51 +1,8 @@
-//! Classifies dependency types for service injection.
+//! `Result<T, E>` decomposition for service identity types.
 
 use syn::Type;
 
-use super::ArcClassification;
 use crate::support;
-
-pub(super) fn arc_inner(ty: &Type) -> ArcClassification<'_> {
-    let Type::Path(path) = support::ungroup(ty) else {
-        return ArcClassification::NotArc;
-    };
-    if path.qself.is_some() {
-        return ArcClassification::NotArc;
-    }
-    let segment = match path.path.segments.last() {
-        Some(segment) => segment,
-        None => return ArcClassification::NotArc,
-    };
-    if segment.ident != "Arc" {
-        return ArcClassification::NotArc;
-    }
-    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
-        return ArcClassification::NotArc;
-    };
-    if args.args.len() != 1 {
-        return ArcClassification::NotArc;
-    }
-    let inner = match args.args.first() {
-        Some(syn::GenericArgument::Type(inner)) => inner,
-        _ => return ArcClassification::NotArc,
-    };
-    let segments = &path.path.segments;
-    let fully_qualified = segments.len() == 3
-        && (segments[0].ident == "std" || segments[0].ident == "alloc")
-        && segments[1].ident == "sync"
-        && segments[2].ident == "Arc";
-    if fully_qualified {
-        return ArcClassification::Shared(inner);
-    }
-    // Shorthands are verified by the generated compile-time assertion.
-    let shorthand =
-        (segments.len() == 2 && segments[0].ident == "sync" && segments[1].ident == "Arc")
-            || (segments.len() == 1 && segments[0].ident == "Arc");
-    if shorthand {
-        return ArcClassification::Shared(inner);
-    }
-    ArcClassification::Unsupported(&segment.ident)
-}
 
 /// Extracts `T` from `Result<T, E>` for service identity.
 pub(super) fn result_success_type(ty: &Type) -> Option<Type> {
@@ -56,7 +13,7 @@ pub(super) fn result_error_type(ty: &Type) -> Option<Type> {
     result_parts(ty).map(|(_, error)| error)
 }
 
-pub(super) fn result_parts(ty: &Type) -> Option<(Type, Type)> {
+fn result_parts(ty: &Type) -> Option<(Type, Type)> {
     let Type::Path(path) = support::ungroup(ty) else {
         return None;
     };
@@ -94,40 +51,12 @@ pub(super) fn result_parts(ty: &Type) -> Option<(Type, Type)> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use quote::ToTokens as _;
+
+    use super::*;
 
     fn ty(source: &str) -> Type {
         syn::parse_str(source).expect("fixture type")
-    }
-
-    #[test]
-    fn arc_inner_classifies_only_arc_spellings() {
-        for source in [
-            "Arc<u32>",
-            "std::sync::Arc<u32>",
-            "alloc::sync::Arc<u32>",
-            "sync::Arc<u32>",
-        ] {
-            match arc_inner(&ty(source)) {
-                ArcClassification::Shared(inner) => {
-                    assert_eq!(inner.to_token_stream().to_string(), "u32", "{source}");
-                }
-                _ => panic!("expected Shared for {source}"),
-            }
-        }
-        for source in ["foo::Arc<u32>", "core::sync::Arc<u32>", "Arc::Arc<u32>"] {
-            assert!(
-                matches!(arc_inner(&ty(source)), ArcClassification::Unsupported(_)),
-                "{source}"
-            );
-        }
-        for source in ["Arc", "Arc<u32, u32>", "Vec<u32>", "u32", "*const u32"] {
-            assert!(
-                matches!(arc_inner(&ty(source)), ArcClassification::NotArc),
-                "{source}"
-            );
-        }
     }
 
     #[test]

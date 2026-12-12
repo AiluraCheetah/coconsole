@@ -73,37 +73,3 @@ pub(crate) fn require_explicit_type(ty: &Type, message: &str) -> Result<()> {
     }
     Ok(())
 }
-
-pub(crate) fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {
-    if let syn::Safety::Unsafe(unsafety) = &sig.safety {
-        return Err(crate::support::unsupported(
-            unsafety,
-            "service constructors cannot be unsafe",
-        ));
-    }
-    if !sig.generics.params.is_empty() {
-        return Err(crate::support::unsupported(
-            &sig.generics,
-            "service constructors cannot declare generic parameters",
-        ));
-    }
-    if let Some(clause) = &sig.generics.where_clause {
-        return Err(crate::support::unsupported(
-            clause,
-            "service constructors cannot have a where clause",
-        ));
-    }
-    if let Some(variadic) = &sig.variadic {
-        return Err(crate::support::unsupported(
-            variadic,
-            "service constructors cannot be variadic",
-        ));
-    }
-    if let Some(abi) = &sig.abi {
-        return Err(crate::support::unsupported(
-            abi,
-            "service constructors cannot declare an explicit ABI",
-        ));
-    }
-    Ok(())
-}
