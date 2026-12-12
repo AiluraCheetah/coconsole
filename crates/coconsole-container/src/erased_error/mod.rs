@@ -49,6 +49,9 @@ pub use erase::{
     EraseErrorMessage, EraseErrorPayload, ErasedErrorValue, erase_dependency_error, erase_error,
 };
 
+// Manual `Display`/`Error`: `source()` must return the retained concrete
+// error (downcastable by consumers), which a derived `#[source]` on
+// `Option<Arc<dyn Error>>` does not preserve.
 impl core::fmt::Display for ErasedConstructorError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         formatter.write_str(&self.message)

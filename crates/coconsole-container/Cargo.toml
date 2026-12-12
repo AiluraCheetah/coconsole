@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+thiserror = "2"
+
 [dev-dependencies]
 # Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for
 # in-repo tests; never part of the container's normal dependency graph.

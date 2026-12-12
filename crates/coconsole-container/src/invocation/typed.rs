@@ -3,6 +3,8 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use thiserror::Error;
+
 use crate::{
     AsyncTransientConstructor, ErasedConstructorError, FrozenServices, ResolveError,
     SyncTransientConstructor,
@@ -10,34 +12,18 @@ use crate::{
 
 /// Failure of a generated typed service invocation: dependency resolution
 /// kept distinct from the constructor's own error, mirroring erased semantics.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
 pub enum TypedInvokeError<E> {
     /// A declared dependency failed to resolve. The key names the failing
     /// dependency as declared by the constructor parameter; the carried
     /// error is that resolution failure with its constructor errors erased
     /// (preserving their sources where the error type supports it),
     /// matching what erased resolution reports for the same failure.
-    Dependency(&'static str, ResolveError<ErasedConstructorError>),
+    #[error("dependency '{0}': {1}")]
+    Dependency(&'static str, #[source] ResolveError<ErasedConstructorError>),
     /// The constructor ran and returned its own error.
-    Constructor(E),
-}
-
-impl<E: core::fmt::Display> core::fmt::Display for TypedInvokeError<E> {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Dependency(name, error) => write!(formatter, "dependency '{name}': {error}"),
-            Self::Constructor(error) => write!(formatter, "{error}"),
-        }
-    }
-}
-
-impl<E: std::error::Error + 'static> std::error::Error for TypedInvokeError<E> {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Dependency(_, error) => Some(error),
-            Self::Constructor(error) => Some(error),
-        }
-    }
+    #[error("{0}")]
+    Constructor(#[source] E),
 }
 
 /// Erases a trait dependency failure's constructor errors, keeping the

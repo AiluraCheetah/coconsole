@@ -1,29 +1,21 @@
 //! Erasure entry points: turning typed errors into boxed payloads.
 
+use thiserror::Error;
+
 use crate::registry::ResolveError;
 
 use super::ErasedConstructorError;
 
 /// Dependency failure carried inside an erased payload; renders as
 /// `dependency '<name>': <error>`, matching the typed adapter.
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("dependency '{name}': {error}")]
 pub(super) struct ErasedDependencyFailure {
     /// Failing dependency name.
     name: &'static str,
     /// The resolution failure that reached the dependency.
+    #[source]
     error: ResolveError<ErasedConstructorError>,
-}
-
-impl core::fmt::Display for ErasedDependencyFailure {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(formatter, "dependency '{}': {}", self.name, self.error)
-    }
-}
-
-impl std::error::Error for ErasedDependencyFailure {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.error as &(dyn std::error::Error + 'static))
-    }
 }
 
 /// Boxes a failed dependency resolution for erased transport, preserving
