@@ -10,6 +10,14 @@ publish.workspace = true
 [lib]
 proc-macro = true
 
+[dev-dependencies]
+# UI-test harness for tests/ui.rs. Pinned exactly: the MSRV-aware resolver
+# otherwise downgrades trybuild to 1.0.86 for this workspace, which does
+# not compile against the locked serde split. 1.0.127 needs rustc >= 1.88;
+# this is dev-only and the pinned dev toolchain is newer.
+trybuild = "=1.0.127"
+renamed_facade = { package = "coconsole", path = "../coconsole", default-features = false }
+
 [lints]
 workspace = true
 

@@ -1,0 +1,65 @@
+error: service constructors cannot declare generic parameters
+ --> tests/fixtures/invalid-service.rs:7:11
+  |
+7 | fn generic<T>() -> Db {
+  |           ^^^
+
+error: borrowed service dependencies are unsupported; use an owned dependency type
+  --> tests/fixtures/invalid-service.rs:12:18
+   |
+12 | fn borrowed(dep: &Dep) -> Db {
+   |                  ^^^^
+
+error: service constructors cannot be unsafe
+  --> tests/fixtures/invalid-service.rs:17:1
+   |
+17 | unsafe fn dangerous() -> Db {
+   | ^^^^^^
+
+error: use a named service dependency without destructuring
+  --> tests/fixtures/invalid-service.rs:22:17
+   |
+22 | fn destructured((a, b): (Dep, Dep)) -> Db {
+   |                 ^^^^^^
+
+error: service constructors do not accept command input markers; declare only service dependencies
+  --> tests/fixtures/invalid-service.rs:28:11
+   |
+28 | fn marked(#[arg] dep: Dep) -> Db {
+   |           ^^^^^^
+
+error: service constructors need an explicit type; opaque, inferred and macro types are unsupported
+  --> tests/fixtures/invalid-service.rs:33:16
+   |
+33 | fn opaque() -> impl Sized {
+   |                ^^^^^^^^^^
+
+error: #[service] does not accept options
+  --> tests/fixtures/invalid-service.rs:38:4
+   |
+38 | fn named() -> Db {
+   |    ^^^^^
+
+error: #[service] requires a constructor function
+  --> tests/fixtures/invalid-service.rs:43:1
+   |
+43 | struct NotAFunction;
+   | ^^^^^^^^^^^^^^^^^^^^
+
+error: service constructors cannot declare an explicit ABI
+  --> tests/fixtures/invalid-service.rs:46:1
+   |
+46 | extern "C" fn abi_service() -> Db {
+   | ^^^^^^^^^^
+
+error: conditional service dependency parameters are not supported
+  --> tests/fixtures/invalid-service.rs:51:16
+   |
+51 | fn conditional(#[cfg(any())] dep: Dep) -> Db {
+   |                ^^^^^^^^^^^^^
+
+error: service constructors need an explicit type; opaque, inferred and macro types are unsupported
+  --> tests/fixtures/invalid-service.rs:56:30
+   |
+56 | fn nested_opaque() -> Option<impl Sized> {
+   |                              ^^^^^^^^^^

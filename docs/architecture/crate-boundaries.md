@@ -15,7 +15,7 @@ edges require a documented need and architectural review before adoption.
 | `coconsole-core` | Parser- and runtime-neutral contracts for commands, metadata, execution and failures | None | None |
 | `coconsole-container` | Service registry, graph validation, ownership and resolution; no command dispatch | `coconsole-core` | `coconsole-core`, `coconsole-test-support` |
 | `coconsole-config` | Typed configuration, environment and paths, TOML load/store; no CLI parsing | `coconsole-core` | `coconsole-core` |
-| `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | None | None |
+| `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | None | `coconsole` (dev-only, UI tests) |
 | `coconsole` | Public declarative facade, composition, Clap adapter and optional runtime wiring | `coconsole-core`, `coconsole-container`, `coconsole-config` (optional), `coconsole-macros` (required host proc macro) | `coconsole-core`, `coconsole-container`, `coconsole-config`, `coconsole-macros`, `coconsole-test-support` |
 | `coconsole-testing` | Isolated application fixtures and assertions | `coconsole`, `coconsole-core` | `coconsole`, `coconsole-core` |
 | `coconsole-test-support` | Shared harness helpers (bounded waits, stream fixtures) for in-repo tests; dev-only leaf, never published | None | None |

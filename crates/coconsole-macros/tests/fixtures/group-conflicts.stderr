@@ -1,0 +1,61 @@
+error: Args requires a struct with named fields
+  --> tests/fixtures/group-conflicts.rs:20:8
+   |
+20 | struct Tuple(#[arg] u16);
+   |        ^^^^^
+
+error: Args fields require #[arg] or #[flag]
+  --> tests/fixtures/group-conflicts.rs:25:5
+   |
+25 |     value: u16,
+   |     ^^^^^
+
+error: nested Args groups are not supported; use #[arg] or #[flag] on a leaf field
+  --> tests/fixtures/group-conflicts.rs:31:5
+   |
+31 |     #[args]
+   |     ^^^^^^^
+
+error: use bare #[args] for an explicit argument group
+  --> tests/fixtures/group-conflicts.rs:37:10
+   |
+37 | fn input(#[args(prefix)] value: bool) {}
+   |          ^^^^^^^^^^^^^^^
+
+error[E0080]: evaluation panicked: input declaration 'jobs' conflicts with an earlier CLI name or short option
+  --> tests/fixtures/group-conflicts.rs:12:43
+   |
+12 | fn long(#[args] options: Options, #[flag] jobs: u32) {}
+   |                                           ^^^^ evaluation of `<impl long::Declaration>::__typed::{constant#0}::_` failed here
+
+error[E0080]: evaluation panicked: input declaration 'options' conflicts with an earlier CLI name or short option
+  --> tests/fixtures/group-conflicts.rs:16:51
+   |
+16 | fn short(#[flag(short = 'j')] join: bool, #[args] options: Options) {}
+   |                                                   ^^^^^^^ evaluation of `<impl short::Declaration>::__typed::{constant#0}::_` failed here
+
+warning: unused variable: `options`
+  --> tests/fixtures/group-conflicts.rs:12:17
+   |
+12 | fn long(#[args] options: Options, #[flag] jobs: u32) {}
+   |                 ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_options`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `jobs`
+  --> tests/fixtures/group-conflicts.rs:12:43
+   |
+12 | fn long(#[args] options: Options, #[flag] jobs: u32) {}
+   |                                           ^^^^ help: if this is intentional, prefix it with an underscore: `_jobs`
+
+warning: unused variable: `join`
+  --> tests/fixtures/group-conflicts.rs:16:31
+   |
+16 | fn short(#[flag(short = 'j')] join: bool, #[args] options: Options) {}
+   |                               ^^^^ help: if this is intentional, prefix it with an underscore: `_join`
+
+warning: unused variable: `options`
+  --> tests/fixtures/group-conflicts.rs:16:51
+   |
+16 | fn short(#[flag(short = 'j')] join: bool, #[args] options: Options) {}
+   |                                                   ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_options`

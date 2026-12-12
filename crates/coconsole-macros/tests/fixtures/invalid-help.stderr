@@ -1,0 +1,23 @@
+error: help text must be a string literal
+ --> tests/fixtures/invalid-help.rs:4:31
+  |
+4 | fn bad_arg_value(#[arg(help = 42)] name: String) {}
+  |                               ^^
+
+error: only 'help' is supported on #[arg]
+ --> tests/fixtures/invalid-help.rs:7:25
+  |
+7 | fn bad_arg_option(#[arg(short = 'x')] name: String) {}
+  |                         ^^^^^
+
+error: help option declared more than once
+  --> tests/fixtures/invalid-help.rs:10:44
+   |
+10 | fn bad_flag_duplicate(#[flag(help = "one", help = "two")] shout: bool) {}
+   |                                            ^^^^
+
+error: help text must be a string literal
+  --> tests/fixtures/invalid-help.rs:13:33
+   |
+13 | fn bad_flag_value(#[flag(help = 42)] shout: bool) {}
+   |                                 ^^

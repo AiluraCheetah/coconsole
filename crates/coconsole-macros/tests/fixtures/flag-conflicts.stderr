@@ -1,0 +1,29 @@
+error: duplicate short option '-j'
+ --> tests/fixtures/flag-conflicts.rs:5:67
+  |
+5 | fn duplicate_short(#[flag(short = 'j')] jobs: u16, #[flag(short = 'j')] join: bool) {}
+  |                                                                   ^^^
+
+error: duplicate effective option name
+ --> tests/fixtures/flag-conflicts.rs:9:46
+  |
+9 | fn duplicate_long(#[flag] jobs: u16, #[flag] r#jobs: bool) {}
+  |                                              ^^^^^^
+
+error: short option must be one ASCII letter or digit in single quotes
+  --> tests/fixtures/flag-conflicts.rs:13:29
+   |
+13 | fn two_chars(#[flag(short = "jj")] jobs: u16) {}
+   |                             ^^^^
+
+error: short option must be one ASCII letter or digit
+  --> tests/fixtures/flag-conflicts.rs:17:31
+   |
+17 | fn punctuation(#[flag(short = '-')] jobs: u16) {}
+   |                               ^^^
+
+error: use an explicit short option: short = 'x'
+  --> tests/fixtures/flag-conflicts.rs:21:20
+   |
+21 | fn implicit(#[flag(short)] jobs: u16) {}
+   |                    ^^^^^

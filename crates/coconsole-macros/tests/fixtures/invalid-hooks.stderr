@@ -1,0 +1,122 @@
+error: lifecycle hooks cannot declare generic parameters
+ --> tests/fixtures/invalid-hooks.rs:4:15
+  |
+4 | pub fn generic<T>(value: T) -> Result<(), CommandError> {
+  |               ^^^
+
+error: borrowed hook parameters are unsupported; use an owned parameter type
+ --> tests/fixtures/invalid-hooks.rs:9:24
+  |
+9 | pub fn borrowed(value: &u32) -> Result<(), CommandError> {
+  |                        ^^^^
+
+error: lifecycle hooks cannot be unsafe
+  --> tests/fixtures/invalid-hooks.rs:14:5
+   |
+14 | pub unsafe fn unsafe_hook() -> Result<(), CommandError> {
+   |     ^^^^^^
+
+error: lifecycle hooks do not accept command input markers; declare only owned hook parameters
+  --> tests/fixtures/invalid-hooks.rs:19:15
+   |
+19 | pub fn marked(#[flag] value: u32) -> Result<(), CommandError> {
+   |               ^^^^^^^
+
+error: lifecycle hooks must return Result<(), CommandError>
+  --> tests/fixtures/invalid-hooks.rs:24:24
+   |
+24 | pub fn wrong_unit() -> u32 {
+   |                        ^^^
+
+error: lifecycle hooks cannot declare an explicit ABI
+  --> tests/fixtures/invalid-hooks.rs:29:5
+   |
+29 | pub extern "C" fn abi_hook() -> Result<(), CommandError> {
+   |     ^^^^^^^^^^
+
+error: #[before] does not accept options
+  --> tests/fixtures/invalid-hooks.rs:33:10
+   |
+33 | #[before(extra)]
+   |          ^^^^^
+
+error: lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation
+  --> tests/fixtures/invalid-hooks.rs:39:1
+   |
+39 | #[after]
+   | ^^^^^^^^
+
+error: use a named hook parameter without destructuring
+  --> tests/fixtures/invalid-hooks.rs:45:21
+   |
+45 | pub fn destructured((a, b): (u32, u32)) -> Result<(), CommandError> {
+   |                     ^^^^^^
+
+error: lifecycle hooks cannot take a self receiver
+  --> tests/fixtures/invalid-hooks.rs:51:18
+   |
+51 | pub fn self_hook(self) -> Result<(), CommandError> {
+   |                  ^^^^
+
+error: #[finally] requires a hook function
+  --> tests/fixtures/invalid-hooks.rs:56:1
+   |
+56 | pub struct NotAFunction;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a command handler may have only one #[command], #[before], #[after], or #[finally] activation
+  --> tests/fixtures/invalid-hooks.rs:59:1
+   |
+59 | #[before]
+   | ^^^^^^^^^
+
+error: lifecycle hooks must return Result<(), CommandError>
+  --> tests/fixtures/invalid-hooks.rs:66:25
+   |
+66 | pub fn alias_error() -> Result<(), Alias> {
+   |                         ^^^^^^^^^^^^^^^^^
+
+error: lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported
+  --> tests/fixtures/invalid-hooks.rs:71:24
+   |
+71 | pub fn inferred(value: _) -> Result<(), CommandError> {
+   |                        ^
+
+error: lifecycle hooks cannot have a where clause
+  --> tests/fixtures/invalid-hooks.rs:78:1
+   |
+78 | / where
+79 | |     u32: Sized,
+   | |_______________^
+
+error: lifecycle hooks cannot be const functions
+  --> tests/fixtures/invalid-hooks.rs:85:5
+   |
+85 | pub const fn const_hook() -> Result<(), CommandError> {
+   |     ^^^^^
+
+error: conditional hook parameters are not supported
+  --> tests/fixtures/invalid-hooks.rs:90:18
+   |
+90 | pub fn cfg_param(#[cfg(any())] value: u32) -> Result<(), CommandError> {
+   |                  ^^^^^^^^^^^^^
+
+error: lifecycle hooks cannot be variadic
+  --> tests/fixtures/invalid-hooks.rs:96:35
+   |
+96 | pub unsafe extern "C" fn variadic(values: ...) -> Result<(), CommandError> {
+   |                                   ^^^^^^^^^^^
+
+error: shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported
+   --> tests/fixtures/invalid-hooks.rs:101:34
+    |
+101 | pub fn custom_arc(value: custom::Arc<u32>) -> Result<(), CommandError> {
+    |                                  ^^^
+
+warning: unused import: `after`
+ --> tests/fixtures/invalid-hooks.rs:1:36
+  |
+1 | use renamed_facade::{CommandError, after, before, command, finally};
+  |                                    ^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

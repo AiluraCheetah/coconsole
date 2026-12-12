@@ -1,0 +1,223 @@
+error[E0433]: cannot find `disabled` in `commands`
+  --> tests/fixtures/gates.rs:75:23
+   |
+75 |     let _ = commands::disabled::COMMAND;
+   |                       ^^^^^^^^ could not find `disabled` in `commands`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:11:12
+   |
+10 |     #[cfg(any())]
+   |              -- the item is gated here
+11 |     pub fn disabled() {}
+   |            ^^^^^^^^
+
+error[E0433]: cannot find `disabled_nested` in `commands`
+  --> tests/fixtures/gates.rs:77:23
+   |
+77 |     let _ = commands::disabled_nested::COMMAND;
+   |                       ^^^^^^^^^^^^^^^ could not find `disabled_nested` in `commands`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:16:12
+   |
+15 |     #[cfg_attr(all(), cfg_attr(all(), cfg(any())))]
+   |                                              -- the item is gated here
+16 |     pub fn disabled_nested() {}
+   |            ^^^^^^^^^^^^^^^
+
+error[E0433]: cannot find `disabled` in `hooks`
+  --> tests/fixtures/gates.rs:80:20
+   |
+80 |     let _ = hooks::disabled::HOOK;
+   |                    ^^^^^^^^ could not find `disabled` in `hooks`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:31:12
+   |
+30 |     #[cfg(any())]
+   |              -- the item is gated here
+31 |     pub fn disabled() -> Result<(), renamed_facade::CommandError> {
+   |            ^^^^^^^^
+
+error[E0433]: cannot find `disabled_nested` in `hooks`
+  --> tests/fixtures/gates.rs:82:20
+   |
+82 |     let _ = hooks::disabled_nested::HOOK;
+   |                    ^^^^^^^^^^^^^^^ could not find `disabled_nested` in `hooks`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:38:12
+   |
+37 |     #[cfg_attr(all(), cfg_attr(all(), cfg(any())))]
+   |                                              -- the item is gated here
+38 |     pub fn disabled_nested() -> Result<(), renamed_facade::CommandError> {
+   |            ^^^^^^^^^^^^^^^
+
+error[E0433]: cannot find `disabled` in `services`
+  --> tests/fixtures/gates.rs:85:23
+   |
+85 |     let _ = services::disabled::SERVICE;
+   |                       ^^^^^^^^ could not find `disabled` in `services`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:59:12
+   |
+58 |     #[cfg(any())]
+   |              -- the item is gated here
+59 |     pub fn disabled() -> super::Database {
+   |            ^^^^^^^^
+
+error[E0433]: cannot find `disabled_nested` in `services`
+  --> tests/fixtures/gates.rs:87:23
+   |
+87 |     let _ = services::disabled_nested::SERVICE;
+   |                       ^^^^^^^^^^^^^^^ could not find `disabled_nested` in `services`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:66:12
+   |
+65 |     #[cfg_attr(all(), cfg_attr(all(), cfg(any())))]
+   |                                              -- the item is gated here
+66 |     pub fn disabled_nested() -> super::Database {
+   |            ^^^^^^^^^^^^^^^
+
+error[E0425]: cannot find function `disabled` in module `commands`
+  --> tests/fixtures/gates.rs:74:15
+   |
+74 |     commands::disabled();
+   |               ^^^^^^^^ not found in `commands`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:11:12
+   |
+10 |     #[cfg(any())]
+   |              -- the item is gated here
+11 |     pub fn disabled() {}
+   |            ^^^^^^^^
+
+error[E0425]: cannot find function `disabled_nested` in module `commands`
+  --> tests/fixtures/gates.rs:76:15
+   |
+76 |     commands::disabled_nested();
+   |               ^^^^^^^^^^^^^^^ not found in `commands`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:16:12
+   |
+15 |     #[cfg_attr(all(), cfg_attr(all(), cfg(any())))]
+   |                                              -- the item is gated here
+16 |     pub fn disabled_nested() {}
+   |            ^^^^^^^^^^^^^^^
+
+error[E0425]: cannot find function `disabled` in module `hooks`
+  --> tests/fixtures/gates.rs:79:12
+   |
+79 |     hooks::disabled();
+   |            ^^^^^^^^ not found in `hooks`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:31:12
+   |
+30 |     #[cfg(any())]
+   |              -- the item is gated here
+31 |     pub fn disabled() -> Result<(), renamed_facade::CommandError> {
+   |            ^^^^^^^^
+
+error[E0425]: cannot find function `disabled_nested` in module `hooks`
+  --> tests/fixtures/gates.rs:81:12
+   |
+81 |     hooks::disabled_nested();
+   |            ^^^^^^^^^^^^^^^ not found in `hooks`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:38:12
+   |
+37 |     #[cfg_attr(all(), cfg_attr(all(), cfg(any())))]
+   |                                              -- the item is gated here
+38 |     pub fn disabled_nested() -> Result<(), renamed_facade::CommandError> {
+   |            ^^^^^^^^^^^^^^^
+
+error[E0425]: cannot find function `disabled` in module `services`
+  --> tests/fixtures/gates.rs:84:15
+   |
+84 |     services::disabled();
+   |               ^^^^^^^^ not found in `services`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:59:12
+   |
+58 |     #[cfg(any())]
+   |              -- the item is gated here
+59 |     pub fn disabled() -> super::Database {
+   |            ^^^^^^^^
+
+error[E0425]: cannot find function `disabled_nested` in module `services`
+  --> tests/fixtures/gates.rs:86:15
+   |
+86 |     services::disabled_nested();
+   |               ^^^^^^^^^^^^^^^ not found in `services`
+   |
+note: found an item that was configured out
+  --> tests/fixtures/gates.rs:66:12
+   |
+65 |     #[cfg_attr(all(), cfg_attr(all(), cfg(any())))]
+   |                                              -- the item is gated here
+66 |     pub fn disabled_nested() -> super::Database {
+   |            ^^^^^^^^^^^^^^^
+
+error[E0603]: module `private` is private
+  --> tests/fixtures/gates.rs:78:38
+   |
+78 |     let _ = commands::private_scope::private::COMMAND;
+   |                                      ^^^^^^^  ------- constant `COMMAND` is not publicly re-exported
+   |                                      |
+   |                                      private module
+   |
+note: the module `private` is defined here
+  --> tests/fixtures/gates.rs:20:9
+   |
+20 |         #[::renamed_facade::command]
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: this error originates in the attribute macro `::renamed_facade::command` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0603]: module `private` is private
+  --> tests/fixtures/gates.rs:83:35
+   |
+83 |     let _ = hooks::private_scope::private::HOOK;
+   |                                   ^^^^^^^  ---- constant `HOOK` is not publicly re-exported
+   |                                   |
+   |                                   private module
+   |
+note: the module `private` is defined here
+  --> tests/fixtures/gates.rs:46:9
+   |
+46 |         #[before]
+   |         ^^^^^^^^^
+   = note: this error originates in the attribute macro `before` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unused imports: `before`, `command`, and `service`
+ --> tests/fixtures/gates.rs:1:24
+  |
+1 | use ::renamed_facade::{before, command, service};
+  |                        ^^^^^^  ^^^^^^^  ^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `::renamed_facade::command`
+ --> tests/fixtures/gates.rs:6:9
+  |
+6 |     use ::renamed_facade::command;
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `renamed_facade::before`
+  --> tests/fixtures/gates.rs:26:9
+   |
+26 |     use renamed_facade::before;
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `::renamed_facade::service`
+  --> tests/fixtures/gates.rs:54:9
+   |
+54 |     use ::renamed_facade::service;
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^

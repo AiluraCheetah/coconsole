@@ -1,0 +1,125 @@
+warning: unused import: `std::process::ExitCode`
+ --> tests/fixtures/invalid-returns.rs:2:5
+  |
+2 | use std::process::ExitCode;
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: the trait bound `u32: coconsole::__internal::NativeReturn` is not satisfied
+ --> tests/fixtures/invalid-returns.rs:4:1
+  |
+4 | #[command]
+  | ^^^^^^^^^^ the trait `coconsole::__internal::NativeValue` is not implemented for `u32`
+  |
+help: the following other types implement trait `coconsole::__internal::NativeValue`
+ --> $WORKSPACE/crates/coconsole/src/output/native_return/traits.rs
+  |
+  | impl NativeValue for () {
+  | ^^^^^^^^^^^^^^^^^^^^^^^ `()`
+...
+  | impl NativeValue for String {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `String`
+...
+  | impl NativeValue for ExitCode {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ExitCode`
+  |
+ ::: $WORKSPACE/crates/coconsole/src/input/secret.rs
+  |
+  | impl<T> NativeValue for Secret<T> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Secret<T>`
+  = note: required for `u32` to implement `coconsole::__internal::NativeReturn`
+note: required by a bound in `coconsole::__internal::invoke_native_with_mode`
+ --> $WORKSPACE/crates/coconsole/src/output/native_return/invoke.rs
+  |
+  | pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
+  |                                   ^^^^^^^^^^^^ required by this bound in `invoke_native_with_mode`
+  = note: this error originates in the attribute macro `command` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `u32: coconsole::__internal::MachineCapable` is not satisfied
+ --> tests/fixtures/invalid-returns.rs:4:1
+  |
+4 | #[command]
+  | ^^^^^^^^^^ the trait `CommandOutput` is not implemented for `u32`
+  |
+help: the trait `CommandOutput` is implemented for `Secret<T>`
+ --> $WORKSPACE/crates/coconsole/src/input/secret.rs
+  |
+  | impl<T> CommandOutput for Secret<T> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `u32` to implement `coconsole::__internal::MachineCapable`
+note: required by a bound in `coconsole::__internal::invoke_native_with_mode`
+ --> $WORKSPACE/crates/coconsole/src/output/native_return/invoke.rs
+  |
+  | pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
+  |                                                  ^^^^^^^^^^^^^^ required by this bound in `invoke_native_with_mode`
+  = note: this error originates in the attribute macro `command` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Result<String, String>: coconsole::__internal::NativeReturn` is not satisfied
+ --> tests/fixtures/invalid-returns.rs:9:1
+  |
+9 | #[command]
+  | ^^^^^^^^^^ the trait `coconsole::__internal::NativeValue` is not implemented for `Result<String, String>`
+  |
+help: the following other types implement trait `coconsole::__internal::NativeValue`
+ --> $WORKSPACE/crates/coconsole/src/output/native_return/traits.rs
+  |
+  | impl NativeValue for () {
+  | ^^^^^^^^^^^^^^^^^^^^^^^ `()`
+...
+  | impl NativeValue for String {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `String`
+...
+  | impl NativeValue for ExitCode {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ExitCode`
+  |
+ ::: $WORKSPACE/crates/coconsole/src/input/secret.rs
+  |
+  | impl<T> NativeValue for Secret<T> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Secret<T>`
+  = note: required for `Result<String, String>` to implement `coconsole::__internal::NativeReturn`
+note: required by a bound in `coconsole::__internal::invoke_native_with_mode`
+ --> $WORKSPACE/crates/coconsole/src/output/native_return/invoke.rs
+  |
+  | pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
+  |                                   ^^^^^^^^^^^^ required by this bound in `invoke_native_with_mode`
+  = note: this error originates in the attribute macro `command` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Result<String, String>: coconsole::__internal::MachineCapable` is not satisfied
+ --> tests/fixtures/invalid-returns.rs:9:1
+  |
+9 | #[command]
+  | ^^^^^^^^^^ the trait `CommandOutput` is not implemented for `Result<String, String>`
+  |
+help: the trait `CommandOutput` is implemented for `Secret<T>`
+ --> $WORKSPACE/crates/coconsole/src/input/secret.rs
+  |
+  | impl<T> CommandOutput for Secret<T> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `Result<String, String>` to implement `coconsole::__internal::MachineCapable`
+note: required by a bound in `coconsole::__internal::invoke_native_with_mode`
+ --> $WORKSPACE/crates/coconsole/src/output/native_return/invoke.rs
+  |
+  | pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
+  |                                                  ^^^^^^^^^^^^^^ required by this bound in `invoke_native_with_mode`
+  = note: this error originates in the attribute macro `command` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Result<Result<String, CommandError>, CommandError>: coconsole::__internal::NativeReturn` is not satisfied
+  --> tests/fixtures/invalid-returns.rs:14:1
+   |
+14 | #[command]
+   | ^^^^^^^^^^ the trait `coconsole::__internal::NativeReturn` is not implemented for `Result<Result<String, CommandError>, CommandError>`
+   |
+help: the trait `coconsole::__internal::NativeReturn` is conditionally implemented for `Result<V, CommandError>`
+  --> $WORKSPACE/crates/coconsole/src/output/native_return/traits.rs
+   |
+   | impl<V: NativeValue> NativeReturn for Result<V, CommandError> {
+   | ^^^^^^^^-----------^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |         |
+   |         unsatisfied requirement introduced here: `Result<String, CommandError>: coconsole::__internal::NativeValue`
+note: required by a bound in `coconsole::__internal::invoke_native_with_mode`
+  --> $WORKSPACE/crates/coconsole/src/output/native_return/invoke.rs
+   |
+   | pub fn invoke_native_with_mode<T: NativeReturn + MachineCapable + 'static>(
+   |                                   ^^^^^^^^^^^^ required by this bound in `invoke_native_with_mode`
+   = note: this error originates in the attribute macro `command` (in Nightly builds, run with -Z macro-backtrace for more info)

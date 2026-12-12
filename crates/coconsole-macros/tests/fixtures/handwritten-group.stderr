@@ -1,0 +1,41 @@
+error[E0308]: mismatched types
+  --> tests/fixtures/handwritten-group.rs:12:26
+   |
+12 | fn manual(#[args] group: Handwritten) {}
+   |    ----------------------^^^^^^^^^^^
+   |    |                     |
+   |    |                     expected `&ArgumentGroup<Handwritten>`, found `&()`
+   |    arguments to this function are incorrect
+   |
+   = note: expected reference `&coconsole::__internal::ArgumentGroup<Handwritten>`
+              found reference `&()`
+note: method defined here
+  --> $WORKSPACE/crates/coconsole/src/input/flag_bindings.rs
+   |
+   |     pub const fn inputs(&self) -> &'static [PublicInput<'static>] {
+   |                  ^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/fixtures/handwritten-group.rs:12:26
+   |
+12 | fn manual(#[args] group: Handwritten) {}
+   |    ----------------------^^^^^^^^^^^
+   |    |                     |
+   |    |                     expected `&ArgumentGroup<Handwritten>`, found `&()`
+   |    arguments to this function are incorrect
+   |
+   = note: expected reference `&coconsole::__internal::ArgumentGroup<Handwritten>`
+              found reference `&()`
+note: method defined here
+  --> $WORKSPACE/crates/coconsole/src/input/flag_bindings.rs
+   |
+   |     pub fn bind<'a>(
+   |            ^^^^
+
+warning: unused variable: `group`
+  --> tests/fixtures/handwritten-group.rs:12:19
+   |
+12 | fn manual(#[args] group: Handwritten) {}
+   |                   ^^^^^ help: if this is intentional, prefix it with an underscore: `_group`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default

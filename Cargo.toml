@@ -9,7 +9,7 @@ members = [
     "crates/coconsole-test-support",
     "crates/coconsole-cli",
 ]
-exclude = ["tools/internal-tools"]
+exclude = ["tools/internal-tools", "crates/coconsole-macros/tests/fixtures/probe"]
 resolver = "3"
 
 [workspace.package]

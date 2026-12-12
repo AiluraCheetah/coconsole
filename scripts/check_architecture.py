@@ -18,7 +18,9 @@ ALLOWED = {
     CORE: (set(), set()),
     CONTAINER: ({CORE}, {CORE, TEST_SUPPORT}),
     CONFIG: ({CORE}, {CORE}),
-    MACROS: (set(), set()),
+    # Dev-only facade edge for the trybuild UI tests (tests/ui.rs);
+    # normal macros -> facade stays forbidden.
+    MACROS: (set(), {FACADE}),
     FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS, TEST_SUPPORT}),
     TESTING: ({FACADE, CORE}, {FACADE, CORE}),
     TEST_SUPPORT: (set(), set()),
