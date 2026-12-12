@@ -127,6 +127,54 @@ class ArchitectureTests(unittest.TestCase):
             self.assertEqual(2, len(errors))
             self.assertTrue(all("imports coconsole_core directly" in e for e in errors))
 
+    def test_fitness_functions(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            execution = root / "crates" / "coconsole" / "src" / "execution"
+            graph = root / "crates" / "coconsole-container" / "src" / "registry" / "graph"
+            macros = root / "crates" / "coconsole-macros" / "src"
+            facade_src = root / "crates" / "coconsole" / "src"
+            for directory in (execution, graph, macros):
+                directory.mkdir(parents=True)
+            (execution / "x.rs").write_text("pub fn f() {}\n")
+            (graph / "x.rs").write_text("// FrozenServices mentioned in a comment.\npub fn f() {}\n")
+            (macros / "x.rs").write_text("pub fn f() {}\n")
+            (facade_src / "leak.rs").write_text(
+                "pub fn f() {}\n#[cfg(test)]\nmod tests { fn t() { let _ = Box::leak(Box::new(1)); } }\n"
+            )
+            self.assertEqual([], guard.fitness_errors(root, workspace().values()))
+
+            (execution / "x.rs").write_text("fn f(app: &RootApplication<()>) {}\n")
+            errors = guard.fitness_errors(root, workspace().values())
+            self.assertTrue(any("execution must not depend" in e for e in errors))
+            (execution / "x.rs").write_text("pub fn f() {}\n")
+
+            (graph / "x.rs").write_text("fn f(s: &FrozenServices) {}\n")
+            errors = guard.fitness_errors(root, workspace().values())
+            self.assertTrue(any("validation entry points live with the registry" in e for e in errors))
+            (graph / "x.rs").write_text("pub fn f() {}\n")
+
+            (facade_src / "leak.rs").write_text("pub fn f() { let _ = Box::leak(Box::new(1)); }\n")
+            errors = guard.fitness_errors(root, workspace().values())
+            self.assertTrue(any("uses Box::leak" in e for e in errors))
+            (facade_src / "leak.rs").write_text("pub fn f() {}\n")
+
+            (macros / "x.rs").write_text("fn f() { let _ = hooks.sync_only(); }\n")
+            errors = guard.fitness_errors(root, workspace().values())
+            self.assertTrue(any("silently drop async hooks" in e for e in errors))
+            (macros / "x.rs").write_text("pub fn f() {}\n")
+
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph"))
+            errors = guard.fitness_errors(root, packages.values())
+            self.assertTrue(any("QA-only crate petgraph" in e for e in errors))
+            packages = workspace()
+            packages[guard.CONTAINER]["dependencies"].append(dependency("proptest", "dev"))
+            self.assertEqual([], guard.fitness_errors(root, packages.values()))
+
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.
         minimal = {guard.FACADE, guard.MACROS}

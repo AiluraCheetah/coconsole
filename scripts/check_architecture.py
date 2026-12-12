@@ -103,6 +103,59 @@ def core_contract_import_errors(src_root):
     return errors
 
 
+QA_ONLY_DEPENDENCIES = {"petgraph", "tokio-util", "loom", "proptest", "trybuild"}
+
+
+def fitness_errors(root, packages):
+    """Architecture fitness functions (see references/qa-toolchain.md).
+
+    Path-scoped structural scans complementing the dependency-graph
+    checks: they pin module-direction invariants that full tests would
+    only catch indirectly. The Box::leak scan reads production code
+    before the first #[cfg(test)] module in each file (the convention
+    in this workspace); comments are stripped for the graph check.
+    """
+    errors = []
+    for package in packages:
+        for dep in package["dependencies"]:
+            if (dep["kind"] or "normal") in ("normal", "build") and dep["name"] in QA_ONLY_DEPENDENCIES:
+                errors.append(
+                    f"QA-only crate {dep['name']} must not be a normal/build "
+                    f"dependency of {package['name']} (dev-dependencies only)"
+                )
+    crates = root / "crates"
+    for path in sorted(crates.glob("*/src/**/*.rs")):
+        head = path.read_text().split("#[cfg(test)]", 1)[0]
+        if "Box::leak" in head:
+            errors.append(f"Production source {path.relative_to(root)} uses Box::leak; own the storage instead")
+    execution = crates / FACADE / "src" / "execution"
+    for path in sorted(execution.rglob("*.rs")):
+        if re.search(r"\b(RootApplication|CommandApplication)\b", path.read_text()):
+            errors.append(
+                f"Execution module {path.relative_to(root)} references application types; "
+                "execution must not depend on the application model"
+            )
+    graph = crates / CONTAINER / "src" / "registry" / "graph"
+    for path in sorted(graph.rglob("*.rs")):
+        for line in path.read_text().splitlines():
+            if line.lstrip().startswith("//"):
+                continue
+            if re.search(r"\bFrozenServices\b", line):
+                errors.append(
+                    f"Graph module {path.relative_to(root)} references FrozenServices; "
+                    "validation entry points live with the registry"
+                )
+                break
+    macros_src = crates / MACROS / "src"
+    for path in sorted(macros_src.rglob("*.rs")):
+        if ".sync_only()" in path.read_text():
+            errors.append(
+                f"Macro generation {path.relative_to(root)} calls sync_only(); "
+                "the generated sync builder must not silently drop async hooks"
+            )
+    return errors
+
+
 def cargo(*args):
     return subprocess.check_output(
         ["cargo", *args], cwd=Path(__file__).resolve().parents[1], text=True
@@ -145,9 +198,9 @@ def resolved(core, minimal, default, tokio, multithread, signals, json):
 def main():
     packages = json.loads(cargo("metadata", "--locked", "--no-deps", "--format-version", "1"))["packages"]
     errors = declarations(packages)
-    errors.extend(core_contract_import_errors(
-        Path(__file__).resolve().parents[1] / "crates" / FACADE / "src"
-    ))
+    root = Path(__file__).resolve().parents[1]
+    errors.extend(core_contract_import_errors(root / "crates" / FACADE / "src"))
+    errors.extend(fitness_errors(root, packages))
     if not errors:
         errors.extend(resolved(
             tree(CORE, ["--all-features"]),
@@ -161,7 +214,7 @@ def main():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Declared crate boundaries, facade core-contract imports, and core/minimal/default/tokio/tokio-multithread/signals/json dependency paths passed.")
+    print("Declared crate boundaries, facade core-contract imports, core/minimal/default/tokio/tokio-multithread/signals/json dependency paths, and architecture fitness functions passed.")
     return 0
 
 
