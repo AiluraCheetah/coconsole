@@ -4,7 +4,9 @@ use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
 use syn::{Ident, Path, spanned::Spanned};
 
-use super::{Input, Kind, flag_rules_check, option_argument, repeatable_element};
+use super::metadata_gen::metadata_entry;
+use super::{Input, Kind, option_argument, repeatable_element};
+use crate::support::fresh_local;
 
 pub(crate) fn positional_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     let inputs: Vec<_> = inputs
@@ -190,7 +192,28 @@ pub(crate) fn group_binder(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
     }
 }
 
-/// Fresh `__coconsole_<name>` local at mixed site, so generated locals cannot capture or collide with user identifiers.
-pub(crate) fn fresh_local(name: &str) -> Ident {
-    format_ident!("__coconsole_{name}", span = Span::mixed_site())
+/// Validates declared flag rules before any parameter is bound.
+pub(crate) fn flag_rules_check(flags: &[&Input<'_>], lookup: &Ident, facade: &Path) -> TokenStream {
+    let declared = flags.iter().any(|input| {
+        matches!(
+            &input.kind,
+            Kind::Flag { conflicts, requires, .. }
+                if !conflicts.is_empty() || !requires.is_empty()
+        )
+    });
+    if !declared {
+        return TokenStream::new();
+    }
+    let entries: Vec<_> = flags
+        .iter()
+        .map(|input| metadata_entry(input, facade))
+        .collect();
+    quote! {
+        const __COCONSOLE_FLAG_RULES: &[#facade::__internal::PublicInput<'static>] =
+            &[#(#entries),*];
+        #facade::__internal::validate_flag_rules(
+            __COCONSOLE_FLAG_RULES,
+            |name| #lookup(name).is_some(),
+        )?;
+    }
 }

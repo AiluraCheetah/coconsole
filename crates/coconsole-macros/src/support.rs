@@ -2,7 +2,7 @@
 
 use proc_macro_crate::{FoundCrate, crate_name};
 use proc_macro2::{Span, TokenStream};
-use quote::{ToTokens, quote, quote_spanned};
+use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
     Attribute, Error, Ident, Meta, Path, Result, Token, Type, parse::Parser, punctuated::Punctuated,
 };
@@ -57,6 +57,11 @@ pub(crate) fn ungroup(mut ty: &Type) -> &Type {
             _ => return ty,
         };
     }
+}
+
+/// Fresh `__coconsole_<name>` local at mixed site, so generated locals cannot capture or collide with user identifiers.
+pub(crate) fn fresh_local(name: &str) -> Ident {
+    format_ident!("__coconsole_{name}", span = Span::mixed_site())
 }
 
 /// Resolves the consumer's Cargo alias and generates an absolute extern path.

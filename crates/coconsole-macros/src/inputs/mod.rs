@@ -23,25 +23,22 @@ enum Kind {
     },
 }
 
-mod collect_impl;
-
-pub(crate) use collect_impl::collect;
-
-mod bind_impl;
-
-pub(crate) use bind_impl::{
-    bind_value, check_group_scope, flag_binder, fresh_local, group_binder, has_group,
-    positional_binder,
-};
+mod bind;
+mod collect;
 
 pub(crate) mod adapter;
 pub(crate) mod classify;
 pub(crate) mod metadata_gen;
 pub(crate) mod spellings;
 
+pub(crate) use crate::support::fresh_local;
 pub(crate) use adapter::{async_adapter, dependency_base, sync_adapter};
+pub(crate) use bind::{
+    bind_value, check_group_scope, flag_binder, group_binder, has_group, positional_binder,
+};
 pub(crate) use classify::{is_bool, option_argument, repeatable_element};
-pub(crate) use metadata_gen::{flag_rules_check, metadata};
+pub(crate) use collect::collect;
+pub(crate) use metadata_gen::metadata;
 pub(crate) use spellings::{FlagSpellings, flag_spellings, valid_long_flag};
 
 /// Remove the declaration markers (`#[arg]`/`#[flag]`/`#[args]`/`#[globals]`/`#[cancellation]`) from a

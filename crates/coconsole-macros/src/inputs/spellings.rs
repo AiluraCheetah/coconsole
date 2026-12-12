@@ -198,6 +198,58 @@ fn lit_string_list(pair: &syn::MetaNameValue, singular: &str, plural: &str) -> R
     Ok(values)
 }
 
+/// Extracts the optional `help = "..."` option from a positional marker.
+pub(super) fn positional_help(marker: &Attribute) -> Result<Option<LitStr>> {
+    let options = match &marker.meta {
+        Meta::Path(_) => return Ok(None),
+        Meta::List(list) => support::parse_options(list.tokens.clone()).map_err(|error| {
+            Error::new(
+                error.span(),
+                "malformed positional options; use #[arg(help = \"...\")]",
+            )
+        })?,
+        Meta::NameValue(_) => {
+            return Err(support::unsupported(
+                marker,
+                "use #[arg(help = \"...\")] for a positional",
+            ));
+        }
+    };
+    let mut help = None;
+    for option in options {
+        let Meta::NameValue(pair) = &option else {
+            return Err(support::unsupported(
+                &option,
+                "only 'help' is supported on #[arg]",
+            ));
+        };
+        if !pair.path.is_ident("help") {
+            return Err(support::unsupported(
+                &pair.path,
+                "only 'help' is supported on #[arg]",
+            ));
+        }
+        if help.is_some() {
+            return Err(support::unsupported(
+                &pair.path,
+                "help option declared more than once",
+            ));
+        }
+        let Expr::Lit(syn::ExprLit {
+            lit: Lit::Str(value),
+            ..
+        }) = &pair.value
+        else {
+            return Err(support::unsupported(
+                &pair.value,
+                "help text must be a string literal",
+            ));
+        };
+        help = Some(value.clone());
+    }
+    Ok(help)
+}
+
 #[cfg(test)]
 mod tests {
 

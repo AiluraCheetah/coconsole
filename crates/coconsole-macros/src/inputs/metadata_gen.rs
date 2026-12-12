@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
-use syn::{Ident, Path, spanned::Spanned};
+use syn::{Path, spanned::Spanned};
 
 use super::classify::{option_argument, repeatable_element};
 use super::{Input, Kind};
@@ -14,7 +14,7 @@ pub(crate) fn metadata(inputs: &[Input<'_>], facade: &Path) -> TokenStream {
 }
 
 /// Generate the metadata entry for one analyzed input.
-fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
+pub(crate) fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
     let name = &input.name;
     let mut rules = TokenStream::new();
     let kind = match &input.kind {
@@ -74,30 +74,4 @@ fn metadata_entry(input: &Input<'_>, facade: &Path) -> TokenStream {
         #kind,
         #facade::__internal::Validation::None,
     ) #rules #help)
-}
-
-/// Validates declared flag rules before any parameter is bound.
-pub(crate) fn flag_rules_check(flags: &[&Input<'_>], lookup: &Ident, facade: &Path) -> TokenStream {
-    let declared = flags.iter().any(|input| {
-        matches!(
-            &input.kind,
-            Kind::Flag { conflicts, requires, .. }
-                if !conflicts.is_empty() || !requires.is_empty()
-        )
-    });
-    if !declared {
-        return TokenStream::new();
-    }
-    let entries: Vec<_> = flags
-        .iter()
-        .map(|input| metadata_entry(input, facade))
-        .collect();
-    quote! {
-        const __COCONSOLE_FLAG_RULES: &[#facade::__internal::PublicInput<'static>] =
-            &[#(#entries),*];
-        #facade::__internal::validate_flag_rules(
-            __COCONSOLE_FLAG_RULES,
-            |name| #lookup(name).is_some(),
-        )?;
-    }
 }
