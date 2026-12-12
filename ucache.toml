@@ -1,0 +1,120 @@
+version = 1
+
+[[cache]]
+name = "quality"
+key = "cargo-quality"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = [
+    "~/.cargo/registry/cache",
+    "~/.cargo/registry/index",
+    "~/.cargo/git/db",
+    "target",
+]
+exclude = ["target/debug/incremental/**"]
+
+[[cache]]
+name = "build"
+key = "cargo-build"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = [
+    "~/.cargo/registry/cache",
+    "~/.cargo/registry/index",
+    "~/.cargo/git/db",
+    "target",
+]
+exclude = ["target/debug/incremental/**"]
+
+# QA workflow entries. Installed tool binaries are keyed independently of
+# Cargo.lock (per-tool entries): a lockfile change must not evict them and
+# force a `cargo install` recompile. Tools pinned in
+# tools/internal-tools/Cargo.toml fingerprint that file; the rest carry
+# their version in the key namespace, so bump the key with the version.
+# Dependencies share one entry; `target` stays per job.
+
+[[cache]]
+name = "qa-tool-hack"
+key = "cargo-qa-hack-0.6.48"
+files = ["rust-toolchain.toml"]
+paths = ["~/.cargo/bin"]
+
+[[cache]]
+name = "qa-tool-deny"
+key = "cargo-qa-deny-0.22.3"
+files = ["rust-toolchain.toml", "deny.toml"]
+paths = ["~/.cargo/bin", "~/.cargo/advisory-dbs"]
+
+[[cache]]
+name = "qa-tool-strata"
+key = "cargo-qa-strata-0.5.2"
+files = ["rust-toolchain.toml", "tools/internal-tools/Cargo.toml"]
+paths = ["~/.cargo/bin"]
+
+[[cache]]
+name = "qa-tool-nextest"
+key = "cargo-qa-nextest-0.9.152"
+files = ["rust-toolchain.toml"]
+paths = ["~/.cargo/bin"]
+
+[[cache]]
+name = "qa-tool-llvm-cov"
+key = "cargo-qa-cov-0.9.4"
+files = ["rust-toolchain.toml"]
+paths = ["~/.cargo/bin"]
+
+[[cache]]
+name = "qa-tool-mutants"
+key = "cargo-qa-mutants-27.1.0"
+files = ["rust-toolchain.toml", "tools/internal-tools/Cargo.toml"]
+paths = ["~/.cargo/bin"]
+
+[[cache]]
+name = "qa-deps"
+key = "cargo-qa-deps"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = [
+    "~/.cargo/registry/cache",
+    "~/.cargo/registry/index",
+    "~/.cargo/git/db",
+]
+
+[[cache]]
+name = "qa-target-hack"
+key = "cargo-qa-hack-target"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = ["target"]
+exclude = ["target/debug/incremental/**"]
+
+[[cache]]
+name = "qa-target-strata"
+key = "cargo-qa-strata-target"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = ["target"]
+exclude = ["target/debug/incremental/**"]
+
+[[cache]]
+name = "qa-target-nextest"
+key = "cargo-qa-nextest-target"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = ["target"]
+exclude = ["target/debug/incremental/**"]
+
+[[cache]]
+name = "qa-target-cov"
+key = "cargo-qa-cov-target"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = ["target"]
+exclude = ["target/debug/incremental/**"]
+
+[[cache]]
+name = "qa-target-mutants"
+key = "cargo-qa-mutants-target"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = ["target"]
+exclude = ["target/debug/incremental/**"]
+
+[[cache]]
+name = "qa-target-proptest"
+key = "cargo-qa-proptest-target"
+files = ["Cargo.lock", "rust-toolchain.toml"]
+paths = ["target"]
+exclude = ["target/debug/incremental/**"]

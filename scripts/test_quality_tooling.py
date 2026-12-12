@@ -182,20 +182,33 @@ class QaTierTests(unittest.TestCase):
             self.assertIn(
                 pin, installs[0]["run"].split("cargo install", 1)[1]
             )
-        for job in qa["jobs"].values():
-            for step in job["steps"]:
-                key = (step.get("with") or {}).get("key", "")
-                self.assertNotIn(".github/workflows/qa.yml", key)
+        # Cache validity must ignore this workflow file itself: no QA
+        # entry in ucache.toml may fingerprint qa.yml, or any workflow
+        # edit busts every entry.
+        if tomllib is None:
+            self.skipTest("tomllib/tomli is not installed")
+        cfg = tomllib.loads((ROOT / "ucache.toml").read_text())
+        for entry in cfg["cache"]:
+            if entry["name"].startswith("qa-"):
+                self.assertNotIn(
+                    ".github/workflows/qa.yml", entry["files"], entry["name"]
+                )
         # cargo-strata prints no --version, so its pin rides in the
-        # cache key instead: a bump changes the key, misses, and the
-        # conditional install below it reinstalls the pinned tool.
+        # qa-tool-strata entry instead: a bump changes the entry key,
+        # misses, and the conditional install below it reinstalls.
+        strata_entries = [
+            entry for entry in cfg["cache"] if entry["name"] == "qa-tool-strata"
+        ]
+        self.assertEqual(1, len(strata_entries))
+        self.assertIn("cargo-qa-strata-0.5.2", strata_entries[0]["key"])
         strata = qa["jobs"]["strata"]
-        restore = [
-            s
-            for s in strata["steps"]
-            if "cache/restore@" in str(s.get("uses", ""))
-        ][0]
-        self.assertIn("cargo-qa-strata-0.5.2-", restore["with"]["key"])
+        installs = [
+            s for s in strata["steps"] if "cargo install" in s.get("run", "")
+        ]
+        self.assertEqual(1, len(installs))
+        self.assertIn(
+            "steps.ucache-tools.outputs.cache-hit", installs[0].get("if", "")
+        )
 
 
 if __name__ == "__main__":

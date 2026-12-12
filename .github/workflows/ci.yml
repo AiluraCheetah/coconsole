@@ -14,6 +14,7 @@ name: CI
       - "**/Cargo.toml"
       - "**/Cargo.lock"
       - "rust-toolchain.toml"
+      - "ucache.toml"
       - "scripts/**"
       - ".rumdl.toml"
       - ".semgrep.yml"
@@ -67,7 +68,7 @@ jobs:
           fi
           echo "$files"
           rust=false; analysis=false; markdown=false; security=false
-          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|^scripts/|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$'; then rust=true; fi
+          if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|^scripts/|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|ucache\.toml)$'; then rust=true; fi
           if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.rs$|^(Cargo\.toml|Cargo\.lock)$'; then analysis=true; fi
           if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '\.md$|^\.rumdl\.toml$'; then markdown=true; fi
           if [ "$files" = "__all__" ] || printf '%s\n' "$files" | grep -Eq '^crates/|\.rs$|^(Cargo\.toml|Cargo\.lock)$|^\.semgrep\.yml$|^\.semgrepignore$'; then security=true; fi
@@ -89,17 +90,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-quality-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-quality-
+          config: ucache.toml
+          cache: quality
+          version: v0.1.0
       - name: Use pinned development toolchain
         run: cargo --version
       - name: Formatting
@@ -117,15 +113,12 @@ jobs:
         run: |
           cargo fetch --locked
           python3 crates/coconsole-macros/tests/run-fixtures.py
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: quality
+          version: v0.1.0
 
   build:
     name: Rust build and test
@@ -147,17 +140,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cargo-cache
+      - uses: ailuracollective/ucache@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        id: ucache
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-build-
+          config: ucache.toml
+          cache: build
+          version: v0.1.0
       - name: Use pinned development toolchain
         run: cargo --version
       - name: Test default workspace
@@ -168,15 +156,12 @@ jobs:
         run: |
           cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
           cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+      - uses: ailuracollective/ucache/save@7bea95a4846166c7d3c93d6a9cfe6f449218d7b8 # v0.1.0
+        if: ${{ steps.ucache.outputs.cache-hit != 'true' }}
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.cargo/git/db
-            target
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          config: ucache.toml
+          cache: build
+          version: v0.1.0
 
   analysis:
     name: Rust code analysis
