@@ -113,18 +113,20 @@ def fitness_errors(root, packages):
     """Residual fitness checks not owned by cargo-strata.
 
     Strata (strata.toml) owns the text forbids (Box::leak, module
-    direction scans, sync_only call sites) and the normal-edge QA ban
-    via layer deny_normal. The checker retains the build-kind QA ban,
-    which strata's deny_normal does not reach and a blanket deny
-    would overreach into dev-dependencies. See
+    direction scans, sync_only call sites) and the workspace edge
+    matrix. The checker retains the QA-only ban for normal and build
+    edges: strata's allow lists judge workspace crates, and its
+    layer deny_normal matches member edges only, so external QA
+    crates (petgraph, proptest as a normal dep, ...) need this scan.
+    Dev edges remain the sanctioned place for QA crates. See
     references/qa-toolchain.md.
     """
     errors = []
     for package in packages:
         for dep in package["dependencies"]:
-            if dep["kind"] == "build" and dep["name"] in QA_ONLY_DEPENDENCIES:
+            if (dep["kind"] or "normal") != "dev" and dep["name"] in QA_ONLY_DEPENDENCIES:
                 errors.append(
-                    f"QA-only crate {dep['name']} must not be a build "
+                    f"QA-only crate {dep['name']} must not be a normal/build "
                     f"dependency of {package['name']} (dev-dependencies only)"
                 )
     return errors

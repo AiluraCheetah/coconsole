@@ -61,7 +61,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-qa-hack-
       - name: Install cargo-hack (pinned)
-        run: cargo install --locked cargo-hack --version 0.6.48
+        run: cargo install --locked cargo-hack --version =0.6.48
       - name: Each single feature, facade
         run: cargo hack check -p coconsole --each-feature --locked
       - name: Feature powerset depth 2 (scheduled/dispatch only)
@@ -97,7 +97,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-deny-
       - name: Install cargo-deny (pinned)
-        run: cargo install --locked cargo-deny --version 0.22.3
+        run: cargo install --locked cargo-deny --version =0.22.3
       - name: Check advisories, licenses, bans, and sources
         run: cargo deny check
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -130,7 +130,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-qa-strata-
       - name: Install cargo-strata (pinned by tools/internal-tools)
-        run: cargo install --locked cargo-strata --version 0.5.2
+        run: cargo install --locked cargo-strata --version =0.5.2
       - name: Check crate, module, and source rules
         run: cargo strata check
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -163,7 +163,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-qa-nextest-
       - name: Install cargo-nextest (pinned)
-        run: cargo install --locked cargo-nextest --version 0.9.152
+        run: cargo install --locked cargo-nextest --version =0.9.152
       - name: Run workspace tests under nextest
         run: cargo nextest run --workspace --locked
       - name: Run doctests (nextest does not execute them)
@@ -234,7 +234,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install cargo-mutants (pinned by tools/internal-tools)
-        run: cargo install --locked cargo-mutants --version 27.1.0
+        run: cargo install --locked cargo-mutants --version =27.1.0
       - name: Mutate core exit-code contract
         run: cargo mutants -p coconsole-core --file crates/coconsole-core/src/error.rs --timeout 120
       - name: Mutate container registration errors

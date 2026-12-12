@@ -1,18 +1,14 @@
 # cargo-strata policy for the Coconsole workspace.
 #
 # Owns, with the architecture checker (scripts/check_architecture.py):
-# - the crate edge matrix (normal/build/dev, incl. optional deps)
-# - QA-only crates banned from normal/build dependency edges
+# - the crate edge matrix for non-optional edges (normal/build/dev)
 # - source forbids replacing the former text fitness scans
 # The Python checker retains what strata cannot express: optional
 # dependency edges (strata 0.5.2 judges only resolved edges), feature
 # definitions, resolved per-feature trees, the core-contract funnel,
-# package-set equality, and QA-only build dependencies.
+# package-set equality, and QA-only crates in normal/build deps
+# (dev edges are the sanctioned place for proptest/trybuild).
 # See references/qa-toolchain.md.
-
-# QA-only crates must never be normal dependencies (dev edges are the
-# sanctioned place for proptest/trybuild). Build edges are policed by
-# the Python checker's metadata scan, not here.
 check_dev = true
 check_build = true
 check_optional = true
@@ -59,17 +55,6 @@ allow_dev = []
 name = "coconsole-cli"
 allow = ["coconsole"]
 allow_dev = ["coconsole", "coconsole-testing"]
-
-# QA-only crates must never enter normal or build edges (dev edges are
-# the sanctioned place for proptest/trybuild; petgraph/tokio-util/loom
-# are not adopted at all, see references/qa-toolchain.md). The
-# per-crate external_deny lists above enforce this per crate; the
-# layer additionally bans them as normal edges between members.
-[[layer]]
-name = "all"
-crates = ["coconsole", "coconsole-cli", "coconsole-config", "coconsole-container", "coconsole-core", "coconsole-macros", "coconsole-test-support", "coconsole-testing"]
-may_depend_on = ["all"]
-deny_normal = ["petgraph", "tokio-util", "loom", "proptest", "trybuild"]
 
 [[forbid]]
 name = "box-leak"

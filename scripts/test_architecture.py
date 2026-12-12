@@ -137,16 +137,40 @@ class ArchitectureTests(unittest.TestCase):
         packages = workspace()
         packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph", "build"))
         errors = guard.fitness_errors(Path("."), packages.values())
-        self.assertTrue(any("QA-only crate petgraph must not be a build dependency" in e for e in errors))
+        self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
 
         packages = workspace()
         packages[guard.CONTAINER]["dependencies"].append(dependency("proptest", "dev"))
         self.assertEqual([], guard.fitness_errors(Path("."), packages.values()))
 
-        # Normal-kind QA bans are strata's deny_normal, not the checker's.
+        # Normal-kind QA bans stay in the checker: strata's allow lists
+        # judge workspace crates, not external QA crates.
         packages = workspace()
         packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph"))
-        self.assertEqual([], guard.fitness_errors(Path("."), packages.values()))
+        errors = guard.fitness_errors(Path("."), packages.values())
+        self.assertTrue(any("QA-only crate petgraph must not be a normal/build dependency" in e for e in errors))
+
+    def test_strata_allowlist_matches_checker(self):
+        # The edge matrix lives in two places by design (strata.toml for
+        # resolved edges, ALLOWED for optional edges + package set);
+        # this pins them together so drift fails loudly.
+        import re
+        from pathlib import Path
+
+        text = (Path(__file__).resolve().parents[1] / "strata.toml").read_text()
+
+        def listed(block, key):
+            match = re.search(rf"^{key} = \[(.*?)\]", block, re.MULTILINE | re.DOTALL)
+            return set(re.findall(r'"([^"]+)"', match.group(1))) if match else set()
+
+        parsed = {}
+        for block in re.split(r"\[\[crate\]\]", text)[1:]:
+            name = re.search(r'name = "([^"]+)"', block).group(1)
+            parsed[name] = (listed(block, "allow"), listed(block, "allow_dev"))
+        expected = {
+            name: (set(normal), set(dev)) for name, (normal, dev) in guard.ALLOWED.items()
+        }
+        self.assertEqual(expected, parsed)
 
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.
