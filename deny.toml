@@ -1,0 +1,36 @@
+# Cargo-deny policy for the Coconsole workspace.
+#
+# Scope: licenses, sources, and duplicate-version hygiene for the full
+# (all-features) dependency graph, plus RustSec advisories in CI.
+# See references/qa-toolchain.md for rationale and tier placement.
+
+[graph]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.8
+# Exactly the licenses encountered in the current all-features graph;
+# adding a license is a reviewed policy change (see qa-toolchain.md).
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    "BSL-1.0",
+]
+
+# Workspace crates are MIT OR Apache-2.0 (workspace.license); do not
+# charge unpublished scaffolds for license metadata.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

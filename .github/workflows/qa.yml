@@ -1,0 +1,222 @@
+---
+name: QA
+
+# Tiered QA tooling (see references/qa-toolchain.md):
+# - Pull requests: feature matrix (cargo-hack), dependency policy
+#   (cargo-deny), and nextest execution complementing the CI gate.
+# - Scheduled/dispatch: extended coverage, mutation baseline, and
+#   property-test depth. These never block pull requests.
+# Release-tier checks (API compatibility vs a published baseline) are
+# documented in references/qa-toolchain.md but not run here: the
+# workspace has no published release to compare against yet.
+
+"on":
+  pull_request:
+    branches: [main]
+    types: [synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.md"
+      - "**/*.rs"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/**"
+      - "deny.toml"
+      - ".github/workflows/**"
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  feature-matrix:
+    name: Feature matrix (cargo-hack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-qa-hack-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-qa-hack-
+      - name: Install cargo-hack (pinned)
+        run: cargo install --locked cargo-hack --version 0.6.48
+      - name: Each single feature, facade
+        run: cargo hack check -p coconsole --each-feature --locked
+      - name: Feature powerset depth 2 (scheduled/dispatch only)
+        if: ${{ github.event_name != 'pull_request' }}
+        run: cargo hack check -p coconsole --feature-powerset --depth 2 --locked
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  dependency-policy:
+    name: Dependency policy (cargo-deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: deny-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            ~/.cargo/advisory-dbs
+          key: ${{ runner.os }}-cargo-deny-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'deny.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-deny-
+      - name: Install cargo-deny (pinned)
+        run: cargo install --locked cargo-deny --version 0.22.3
+      - name: Check advisories, licenses, bans, and sources
+        run: cargo deny check
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && steps.deny-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            ~/.cargo/advisory-dbs
+          key: ${{ steps.deny-cache.outputs.cache-primary-key }}
+
+  nextest:
+    name: Nextest run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-qa-nextest-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-qa-nextest-
+      - name: Install cargo-nextest (pinned)
+        run: cargo install --locked cargo-nextest --version 0.9.152
+      - name: Run workspace tests under nextest
+        run: cargo nextest run --workspace --locked
+      - name: Run doctests (nextest does not execute them)
+        run: cargo test --doc --workspace --locked
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ github.event_name != 'pull_request' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  coverage:
+    name: Coverage baseline (informational)
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cargo-cache
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-cargo-qa-cov-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-qa-cov-
+      - name: Install cargo-llvm-cov (pinned) and llvm-tools
+        run: |
+          cargo install --locked cargo-llvm-cov --version 0.9.4
+          rustup component add llvm-tools-preview
+      - name: Measure workspace coverage and publish lcov artifact
+        run: |
+          cargo llvm-cov --workspace --summary-only --locked
+          cargo llvm-cov --workspace --lcov --output-path coverage.lcov --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-lcov
+          path: coverage.lcov
+          if-no-files-found: ignore
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  mutants:
+    name: Mutation baseline (informational)
+    if: ${{ github.event_name != 'pull_request' }}
+    # Baseline ratchet, not a gate: survivors are triaged in
+    # references/qa-toolchain.md before any score can block.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-mutants (pinned by tools/internal-tools)
+        run: cargo install --locked cargo-mutants --version 27.1.0
+      - name: Mutate core exit-code contract
+        run: cargo mutants -p coconsole-core --file crates/coconsole-core/src/error.rs --timeout 120
+      - name: Mutate container registration errors
+        run: cargo mutants -p coconsole-container --file crates/coconsole-container/src/registry/errors.rs --timeout 120
+
+  proptest-extended:
+    name: Property tests (extended cases)
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROPTEST_CASES: "4096"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run graph properties with extended cases
+        run: cargo test -p coconsole-container --locked --test graph_properties

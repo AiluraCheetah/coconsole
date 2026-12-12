@@ -129,6 +129,27 @@ useful threshold or gap. The one exception is the code-metrics gate in
 as files shrink, and a file splits rather than a threshold rises to let it
 grow.
 
+## QA toolchain tiers
+
+The tiered QA system (feature matrix, property tests, dependency
+policy, coverage and mutation baselines, fitness functions, and the
+documented deferrals for semver checks, loom, fuzzing, and Miri) is
+specified in [references/qa-toolchain.md](../references/qa-toolchain.md)
+and wired in `.github/workflows/qa.yml`. Quick local equivalents:
+
+```sh
+cargo hack check -p coconsole --each-feature --locked
+PROPTEST_CASES=4096 cargo test -p coconsole-container --locked --test graph_properties
+cargo deny check
+cargo llvm-cov --workspace --summary-only --locked
+cargo nextest run --workspace --locked   # doctests still need cargo test --doc
+```
+
+Tool versions are pinned at their install sites (workflow commands,
+dev-dependencies, and `tools/internal-tools` for cargo-mutants).
+Extended checks stay out of `make verify`; the weekly QA schedule
+runs them informationally where that matters.
+
 ## References
 
 - Code-metrics calibration: the per-file thresholds in

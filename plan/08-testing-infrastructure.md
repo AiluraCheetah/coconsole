@@ -56,6 +56,15 @@ Testing infrastructure beyond ad-hoc suites is pending; every substage is pendin
 | 08.15 | — | pending | Standardization design noted; checker implementation is pending |
 | 08.16 | — | pending | — |
 
+## Amendment — framework QA infrastructure
+
+The consumer-facing substages above remain pending. Separately, the
+framework's own QA toolchain (feature matrix, property tests,
+dependency policy, fitness functions, coverage/mutation baselines)
+is implemented and documented in
+[references/qa-toolchain.md](../references/qa-toolchain.md); it does
+not by itself deliver any substage below.
+
 ## Completion gate
 
 Commands, services, configuration and output can be tested with isolated application resources.

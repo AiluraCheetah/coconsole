@@ -29,6 +29,7 @@ never seed `main`).
 | Rust code analysis | Per-file code-metrics ratchet on Linux, for Rust source/manifest changes; thresholds live in `rust-code-analysis.toml`, mirrored as job inputs in `ci.yml` and enforced locally by `make code-analysis` |
 | Markdown (rumdl) | `rumdl check` over all Markdown on Linux, for Markdown/config changes; MD013 line length is disabled until its baseline is calibrated in `.rumdl.toml` |
 | CI gate | Stable result that passes only if every applicable lane passes; lanes skipped for drafts or unchanged areas do not block |
+| QA workflow ([qa.yml](../.github/workflows/qa.yml)) | Feature matrix (cargo-hack each-feature; powerset depth 2 on schedule), dependency policy (cargo-deny incl. advisories), and a nextest run plus doctests on Linux; scheduled coverage, scoped mutation baseline, and extended property cases are informational and never block pull requests. See [the QA toolchain](qa-toolchain.md) for tiers and rationale; required-check selection for these jobs is a repository-settings follow-up, so the stable gate above remains the branch-protection input |
 
 Required checks select the stable `CI gate` check (after observing it on a
 real PR), not dynamic matrix job names. Contribution policy runs in its own
