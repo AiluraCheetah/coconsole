@@ -208,6 +208,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cargo-strata"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b2d28a315ef2ad77b2a6dc7328e584dc5da239e038d67bb41b5cb95a2d1b613"
+dependencies = [
+ "cargo_metadata",
+ "glob",
+ "proc-macro2",
+ "serde",
+ "serde_json",
+ "syn 2.0.119",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "cargo_metadata"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -308,6 +323,7 @@ name = "coconsole-internal-tools"
 version = "0.1.0"
 dependencies = [
  "cargo-mutants",
+ "cargo-strata",
  "commitlint-rs",
  "husky-rs",
  "rust-code-analysis-cli",
@@ -666,6 +682,12 @@ dependencies = [
  "libc",
  "r-efi",
 ]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "globset"

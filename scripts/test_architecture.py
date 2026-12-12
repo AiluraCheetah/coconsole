@@ -32,6 +32,8 @@ class ArchitectureTests(unittest.TestCase):
         packages[guard.FACADE]["dependencies"].append(dependency(guard.TEST_SUPPORT, "dev"))
         packages[guard.CONTAINER]["dependencies"].append(dependency(guard.TEST_SUPPORT, "dev"))
         self.assertEqual([], guard.declarations(packages.values()))
+        # Non-optional edges are judged by cargo-strata; the Python
+        # checker retains optional edges (see check_architecture.py).
         for owner, target, kind in [
             (guard.FACADE, guard.TEST_SUPPORT, None),
             (guard.CONTAINER, guard.TEST_SUPPORT, None),
@@ -39,7 +41,7 @@ class ArchitectureTests(unittest.TestCase):
         ]:
             with self.subTest(owner=owner, target=target, kind=kind):
                 packages = workspace()
-                packages[owner]["dependencies"].append(dependency(target, kind))
+                packages[owner]["dependencies"].append(dependency(target, kind, optional=True))
                 self.assertIn(f"Forbidden {kind or 'normal'} edge: {owner} -> {target}",
                               guard.declarations(packages.values()))
 
@@ -128,52 +130,23 @@ class ArchitectureTests(unittest.TestCase):
             self.assertTrue(all("imports coconsole_core directly" in e for e in errors))
 
     def test_fitness_functions(self):
-        import tempfile
+        # Strata owns the text forbids and the normal-edge QA ban
+        # (strata.toml deny_normal); the checker retains build-kind QA bans.
         from pathlib import Path
 
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            execution = root / "crates" / "coconsole" / "src" / "execution"
-            graph = root / "crates" / "coconsole-container" / "src" / "registry" / "graph"
-            macros = root / "crates" / "coconsole-macros" / "src"
-            facade_src = root / "crates" / "coconsole" / "src"
-            for directory in (execution, graph, macros):
-                directory.mkdir(parents=True)
-            (execution / "x.rs").write_text("pub fn f() {}\n")
-            (graph / "x.rs").write_text("// FrozenServices mentioned in a comment.\npub fn f() {}\n")
-            (macros / "x.rs").write_text("pub fn f() {}\n")
-            (facade_src / "leak.rs").write_text(
-                "pub fn f() {}\n#[cfg(test)]\nmod tests { fn t() { let _ = Box::leak(Box::new(1)); } }\n"
-            )
-            self.assertEqual([], guard.fitness_errors(root, workspace().values()))
+        packages = workspace()
+        packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph", "build"))
+        errors = guard.fitness_errors(Path("."), packages.values())
+        self.assertTrue(any("QA-only crate petgraph must not be a build dependency" in e for e in errors))
 
-            (execution / "x.rs").write_text("fn f(app: &RootApplication<()>) {}\n")
-            errors = guard.fitness_errors(root, workspace().values())
-            self.assertTrue(any("execution must not depend" in e for e in errors))
-            (execution / "x.rs").write_text("pub fn f() {}\n")
+        packages = workspace()
+        packages[guard.CONTAINER]["dependencies"].append(dependency("proptest", "dev"))
+        self.assertEqual([], guard.fitness_errors(Path("."), packages.values()))
 
-            (graph / "x.rs").write_text("fn f(s: &FrozenServices) {}\n")
-            errors = guard.fitness_errors(root, workspace().values())
-            self.assertTrue(any("validation entry points live with the registry" in e for e in errors))
-            (graph / "x.rs").write_text("pub fn f() {}\n")
-
-            (facade_src / "leak.rs").write_text("pub fn f() { let _ = Box::leak(Box::new(1)); }\n")
-            errors = guard.fitness_errors(root, workspace().values())
-            self.assertTrue(any("uses Box::leak" in e for e in errors))
-            (facade_src / "leak.rs").write_text("pub fn f() {}\n")
-
-            (macros / "x.rs").write_text("fn f() { let _ = hooks.sync_only(); }\n")
-            errors = guard.fitness_errors(root, workspace().values())
-            self.assertTrue(any("silently drop async hooks" in e for e in errors))
-            (macros / "x.rs").write_text("pub fn f() {}\n")
-
-            packages = workspace()
-            packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph"))
-            errors = guard.fitness_errors(root, packages.values())
-            self.assertTrue(any("QA-only crate petgraph" in e for e in errors))
-            packages = workspace()
-            packages[guard.CONTAINER]["dependencies"].append(dependency("proptest", "dev"))
-            self.assertEqual([], guard.fitness_errors(root, packages.values()))
+        # Normal-kind QA bans are strata's deny_normal, not the checker's.
+        packages = workspace()
+        packages[guard.CONTAINER]["dependencies"].append(dependency("petgraph"))
+        self.assertEqual([], guard.fitness_errors(Path("."), packages.values()))
 
     def test_core_rejects_facade_and_tokio(self):
         # Resolved dependency auditing rejects forbidden transitive core edges.

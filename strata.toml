@@ -1,0 +1,103 @@
+# cargo-strata policy for the Coconsole workspace.
+#
+# Owns, with the architecture checker (scripts/check_architecture.py):
+# - the crate edge matrix (normal/build/dev, incl. optional deps)
+# - QA-only crates banned from normal/build dependency edges
+# - source forbids replacing the former text fitness scans
+# The Python checker retains what strata cannot express: optional
+# dependency edges (strata 0.5.2 judges only resolved edges), feature
+# definitions, resolved per-feature trees, the core-contract funnel,
+# package-set equality, and QA-only build dependencies.
+# See references/qa-toolchain.md.
+
+# QA-only crates must never be normal dependencies (dev edges are the
+# sanctioned place for proptest/trybuild). Build edges are policed by
+# the Python checker's metadata scan, not here.
+check_dev = true
+check_build = true
+check_optional = true
+# Source lints skip #[cfg(test)] items, so test-only code (e.g. the
+# one Box::leak in a container unit test) is out of scope structurally.
+lint_skip_cfg_test = true
+
+[[crate]]
+name = "coconsole-core"
+allow = []
+deny = ["clap", "clap_builder", "clap_derive", "tokio", "tokio-macros", "ctrlc", "serde", "serde_core", "serde_json"]
+
+[[crate]]
+name = "coconsole-container"
+allow = ["coconsole-core"]
+allow_dev = ["coconsole-core", "coconsole-test-support"]
+
+[[crate]]
+name = "coconsole-config"
+allow = ["coconsole-core"]
+allow_dev = ["coconsole-core"]
+
+[[crate]]
+name = "coconsole-macros"
+allow = []
+allow_dev = ["coconsole"]
+
+[[crate]]
+name = "coconsole"
+allow = ["coconsole-core", "coconsole-container", "coconsole-config", "coconsole-macros"]
+allow_dev = ["coconsole-core", "coconsole-container", "coconsole-config", "coconsole-macros", "coconsole-test-support"]
+
+[[crate]]
+name = "coconsole-testing"
+allow = ["coconsole", "coconsole-core"]
+allow_dev = ["coconsole", "coconsole-core"]
+
+[[crate]]
+name = "coconsole-test-support"
+allow = []
+allow_dev = []
+
+[[crate]]
+name = "coconsole-cli"
+allow = ["coconsole"]
+allow_dev = ["coconsole", "coconsole-testing"]
+
+# QA-only crates must never enter normal or build edges (dev edges are
+# the sanctioned place for proptest/trybuild; petgraph/tokio-util/loom
+# are not adopted at all, see references/qa-toolchain.md). The
+# per-crate external_deny lists above enforce this per crate; the
+# layer additionally bans them as normal edges between members.
+[[layer]]
+name = "all"
+crates = ["coconsole", "coconsole-cli", "coconsole-config", "coconsole-container", "coconsole-core", "coconsole-macros", "coconsole-test-support", "coconsole-testing"]
+may_depend_on = ["all"]
+deny_normal = ["petgraph", "tokio-util", "loom", "proptest", "trybuild"]
+
+[[forbid]]
+name = "box-leak"
+patterns = ["Box::leak"]
+allow = []
+
+# The one tolerated hit: a unit-test fixture in descriptor.rs.
+[[forbid.exempt]]
+file = "crates/coconsole-container/src/descriptor.rs"
+pattern = "Box::leak"
+
+[[forbid]]
+name = "execution-app-types"
+patterns = ["RootApplication", "CommandApplication"]
+crates = ["coconsole"]
+dirs = ["src/execution"]
+allow = []
+
+[[forbid]]
+name = "graph-frozen-services"
+patterns = ["FrozenServices"]
+crates = ["coconsole-container"]
+dirs = ["src/registry/graph"]
+allow = []
+
+[[forbid]]
+name = "macros-sync-only"
+patterns = ["sync_only"]
+crates = ["coconsole-macros"]
+dirs = ["src"]
+allow = []

@@ -6,6 +6,7 @@ rust-version = "1.85"
 
 [dependencies]
 cargo-mutants = "27.1.0"
+cargo-strata = "0.5.2"
 commitlint-rs = "0.2.4"
 rust-code-analysis-cli = "0.0.25"
 tokio = { version = "1", features = ["macros", "rt"] }

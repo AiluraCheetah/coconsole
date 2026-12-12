@@ -48,7 +48,10 @@ def declarations(packages):
             target = dep["name"]  # Underlying package, even if renamed.
             kind = dep["kind"] or "normal"
             allowed = {"normal": normal, "dev": dev}.get(kind, set())
-            if target in ALLOWED and target not in allowed:
+            # Non-optional edges are judged by cargo-strata (strata.toml,
+            # verified on 0.5.2); the checker retains optional edges,
+            # which strata's resolved graph does not judge.
+            if dep["optional"] and target in ALLOWED and target not in allowed:
                 errors.append(f"Forbidden {kind} edge: {name} -> {target}")
             if name == CORE and target in CORE_FORBIDDEN:
                 errors.append(f"Forbidden core dependency: {target}")
@@ -107,52 +110,23 @@ QA_ONLY_DEPENDENCIES = {"petgraph", "tokio-util", "loom", "proptest", "trybuild"
 
 
 def fitness_errors(root, packages):
-    """Architecture fitness functions (see references/qa-toolchain.md).
+    """Residual fitness checks not owned by cargo-strata.
 
-    Path-scoped structural scans complementing the dependency-graph
-    checks: they pin module-direction invariants that full tests would
-    only catch indirectly. The Box::leak scan reads production code
-    before the first #[cfg(test)] module in each file (the convention
-    in this workspace); comments are stripped for the graph check.
+    Strata (strata.toml) owns the text forbids (Box::leak, module
+    direction scans, sync_only call sites) and the normal-edge QA ban
+    via layer deny_normal. The checker retains the build-kind QA ban,
+    which strata's deny_normal does not reach and a blanket deny
+    would overreach into dev-dependencies. See
+    references/qa-toolchain.md.
     """
     errors = []
     for package in packages:
         for dep in package["dependencies"]:
-            if (dep["kind"] or "normal") in ("normal", "build") and dep["name"] in QA_ONLY_DEPENDENCIES:
+            if dep["kind"] == "build" and dep["name"] in QA_ONLY_DEPENDENCIES:
                 errors.append(
-                    f"QA-only crate {dep['name']} must not be a normal/build "
+                    f"QA-only crate {dep['name']} must not be a build "
                     f"dependency of {package['name']} (dev-dependencies only)"
                 )
-    crates = root / "crates"
-    for path in sorted(crates.glob("*/src/**/*.rs")):
-        head = path.read_text().split("#[cfg(test)]", 1)[0]
-        if "Box::leak" in head:
-            errors.append(f"Production source {path.relative_to(root)} uses Box::leak; own the storage instead")
-    execution = crates / FACADE / "src" / "execution"
-    for path in sorted(execution.rglob("*.rs")):
-        if re.search(r"\b(RootApplication|CommandApplication)\b", path.read_text()):
-            errors.append(
-                f"Execution module {path.relative_to(root)} references application types; "
-                "execution must not depend on the application model"
-            )
-    graph = crates / CONTAINER / "src" / "registry" / "graph"
-    for path in sorted(graph.rglob("*.rs")):
-        for line in path.read_text().splitlines():
-            if line.lstrip().startswith("//"):
-                continue
-            if re.search(r"\bFrozenServices\b", line):
-                errors.append(
-                    f"Graph module {path.relative_to(root)} references FrozenServices; "
-                    "validation entry points live with the registry"
-                )
-                break
-    macros_src = crates / MACROS / "src"
-    for path in sorted(macros_src.rglob("*.rs")):
-        if ".sync_only()" in path.read_text():
-            errors.append(
-                f"Macro generation {path.relative_to(root)} calls sync_only(); "
-                "the generated sync builder must not silently drop async hooks"
-            )
     return errors
 
 
