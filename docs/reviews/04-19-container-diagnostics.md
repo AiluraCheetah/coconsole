@@ -19,7 +19,7 @@ rustc 1.100.1 (20ddd0171 2026-11-25), pinned workspace toolchain.
 | Sync-to-async chains render the attributable path | `sync_to_async_chain_renders_the_attributable_path` | Pinned |
 | Documented examples compile | `cargo test --doc --workspace --locked` (9 passed) | Passed |
 | Minimal-feature result recorded | `cargo check -p coconsole --no-default-features --locked` | Passed; `coconsole-container` declares no features or dependencies |
-| Comparable DI cost measurement recorded | removed in cleanup; recorded output preserved below | Recorded with limitations |
+| Comparable DI cost measurement recorded | `examples/resolution_cost.rs` (restored after cleanup; output below is the earlier recording) | Recorded with limitations |
 
 ## Verification commands observed
 
