@@ -2,8 +2,6 @@
 //! validated command set.
 
 use std::ffi::OsString;
-use std::future::Future;
-use std::pin::Pin;
 
 use crate::console::{DiagnosticCapture, DiagnosticCaptureFuture};
 use crate::core_contracts::command::ExecutionMode;
@@ -147,16 +145,17 @@ impl<'a> TreeExec<'a> {
         execute_full_async(
             Parser::nested(self.name, self.commands, self.inputs)
                 .and_then(|parser| parse(parser, self.version, args)),
-            |input| {
-                tree_async_future(
+            |input| async move {
+                invoke_tree_async(
                     self.name,
                     self.commands,
-                    input,
+                    &input,
                     self.globals,
                     self.services,
                     self.hooks,
                     self.per_call_mode,
                 )
+                .await
             },
         )
         .await
@@ -180,16 +179,17 @@ impl<'a> TreeExec<'a> {
                     .map_or(false, |command| command.metadata.machine_disabled());
                 let output_mode = resolve_output_mode(self.per_call_mode, &input, machine_disabled);
                 match block_on_tokio(flavor, || {
-                    execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| {
-                        tree_async_future(
+                    execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| async move {
+                        invoke_tree_async(
                             self.name,
                             self.commands,
-                            input,
+                            &input,
                             self.globals,
                             self.services,
                             self.hooks,
                             self.per_call_mode,
                         )
+                        .await
                     })
                 }) {
                     Ok(outcome) => outcome,
@@ -198,30 +198,6 @@ impl<'a> TreeExec<'a> {
             }
         }
     }
-}
-
-/// One async tree invocation for the caller-polled and tokio paths.
-fn tree_async_future<'a>(
-    name: &'a str,
-    commands: &'a CommandSet,
-    input: Invocation,
-    globals: Option<&'a GlobalFlags>,
-    services: Option<&'a FrozenServices>,
-    hooks: Option<&'a HookSet>,
-    per_call_mode: Option<OutputMode>,
-) -> Pin<Box<dyn Future<Output = ExecOutcome> + 'a>> {
-    Box::pin(async move {
-        invoke_tree_async(
-            name,
-            commands,
-            &input,
-            globals,
-            services,
-            hooks,
-            per_call_mode,
-        )
-        .await
-    })
 }
 
 async fn invoke_tree_async(

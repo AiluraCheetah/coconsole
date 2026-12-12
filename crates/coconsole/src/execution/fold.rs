@@ -3,7 +3,6 @@
 
 use std::ffi::OsString;
 use std::future::Future;
-use std::pin::Pin;
 
 use crate::console::surface_dropped_diagnostics;
 use crate::core_contracts::error::CommandError;
@@ -98,10 +97,13 @@ pub(crate) type ExecOutcome = (
 
 /// Asynchronous counterpart of [`execute_full`]: fold a parse result
 /// into the [`ExecOutcome`] tuple, awaiting the selected leaf.
-pub(crate) async fn execute_full_async<'a>(
+pub(crate) async fn execute_full_async<F>(
     result: Result<ParseOutcome, CommandError>,
-    selected: impl FnOnce(Invocation) -> Pin<Box<dyn Future<Output = ExecOutcome> + 'a>>,
-) -> ExecOutcome {
+    selected: impl FnOnce(Invocation) -> F,
+) -> ExecOutcome
+where
+    F: Future<Output = ExecOutcome>,
+{
     match result {
         Err(error) => error_outcome(error),
         Ok(ParseOutcome::Help(text) | ParseOutcome::Version(text)) => display_outcome(text),

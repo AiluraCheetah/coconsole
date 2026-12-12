@@ -119,7 +119,7 @@ impl<D> RootApplication<D> {
     {
         execute_full_async(
             Parser::root(self).and_then(|parser| parse(parser, version, args)),
-            |input| Box::pin(async move { self.dispatch_async(&input, per_call_mode).await }),
+            |input| async move { self.dispatch_async(&input, per_call_mode).await },
         )
         .await
     }
@@ -145,8 +145,8 @@ impl<D> RootApplication<D> {
                     descriptor.metadata().machine_disabled(),
                 );
                 match block_on_tokio(self.tokio_flavor(), || {
-                    execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| {
-                        Box::pin(async move { self.dispatch_async(&input, per_call_mode).await })
+                    execute_full_async(Ok(ParseOutcome::Invoke(input)), |input| async move {
+                        self.dispatch_async(&input, per_call_mode).await
                     })
                 }) {
                     Ok(outcome) => outcome,
