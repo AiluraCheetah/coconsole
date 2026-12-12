@@ -217,7 +217,12 @@ fn declared_cycle_path(nodes: &[DependencyNode], index: &NodeIndex) -> Option<Ve
                         }
                     }
                     1 => {
-                        let idx = stack.iter().position(|&n| n == target).unwrap_or(0);
+                        // Invariant: color 1 is set only on DFS entry,
+                        // where the node is pushed onto the stack.
+                        let idx = stack
+                            .iter()
+                            .position(|&n| n == target)
+                            .expect("a visiting node is on the DFS stack");
                         let mut cycle = stack[idx..].to_vec();
                         cycle.push(target);
                         return Some(cycle);

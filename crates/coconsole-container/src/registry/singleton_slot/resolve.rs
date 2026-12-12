@@ -84,6 +84,9 @@ where
                 }
                 _ => None,
             };
+            // Same poison policy as `lock_state` in this module's
+            // parent: recover the guard instead of wedging waiters on
+            // a panicked holder; the guarded state stays consistent.
             guard = cache
                 .condvar
                 .wait(guard)

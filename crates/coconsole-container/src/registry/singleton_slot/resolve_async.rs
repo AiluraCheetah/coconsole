@@ -22,7 +22,10 @@ use super::{SingletonLease, SingletonSlot, SingletonWaiter};
 /// owns the lease inside its future — dropping it releases the lease and
 /// wakes waiters — while others register a waker and return
 /// `Poll::Pending`; polling never blocks.
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "intrinsic async singleton state machine; see module doc"
+)]
 pub(crate) fn resolve_singleton_async_cached_values<'a, V, E, B, F>(
     coordinator: &'a Coordinator,
     name: &'static str,
