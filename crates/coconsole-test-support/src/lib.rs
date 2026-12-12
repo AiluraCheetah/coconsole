@@ -353,12 +353,15 @@ static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Appends one entry to the shared call log.
 pub fn record_call(value: impl Into<String>) {
-    CALLS.lock().unwrap().push(value.into());
+    CALLS
+        .lock()
+        .expect("call recorder mutex poisoned")
+        .push(value.into());
 }
 
 /// Drains the shared call log.
 pub fn take_calls() -> Vec<String> {
-    core::mem::take(&mut *CALLS.lock().unwrap())
+    core::mem::take(&mut *CALLS.lock().expect("call recorder mutex poisoned"))
 }
 
 /// A gate whose future never blocks the polling thread: waiters park on a
@@ -386,10 +389,11 @@ impl AsyncGate {
     /// Future resolving once the gate is opened.
     pub fn wait(&self) -> impl Future<Output = ()> + '_ {
         std::future::poll_fn(|cx| {
-            if *self.open.lock().unwrap() {
+            if *self.open.lock().expect("async gate mutex poisoned") {
                 Poll::Ready(())
             } else {
-                *self.waker.lock().unwrap() = Some(cx.waker().clone());
+                *self.waker.lock().expect("async gate waker mutex poisoned") =
+                    Some(cx.waker().clone());
                 Poll::Pending
             }
         })
@@ -397,16 +401,21 @@ impl AsyncGate {
 
     /// Opens the gate and wakes the current waiter, if any.
     pub fn open(&self) {
-        *self.open.lock().unwrap() = true;
-        if let Some(waker) = self.waker.lock().unwrap().take() {
+        *self.open.lock().expect("async gate mutex poisoned") = true;
+        if let Some(waker) = self
+            .waker
+            .lock()
+            .expect("async gate waker mutex poisoned")
+            .take()
+        {
             waker.wake();
         }
     }
 
     /// Closes the gate again; the stored waker is dropped.
     pub fn reset(&self) {
-        *self.open.lock().unwrap() = false;
-        *self.waker.lock().unwrap() = None;
+        *self.open.lock().expect("async gate mutex poisoned") = false;
+        *self.waker.lock().expect("async gate waker mutex poisoned") = None;
     }
 }
 
@@ -416,18 +425,18 @@ pub struct CountingWaker(Mutex<usize>);
 
 impl Wake for CountingWaker {
     fn wake(self: Arc<Self>) {
-        *self.0.lock().unwrap() += 1;
+        *self.0.lock().expect("counting waker mutex poisoned") += 1;
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        *self.0.lock().unwrap() += 1;
+        *self.0.lock().expect("counting waker mutex poisoned") += 1;
     }
 }
 
 impl CountingWaker {
     /// Number of wakeups observed so far.
     pub fn count(&self) -> usize {
-        *self.0.lock().unwrap()
+        *self.0.lock().expect("counting waker mutex poisoned")
     }
 }
 

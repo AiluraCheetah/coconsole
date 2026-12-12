@@ -109,7 +109,7 @@ nested_plain! {
  /// Tokio runtime of the declared flavor; see [`execute_root_tokio`].
         #[cfg(feature = "tokio")]
         #[doc(hidden)]
-        #[allow(clippy::too_many_arguments)]
+        #[expect(clippy::too_many_arguments, reason = "generated entry point mirrors the root executor signature")]
         execute_nested_tokio
     }
 }

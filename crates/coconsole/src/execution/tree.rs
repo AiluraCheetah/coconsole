@@ -36,7 +36,10 @@ pub(crate) struct TreeExec<'a> {
 }
 
 impl<'a> TreeExec<'a> {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "parameter list exists once for all TreeExec entry points"
+    )]
     pub(crate) fn new(
         name: &'a str,
         commands: &'a CommandSet,
