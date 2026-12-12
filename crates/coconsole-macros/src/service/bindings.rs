@@ -211,4 +211,93 @@ mod tests {
             assert!(!trait_object_is_thread_safe(&ty), "{source}");
         }
     }
+
+    fn bindings(
+        args_source: &str,
+        fn_source: &str,
+        attribute: &str,
+    ) -> std::result::Result<Vec<(String, String)>, String> {
+        use quote::ToTokens as _;
+
+        let function: syn::ItemFn = syn::parse_str(fn_source).expect("fixture fn");
+        let args: proc_macro2::TokenStream = args_source.parse().expect("args");
+        super::parse_bindings(args, &function, attribute)
+            .map(|bindings| {
+                bindings
+                    .iter()
+                    .map(|binding| {
+                        (
+                            binding.name.to_string(),
+                            binding.object.to_token_stream().to_string(),
+                        )
+                    })
+                    .collect()
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn bindings_err(args_source: &str, fn_source: &str, attribute: &str) -> String {
+        match bindings(args_source, fn_source, attribute) {
+            Ok(_) => panic!("expected rejection for {args_source}"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn parse_bindings_cases() {
+        assert!(
+            bindings("", "fn make() {}", "service")
+                .expect("empty")
+                .is_empty()
+        );
+
+        let single =
+            bindings("bind(key = dyn Trait)", "fn make() {}", "singleton").expect("one binding");
+        assert_eq!(single, [("key".to_string(), "dyn Trait".to_string())]);
+
+        let double = bindings("bind(a = dyn A, b = dyn B)", "fn make() {}", "singleton")
+            .expect("two bindings");
+        let names: Vec<&str> = double.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+    }
+
+    #[test]
+    fn parse_bindings_rejections() {
+        let cases: &[(&str, &str, &str, &str)] = &[
+            (
+                "bind(key = dyn Trait)",
+                "fn make() {}",
+                "service",
+                "#[service] does not accept options",
+            ),
+            (
+                "bogus",
+                "fn make() {}",
+                "singleton",
+                "use #[singleton(bind(key = dyn Trait))]",
+            ),
+            (
+                "bind(key = dyn Trait), bind(x = dyn B)",
+                "fn make() {}",
+                "singleton",
+                "use #[singleton(bind(key = dyn Trait))]",
+            ),
+            (
+                "bind(key = String)",
+                "fn make() {}",
+                "singleton",
+                "binding target must be a dyn trait type",
+            ),
+            (
+                "bind(key = dyn Trait)",
+                "fn make(x: u32) {}",
+                "singleton",
+                "trait bindings currently require a singleton with no constructor parameters",
+            ),
+        ];
+        for (args, function, attribute, expected) in cases {
+            let err = bindings_err(args, function, attribute);
+            assert!(err.contains(expected), "{args}: {err}");
+        }
+    }
 }

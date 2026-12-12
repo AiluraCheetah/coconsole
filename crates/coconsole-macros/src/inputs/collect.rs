@@ -107,3 +107,95 @@ pub(crate) fn collect<'a>(parameters: &[signature::Parameter<'a>]) -> Result<Vec
     }
     Ok(inputs)
 }
+
+#[cfg(test)]
+mod tests {
+    use syn::ItemFn;
+
+    fn collect(source: &str) -> Result<Vec<String>, String> {
+        let function: ItemFn = syn::parse_str(source).expect("fixture fn");
+        let analysis = crate::signature::analyze(&function.sig).expect("analysis");
+        let inputs = super::collect(&analysis.parameters).map_err(|error| error.to_string())?;
+        Ok(inputs
+            .iter()
+            .map(|input| {
+                let kind = match &input.kind {
+                    super::super::Kind::Positional => "positional",
+                    super::super::Kind::Group => "group",
+                    super::super::Kind::Flag { switch, .. } => {
+                        if *switch {
+                            "switch"
+                        } else {
+                            "flag"
+                        }
+                    }
+                };
+                format!("{}:{kind}", input.name.value())
+            })
+            .collect())
+    }
+
+    fn collect_err(source: &str) -> String {
+        collect(source).expect_err("rejected collection")
+    }
+
+    #[test]
+    fn collect_classifies_and_skips_injected() {
+        let inputs = collect(
+            "fn handler(#[arg] count: u32, #[flag] verbose_flag: bool, #[flag(short = 'x')] xray: String, config: Config, #[args] group: Group) {}",
+        )
+        .expect("collection");
+        assert_eq!(
+            inputs,
+            [
+                "count:positional",
+                "verbose-flag:switch",
+                "xray:flag",
+                "group:group"
+            ]
+        );
+    }
+
+    #[test]
+    fn collect_rejections() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "fn handler(#[arg] a: u32, #[arg] a: u32) {}",
+                "duplicate positional argument name",
+            ),
+            (
+                "fn handler(#[flag(short = 'x')] a: String, #[flag(short = 'x')] b: String) {}",
+                "duplicate short option '-x'",
+            ),
+            (
+                "fn handler(#[flag] verbose: bool, #[flag] verbose: bool) {}",
+                "duplicate effective option name",
+            ),
+            (
+                "fn handler(#[flag(default = \"x\")] verbose: bool) {}",
+                "switch option cannot declare a default",
+            ),
+            (
+                "fn handler(#[flag(conflicts = [\"verbose\"])] verbose: bool) {}",
+                "option '--verbose' cannot conflict with itself",
+            ),
+            (
+                "fn handler(#[args(x)] group: Group) {}",
+                "use bare #[args] for an explicit argument group",
+            ),
+        ];
+        for (source, expected) in cases {
+            let err = collect_err(source);
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
+
+    #[test]
+    fn collect_rejects_non_snake_case_flag_names() {
+        let err = collect_err("fn handler(#[flag] Verbose: bool) {}");
+        assert!(
+            err.contains("use lowercase snake_case for the named option"),
+            "{err}"
+        );
+    }
+}

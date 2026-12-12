@@ -210,3 +210,167 @@ fn is_hook_result(ty: &Type) -> bool {
     );
     unit_ok && error_ok
 }
+
+#[cfg(test)]
+mod tests {
+    use quote::ToTokens as _;
+    use syn::{Path, Type};
+
+    use super::{analyze as analyze_hook, is_hook_result, is_unit_type};
+
+    fn facade() -> Path {
+        syn::parse_quote!(::coconsole)
+    }
+
+    fn run_analyze(source: &str) -> Result<(Vec<String>, String, bool), String> {
+        let function: syn::ItemFn = syn::parse_str(source).expect("fixture fn");
+        analyze_hook(&function.sig, &facade())
+            .map(|(params, output, infallible)| {
+                (
+                    params
+                        .iter()
+                        .map(|parameter| {
+                            if parameter.cancellation {
+                                format!("{}:cancellation", parameter.name)
+                            } else {
+                                parameter.name.to_string()
+                            }
+                        })
+                        .collect(),
+                    output.to_token_stream().to_string(),
+                    infallible,
+                )
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn analyze_err(source: &str) -> String {
+        match run_analyze(source) {
+            Ok(_) => panic!("expected rejection for {source}"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn analyze_classifies_params_and_returns() {
+        let (params, output, infallible) = run_analyze("fn hook() {}").expect("bare hook");
+        assert!(params.is_empty());
+        assert!(output.contains("CommandError"), "{output}");
+        assert!(infallible);
+
+        let (params, _, infallible) = run_analyze("fn hook() -> () {}").expect("unit hook");
+        assert!(params.is_empty());
+        assert!(infallible);
+
+        let (params, output, infallible) =
+            run_analyze("fn hook(token: Config) -> Result<(), CommandError> {}")
+                .expect("result hook");
+        assert_eq!(params, ["token"]);
+        assert!(output.contains("CommandError"), "{output}");
+        assert!(!infallible);
+
+        let (params, _, infallible) =
+            run_analyze("fn hook(#[cancellation] token: CancellationToken, config: Config) {}")
+                .expect("cancellation hook");
+        assert_eq!(params, ["token:cancellation", "config"]);
+        assert!(infallible);
+    }
+
+    #[test]
+    fn analyze_rejections() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "fn hook() -> u8 {}",
+                "lifecycle hooks must return Result<(), CommandError>",
+            ),
+            ("unsafe fn hook() {}", "lifecycle hooks cannot be unsafe"),
+            (
+                "const fn hook() {}",
+                "lifecycle hooks cannot be const functions",
+            ),
+            (
+                "extern \"C\" fn hook() {}",
+                "lifecycle hooks cannot declare an explicit ABI",
+            ),
+            (
+                "fn hook<T>() {}",
+                "lifecycle hooks cannot declare generic parameters",
+            ),
+            (
+                "fn hook() where u32: Sized {}",
+                "lifecycle hooks cannot have a where clause",
+            ),
+            (
+                "fn hook(x: &u32) {}",
+                "borrowed hook parameters are unsupported; use an owned parameter type",
+            ),
+            (
+                "fn hook(#[flag] x: u32) {}",
+                "lifecycle hooks do not accept command input markers; declare only owned hook parameters",
+            ),
+            (
+                "fn hook(#[cfg(feature = \"x\")] x: u32) {}",
+                "conditional hook parameters are not supported",
+            ),
+            (
+                "fn hook(#[cancellation] token: u32) {}",
+                "the #[cancellation] hook parameter must be a CancellationToken",
+            ),
+            (
+                "fn hook(#[cancellation] a: CancellationToken, #[cancellation] b: CancellationToken) {}",
+                "declare only one #[cancellation] parameter",
+            ),
+            (
+                "fn hook(#[cancellation(x)] token: CancellationToken) {}",
+                "use bare #[cancellation] for the invocation cancellation token",
+            ),
+            (
+                "fn hook(x: impl Sized) {}",
+                "lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported",
+            ),
+        ];
+        for (source, expected) in cases {
+            let err = analyze_err(source);
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
+
+    #[test]
+    fn hook_result_accepts_any_result_spelling() {
+        // Deliberately broader than service `result_parts`: any path
+        // whose last segment is `Result` with `()` + a `CommandError`
+        // last segment. Pinning it keeps the two from being merged.
+        for source in [
+            "Result<(), CommandError>",
+            "std::result::Result<(), CommandError>",
+            "my::Result<(), CommandError>",
+            "Result<(), crate::CommandError>",
+        ] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert!(is_hook_result(&ty), "{source}");
+        }
+        for source in [
+            "Result<u8, CommandError>",
+            "Result<(), String>",
+            "Result<()>",
+            "Result<(), OtherError>",
+            "u32",
+        ] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert!(!is_hook_result(&ty), "{source}");
+        }
+    }
+
+    #[test]
+    fn unit_type_ungroups_parens() {
+        for (source, expected) in [
+            ("()", true),
+            ("(())", true),
+            ("(u32,)", false),
+            ("u32", false),
+        ] {
+            let ty: Type = syn::parse_str(source).expect("fixture type");
+            assert_eq!(is_unit_type(&ty), expected, "{source}");
+        }
+    }
+}

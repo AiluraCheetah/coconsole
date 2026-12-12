@@ -169,3 +169,164 @@ pub(super) fn parse_reuse(args: TokenStream, ident: &Ident) -> Result<ReuseOptio
         machine_disabled,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use proc_macro2::TokenStream;
+    use syn::{Expr, Ident};
+
+    use super::{Naming, parse_machine_disabled, parse_reuse};
+
+    fn tokens(source: &str) -> TokenStream {
+        source.parse().expect("fixture tokens")
+    }
+
+    fn naming(source: &str) -> Result<Naming, String> {
+        Naming::parse(tokens(source)).map_err(|error| error.to_string())
+    }
+
+    fn naming_err(source: &str) -> String {
+        match naming(source) {
+            Ok(_) => panic!("expected rejection for {source}"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn naming_parses_options() {
+        let empty = naming("").expect("empty");
+        assert!(empty.name.is_none() && empty.aliases.is_none());
+        assert!(!empty.machine_disabled);
+
+        let named = naming(r#"name = "tool""#).expect("name");
+        assert_eq!(named.name.expect("name").value(), "tool");
+
+        let aliased = naming(r#"aliases = ["t", "tl"]"#).expect("aliases");
+        let aliases: Vec<String> = aliased
+            .aliases
+            .expect("aliases")
+            .iter()
+            .map(|alias| alias.value())
+            .collect();
+        assert_eq!(aliases, ["t", "tl"]);
+
+        assert!(naming("machine = false").expect("machine").machine_disabled);
+    }
+
+    #[test]
+    fn naming_rejections() {
+        let cases: &[(&str, &str)] = &[
+            ("machine", "expected a command name or aliases assignment"),
+            (
+                "machine = true",
+                "command machine option only accepts false",
+            ),
+            (
+                "machine = 1",
+                "command machine option must be the boolean literal false",
+            ),
+            (r#"name = "a", name = "b""#, "duplicate command name option"),
+            (
+                "aliases = [], aliases = []",
+                "duplicate command aliases option",
+            ),
+            (
+                "machine = false, machine = false",
+                "duplicate command machine option",
+            ),
+            (
+                "bogus = 1",
+                "unknown command option; use name, aliases, or machine",
+            ),
+            ("name = 1", "command name must be a string literal"),
+            ("aliases = [1]", "command alias must be a string literal"),
+            (
+                "aliases = 1",
+                "command aliases must be an array of string literals",
+            ),
+            (
+                "name = ,",
+                "malformed command options; use name = \"...\", aliases = [...], or machine = false",
+            ),
+        ];
+        for (source, expected) in cases {
+            let err = naming_err(source);
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
+
+    #[test]
+    fn parse_machine_disabled_direct() {
+        let false_expr: Expr = syn::parse_quote!(false);
+        assert!(parse_machine_disabled(&false_expr).expect("false"));
+        let true_expr: Expr = syn::parse_quote!(true);
+        let err = parse_machine_disabled(&true_expr).expect_err("true");
+        assert!(err.to_string().contains("only accepts false"), "{err}");
+    }
+
+    fn reuse(source: &str) -> Result<(String, String, Option<bool>), String> {
+        let ident: Ident = syn::parse_str("Tool").expect("ident");
+        parse_reuse(tokens(source), &ident)
+            .map(|options| {
+                (
+                    options
+                        .reuse
+                        .segments
+                        .last()
+                        .expect("path segment")
+                        .ident
+                        .to_string(),
+                    options.name.value(),
+                    options.machine_disabled,
+                )
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn reuse_err(source: &str) -> String {
+        match reuse(source) {
+            Ok(_) => panic!("expected rejection for {source}"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn parse_reuse_options() {
+        assert_eq!(
+            reuse(r#"reuse = handler, name = "alias""#).expect("reuse"),
+            ("handler".to_string(), "alias".to_string(), None)
+        );
+        assert_eq!(
+            reuse(r#"reuse = crate::handler::cmd, name = "x", machine = false"#).expect("reuse"),
+            ("cmd".to_string(), "x".to_string(), Some(true))
+        );
+    }
+
+    #[test]
+    fn parse_reuse_rejections() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "reuse = handler",
+                "named command reuse needs a handler path and a name",
+            ),
+            (
+                r#"name = "x""#,
+                "named command reuse needs a handler path and a name",
+            ),
+            (
+                r#"reuse = a, reuse = b, name = "x""#,
+                "use exactly one reuse and one name option, plus an optional machine option",
+            ),
+            ("reuse = 1, name = \"x\"", "reuse must be a command path"),
+            (r#"reuse, name = "x""#, "expected reuse or name assignment"),
+            (
+                r#"name = 1, reuse = a"#,
+                "command name must be a string literal",
+            ),
+        ];
+        for (source, expected) in cases {
+            let err = reuse_err(source);
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
+}

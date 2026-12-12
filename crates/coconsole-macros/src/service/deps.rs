@@ -148,4 +148,106 @@ mod tests {
             );
         }
     }
+
+    fn classify(source: &str) -> std::result::Result<(String, String, String), String> {
+        let ty: Type = syn::parse_str(source).expect("fixture type");
+        super::dependency_kind(&ty)
+            .map(|(kind, service_ty, ownership)| {
+                let kind = match kind {
+                    DepKind::Required => "required",
+                    DepKind::Optional => "optional",
+                };
+                let ownership = match ownership {
+                    DepOwnership::Owned => "owned",
+                    DepOwnership::Shared => "shared",
+                };
+                (
+                    kind.to_string(),
+                    service_ty.to_token_stream().to_string(),
+                    ownership.to_string(),
+                )
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    fn classify_err(source: &str) -> String {
+        match classify(source) {
+            Ok(_) => panic!("expected rejection for {source}"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn dependency_kind_table() {
+        let cases: &[(&str, (&str, &str, &str))] = &[
+            ("Config", ("required", "Config", "owned")),
+            ("Option<Config>", ("optional", "Config", "owned")),
+            ("Arc<Config>", ("required", "Config", "shared")),
+            ("std::sync::Arc<Config>", ("required", "Config", "shared")),
+            ("alloc::sync::Arc<Config>", ("required", "Config", "shared")),
+            ("sync::Arc<Config>", ("required", "Config", "shared")),
+            ("Option<Arc<Config>>", ("optional", "Config", "shared")),
+            ("Arc<dyn Trait>", ("required", "dyn Trait", "shared")),
+            (
+                "Option<Arc<dyn Trait>>",
+                ("optional", "dyn Trait", "shared"),
+            ),
+            ("(Config)", ("required", "(Config)", "owned")),
+        ];
+        for (source, expected) in cases {
+            let (kind, service_ty, ownership) = classify(source).expect("classification");
+            assert_eq!(
+                (kind.as_str(), service_ty.as_str(), ownership.as_str()),
+                *expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn dependency_kind_rejections() {
+        for source in ["foo::Arc<Config>", "core::sync::Arc<Config>"] {
+            let err = classify_err(source);
+            assert!(
+                err.contains("shared dependencies must use std::sync::Arc"),
+                "{source}: {err}"
+            );
+        }
+        for source in ["dyn Trait", "Option<dyn Trait>"] {
+            let err = classify_err(source);
+            assert!(
+                err.contains("trait dependencies must use a shared Arc<dyn Trait> type"),
+                "{source}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn is_dyn_trait_only_for_bare_trait_objects() {
+        for (source, expected) in [
+            ("dyn Trait", true),
+            ("(dyn Trait)", true),
+            ("Arc<dyn Trait>", false),
+            ("Box<dyn Trait>", false),
+            ("u32", false),
+        ] {
+            assert_eq!(super::is_dyn_trait(&ty(source)), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn shared_assertion_targets_arc_shapes() {
+        let required =
+            super::shared_assertion(&ty("Arc<Config>"), DepKind::Required, &ty("Config"));
+        let required = required.to_token_stream().to_string();
+        assert!(required.contains("Arc < Config >"), "{required}");
+
+        let optional =
+            super::shared_assertion(&ty("Option<Arc<Config>>"), DepKind::Optional, &ty("Config"));
+        let optional = optional.to_token_stream().to_string();
+        assert!(
+            optional.contains("Option < :: std :: sync :: Arc"),
+            "{optional}"
+        );
+    }
 }

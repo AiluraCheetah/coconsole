@@ -231,4 +231,169 @@ mod tests {
             assert!(!super::valid_long_flag(source), "{source:?}");
         }
     }
+
+    fn attribute(source: &str) -> syn::Attribute {
+        use syn::parse::Parser as _;
+
+        let tokens: proc_macro2::TokenStream = source.parse().expect("fixture tokens");
+        syn::Attribute::parse_outer
+            .parse2(tokens)
+            .expect("fixture attribute")[0]
+            .clone()
+    }
+
+    fn flag(source: &str) -> Result<super::FlagSpellings, String> {
+        let attr = attribute(source);
+        super::flag_spellings(&attr).map_err(|error| error.to_string())
+    }
+
+    fn flag_err(source: &str) -> String {
+        match flag(source) {
+            Ok(_) => panic!("expected rejection for {source}"),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn flag_spellings_parse_every_option() {
+        let bare = flag("#[flag]").expect("bare flag");
+        assert!(bare.short.is_none());
+        assert!(bare.aliases.is_empty() && bare.conflicts.is_empty() && bare.requires.is_empty());
+        assert!(bare.default.is_none() && bare.help.is_none());
+
+        let full = flag(
+            "#[flag(short = 'x', aliases = [\"a\", \"b-c\"], conflicts = [\"c\"], requires = [\"d\"], default = \"hi\", help = \"text\")]",
+        )
+        .expect("full flag");
+        assert_eq!(full.short.expect("short").value(), 'x');
+        let lists: Vec<Vec<String>> = [&full.aliases, &full.conflicts, &full.requires]
+            .iter()
+            .map(|list| list.iter().map(|value| value.value()).collect())
+            .collect();
+        assert_eq!(
+            lists,
+            [
+                vec!["a".to_string(), "b-c".to_string()],
+                vec!["c".to_string()],
+                vec!["d".to_string()]
+            ]
+        );
+        assert_eq!(full.default.expect("default").value(), "hi");
+        assert_eq!(full.help.expect("help").value(), "text");
+    }
+
+    #[test]
+    fn flag_default_accepts_scalar_literals() {
+        for (source, expected) in [
+            ("#[flag(default = \"hi\")]", "hi"),
+            ("#[flag(default = 42)]", "42"),
+            ("#[flag(default = true)]", "true"),
+            ("#[flag(default = 1.5)]", "1.5"),
+        ] {
+            let spellings = flag(source).expect("flag");
+            assert_eq!(
+                spellings.default.expect("default").value(),
+                expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn flag_spellings_rejections() {
+        let cases: &[(&str, &str)] = &[
+            ("#[flag = 1]", "use #[flag] or #[flag(short = 'x')]"),
+            (
+                "#[flag(short = 'x', short = 'y')]",
+                "short option declared more than once",
+            ),
+            (
+                "#[flag(short = \"x\")]",
+                "short option must be one ASCII letter or digit in single quotes",
+            ),
+            (
+                "#[flag(short = '-')]",
+                "short option must be one ASCII letter or digit",
+            ),
+            (
+                "#[flag(short)]",
+                "use an explicit short option: short = 'x'",
+            ),
+            (
+                "#[flag(aliases = [\"a\"], aliases = [\"b\"])]",
+                "flag aliases declared more than once",
+            ),
+            (
+                "#[flag(conflicts = [\"a\"], conflicts = [\"b\"])]",
+                "flag conflicts declared more than once",
+            ),
+            (
+                "#[flag(requires = [\"a\"], requires = [\"b\"])]",
+                "flag requirements declared more than once",
+            ),
+            (
+                "#[flag(default = \"a\", default = \"b\")]",
+                "flag default declared more than once",
+            ),
+            (
+                "#[flag(help = \"a\", help = \"b\")]",
+                "help option declared more than once",
+            ),
+            (
+                "#[flag(aliases = \"a\")]",
+                "flag aliases must be an array of strings",
+            ),
+            (
+                "#[flag(aliases = [1])]",
+                "flag alias must be a string literal",
+            ),
+            (
+                "#[flag(aliases = [\"Bad\"])]",
+                "flag alias must be lowercase kebab-case without leading dashes",
+            ),
+            (
+                "#[flag(default = some_path)]",
+                "flag default must be a string, integer, float or boolean literal",
+            ),
+            ("#[flag(help = 1)]", "help text must be a string literal"),
+            (
+                "#[flag(bogus = 1)]",
+                "only 'short', 'aliases', 'conflicts', 'requires', 'default' and 'help' are supported on #[flag]",
+            ),
+        ];
+        for (source, expected) in cases {
+            let err = flag_err(source);
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
+
+    fn positional(source: &str) -> Result<Option<String>, String> {
+        let attr = attribute(source);
+        super::positional_help(&attr)
+            .map(|help| help.map(|value| value.value()))
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn positional_help_cases() {
+        assert_eq!(positional("#[arg]"), Ok(None));
+        assert_eq!(
+            positional("#[arg(help = \"hi\")]"),
+            Ok(Some("hi".to_string()))
+        );
+
+        let cases: &[(&str, &str)] = &[
+            ("#[arg(help = 1)]", "help text must be a string literal"),
+            (
+                "#[arg(help = \"a\", help = \"b\")]",
+                "help option declared more than once",
+            ),
+            ("#[arg(short = 'x')]", "only 'help' is supported on #[arg]"),
+            ("#[arg = 1]", "use #[arg(help = \"...\")] for a positional"),
+        ];
+        for (source, expected) in cases {
+            let err = positional(source).expect_err("rejected positional");
+            assert!(err.contains(expected), "{source}: {err}");
+        }
+    }
 }

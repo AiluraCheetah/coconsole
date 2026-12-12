@@ -163,3 +163,44 @@ fn inject_key(attrs: &[syn::Attribute]) -> Option<String> {
     });
     key
 }
+
+#[cfg(test)]
+mod tests {
+    use syn::{FnArg, ItemFn};
+
+    use super::{collect_deps, inject_key};
+
+    fn first_attrs(source: &str) -> Vec<syn::Attribute> {
+        let function: ItemFn = syn::parse_str(source).expect("fixture fn");
+        let FnArg::Typed(typed) = &function.sig.inputs[0] else {
+            panic!("typed parameter");
+        };
+        typed.attrs.clone()
+    }
+
+    #[test]
+    fn inject_key_extraction() {
+        let bare = first_attrs("fn make(#[inject(key = \"cfg\")] x: Config) {}");
+        assert_eq!(inject_key(&bare).as_deref(), Some("cfg"));
+
+        let qualified = first_attrs("fn make(#[foo::inject(key = \"cfg\")] x: Config) {}");
+        assert_eq!(inject_key(&qualified).as_deref(), Some("cfg"));
+
+        let absent = first_attrs("fn make(x: Config) {}");
+        assert_eq!(inject_key(&absent), None);
+
+        let keyless = first_attrs("fn make(#[inject] x: Config) {}");
+        assert_eq!(inject_key(&keyless), None);
+    }
+
+    #[test]
+    fn collect_deps_applies_inject_key_identity() {
+        let function: ItemFn = syn::parse_str(
+            "fn make(#[inject(key = \"cfg\")] renamed: Config, other: std::sync::Arc<Db>) {}",
+        )
+        .expect("fixture fn");
+        let (deps, _types, _names) = collect_deps(&function.sig).expect("collect deps");
+        let names: Vec<String> = deps.iter().map(|dep| dep.name.value()).collect();
+        assert_eq!(names, ["cfg", "other"]);
+    }
+}
