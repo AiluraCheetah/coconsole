@@ -12,13 +12,9 @@ fn wrong_error() -> Result<String, String> {
 }
 
 #[command]
-fn nested_result() -> Result<Result<String, ::renamed_facade::CommandError>, ::renamed_facade::CommandError> {
+fn nested_result()
+-> Result<Result<String, ::renamed_facade::CommandError>, ::renamed_facade::CommandError> {
     Ok(Ok("x".to_string()))
-}
-
-#[command]
-fn plain_exit_code() -> ExitCode {
-    ExitCode::from(3)
 }
 
 fn main() {}

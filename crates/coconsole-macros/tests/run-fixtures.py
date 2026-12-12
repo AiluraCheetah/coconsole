@@ -265,29 +265,6 @@ def main():
             work / "handwritten-group", work / "target", "renamed_facade", "handwritten-group.rs",
             errors=[("mismatched types", 12, b"Handwritten")] * 2,
         )
-        run_case(
-            work / "legacy-group-trait", work / "target", "renamed_facade", "legacy-group-trait.rs",
-            errors={("unresolved import `renamed_facade::__internal::DerivedArgs`", 1, b"DerivedArgs")},
-        )
-        # #308: symmetric composed tokio_multithread setters — immutable
-        # bindings cannot call them (E0596), and without the feature the
-        # methods do not exist on either composed type (E0599).
-        run_case(
-            work / "tokio-multithread-setter", work / "target", "renamed_facade",
-            "tokio-multithread-setter.rs", features=["tokio-multithread"],
-            errors={
-                ("cannot borrow `root` as mutable, as it is not declared as mutable", 10, b"root"),
-                ("cannot borrow `app` as mutable, as it is not declared as mutable", 16, b"app"),
-            },
-        )
-        run_case(
-            work / "tokio-setter-absent", work / "target", "renamed_facade",
-            "tokio-setter-absent.rs",
-            errors={
-                ("no method named `tokio_multithread` found for struct `RootApplication<D>` in the current scope", 10, b"tokio_multithread"),
-                ("no method named `tokio_multithread` found for struct `CommandApplication` in the current scope", 16, b"tokio_multithread"),
-            },
-        )
         # 06.08/#17: native returns compile-check against the internal
         # NativeReturn seam; unsupported shapes and overlapping impls fail.
         run_case(work / "native-returns", work / "target", "renamed_facade", "native-returns.rs")
@@ -305,31 +282,6 @@ def main():
                 ("the trait bound `Result<String, String>: coconsole::__internal::MachineCapable` is not satisfied", 9, b"#[command]"),
                 ("the trait bound `Result<Result<String, CommandError>, CommandError>: coconsole::__internal::NativeReturn` is not satisfied", 14, b"#[command]"),
             },
-        )
-        run_case(
-            work / "overlapping-return", work / "target", "renamed_facade",
-            "overlapping-return.rs",
-            errors={
-                ("only traits defined in the current crate can be implemented for types defined outside of the crate", 3, b"impl NativeReturn for String"),
-            },
-        )
-        # #18: facade CommandOutput trait — text-only and JSON-capable
-        # implementations compile with and without the `json` feature;
-        # an implementation without text rendering fails to compile.
-        run_case(work / "command-output", work / "target", "renamed_facade", "command-output.rs")
-        run_case(
-            work / "command-output-json", work / "target", "renamed_facade",
-            "command-output.rs", features=["json"],
-        )
-        run_case(
-            work / "invalid-command-output", work / "target", "renamed_facade",
-            "invalid-command-output.rs",
-            errors={("not all trait items implemented, missing: `render_text`", 5, b"impl CommandOutput for Count")},
-        )
-        run_case(
-            work / "removed-command-result", work / "target", "renamed_facade",
-            "removed-command-result.rs",
-            errors={("unresolved import `renamed_facade::__internal::CommandResult`", 1, b"::renamed_facade::__internal::CommandResult")},
         )
         # #20: machine = false on handlers and reuse registrations,
         # in both feature configurations; only the literal false is

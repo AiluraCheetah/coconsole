@@ -98,6 +98,13 @@ pub mod __internal {
     //! generated from declarative command annotations. Its path and contents
     //! are coordinated with the macro implementation and may change without a
     //! semver-stable manual-API guarantee.
+    //!
+    //! The intermediate `CommandResult` alias was removed everywhere; it
+    //! must not reappear on this surface:
+    //!
+    //! ```compile_fail
+    //! use coconsole::__internal::CommandResult;
+    //! ```
 
     pub use crate::application::root_descriptor;
     pub use crate::commands::declare_console_globals;
