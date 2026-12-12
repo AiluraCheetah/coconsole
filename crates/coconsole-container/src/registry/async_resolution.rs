@@ -8,9 +8,9 @@ use super::{
     AsyncTransientConstructor, FrozenServices, ResolveError, ServiceDescriptorMetadata,
     erased_outcome, invoke_erased_value,
 };
-use crate::graph;
-use crate::singleton_slot::resolve_singleton_async_cached;
-use crate::wait_edges::ResolutionDepthGuard;
+use crate::registry::graph;
+use crate::registry::singleton_slot::resolve_singleton_async_cached;
+use crate::registry::wait_edges::ResolutionDepthGuard;
 use crate::{
     ConstructorMode, ServiceIdentity, ServiceLifetime, erased_error::ErasedConstructorError,
 };

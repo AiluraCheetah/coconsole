@@ -33,7 +33,7 @@ impl Drop for WaitEdge {
 
 #[cfg(test)]
 mod tests {
-    use crate::wait_edges::{Coordinator, LeaseKey};
+    use crate::registry::wait_edges::{Coordinator, LeaseKey};
 
     #[test]
     fn drop_does_not_erase_wrong_edge() {

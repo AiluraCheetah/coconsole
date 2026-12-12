@@ -1,6 +1,6 @@
 //! Resolution and registration failures.
 
-use crate::graph;
+use crate::registry::graph;
 use crate::{ConstructorMode, ServiceLifetime};
 
 /// Error returned when a service cannot be resolved through the frozen registry.

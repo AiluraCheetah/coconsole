@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 use std::task::Waker;
 
-use crate::wait_edges::{Coordinator, LeaseKey};
+use crate::registry::wait_edges::{Coordinator, LeaseKey};
 
 mod lease;
 mod resolve;
@@ -26,7 +26,7 @@ pub(crate) struct SingletonState {
     /// Thread constructing the in-progress attempt, if any.
     pub(crate) owner: Option<std::thread::ThreadId>,
     /// Resolution attempt holding the lease; wait edges target it.
-    pub(crate) owner_attempt: Option<crate::wait_edges::AttemptIdentity>,
+    pub(crate) owner_attempt: Option<crate::registry::wait_edges::AttemptIdentity>,
     /// Token of the attempt currently holding the building lease; 0 = none.
     pub(crate) owner_token: u64,
     /// Next owner lease token to hand out.

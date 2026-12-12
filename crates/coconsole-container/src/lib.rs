@@ -6,10 +6,7 @@
 //! or freeze, and the mutable composition has no resolution path.
 mod binding;
 mod erased_error;
-mod graph;
 mod invocation;
-mod singleton_slot;
-mod wait_edges;
 
 pub use binding::failure::{
     CaptureConstructorFailure, ConstructorFailure, ConstructorFailureValue, TraitResolveError,
@@ -19,10 +16,10 @@ pub use binding::generated::{
     GeneratedBinding, erase_binding, erase_binding_async, erase_binding_none, generated_binding,
     generated_binding_with_async,
 };
-pub use graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 pub use invocation::{
     TypedAsyncServiceInvoker, TypedInvokeError, TypedServiceInvoker, erase_trait_resolution_error,
 };
+pub use registry::graph::{DependencyGraph, DependencyGraphError, DependencyNode};
 
 mod descriptor;
 mod identity;

@@ -2,7 +2,7 @@
 
 use crate::ServiceDescriptor;
 use crate::binding::generated::GeneratedBinding;
-use crate::singleton_slot::SingletonSlot;
+use crate::registry::singleton_slot::SingletonSlot;
 
 use super::traits::ServiceDescriptorMetadata;
 

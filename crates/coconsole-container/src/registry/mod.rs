@@ -5,13 +5,19 @@
 //! [`frozen`] resolves synchronously, `async_resolution` resolves
 //! asynchronously, [`entries`] holds frozen payloads, [`traits`] defines
 //! descriptor/constructor contracts, and [`errors`] defines failures.
+//! [`graph`] projects and validates the declared dependency graph,
+//! [`singleton_slot`] administers singleton instances, and
+//! [`wait_edges`] coordinates dependency waits between resolutions.
 
 mod builder;
 mod entries;
 mod errors;
 mod frozen;
+pub(crate) mod graph;
+pub(crate) mod singleton_slot;
 mod trait_resolution;
 mod traits;
+pub(crate) mod wait_edges;
 
 mod async_resolution;
 

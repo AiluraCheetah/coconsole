@@ -178,7 +178,7 @@ pub(crate) fn in_constructor(slot: usize, token: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::wait_edges::Coordinator;
+    use crate::registry::wait_edges::Coordinator;
 
     #[test]
     fn attempt_scope_is_reused_by_nested_resolution_and_cleared_after() {

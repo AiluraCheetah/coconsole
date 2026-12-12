@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::graph;
 use crate::registry::ResolveError;
-use crate::wait_edges::{AttemptScope, Coordinator, WaitError, current_attempt};
+use crate::registry::graph;
+use crate::registry::wait_edges::{AttemptScope, Coordinator, WaitError, current_attempt};
 
 use super::{SingletonLeaseHandoff, SingletonSlot, SingletonWaiter};
 

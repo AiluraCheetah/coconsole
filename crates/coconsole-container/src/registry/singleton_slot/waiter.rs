@@ -59,8 +59,8 @@ impl Drop for SingletonWaiter<'_> {
 mod tests {
     use super::*;
     use crate::registry::ResolveError;
-    use crate::singleton_slot::{SingletonLeaseHandoff, resolve_singleton_cached};
-    use crate::wait_edges::Coordinator;
+    use crate::registry::singleton_slot::{SingletonLeaseHandoff, resolve_singleton_cached};
+    use crate::registry::wait_edges::Coordinator;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;

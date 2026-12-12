@@ -174,7 +174,7 @@ fn cycle_path(state: &State, start: u64, target: u64) -> Option<Vec<&'static str
 
 #[cfg(test)]
 mod tests {
-    use crate::wait_edges::{Coordinator, LeaseKey, WaitError};
+    use crate::registry::wait_edges::{Coordinator, LeaseKey, WaitError};
     use std::sync::mpsc;
     use std::thread;
 

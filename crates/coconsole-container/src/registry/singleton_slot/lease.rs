@@ -3,7 +3,7 @@
 
 use std::task::Waker;
 
-use crate::wait_edges::current_attempt;
+use crate::registry::wait_edges::current_attempt;
 
 use super::{SingletonSlot, SingletonState};
 

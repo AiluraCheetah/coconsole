@@ -4,9 +4,9 @@ use std::any::TypeId;
 use std::sync::{Arc, OnceLock};
 
 use crate::TraitResolveError;
-use crate::graph;
-use crate::singleton_slot::resolve_singleton_cached;
-use crate::wait_edges::{Coordinator, ResolutionDepthGuard};
+use crate::registry::graph;
+use crate::registry::singleton_slot::resolve_singleton_cached;
+use crate::registry::wait_edges::{Coordinator, ResolutionDepthGuard};
 use crate::{
     ConstructorMode, EntryKind, ErasedInvokeError, ServiceDescriptor, ServiceIdentity,
     ServiceLifetime, erased_error::ErasedConstructorError,

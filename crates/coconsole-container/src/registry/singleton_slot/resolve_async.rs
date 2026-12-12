@@ -6,9 +6,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
 
-use crate::graph;
 use crate::registry::ResolveError;
-use crate::wait_edges::{
+use crate::registry::graph;
+use crate::registry::wait_edges::{
     Coordinator, InstalledAttempt, LeaseKey, WaitEdge, WaitError, current_attempt,
     enter_constructor, in_constructor,
 };
@@ -231,13 +231,13 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::singleton_slot::SingletonSlot;
-    use crate::wait_edges::Coordinator;
+    use crate::registry::singleton_slot::SingletonSlot;
+    use crate::registry::wait_edges::Coordinator;
 
     #[test]
     fn async_waiter_refreshes_edge_to_replacement_owner() {
         use super::resolve_singleton_async_cached_values;
-        use crate::wait_edges::{AttemptScope, LeaseKey, WaitError, current_attempt};
+        use crate::registry::wait_edges::{AttemptScope, LeaseKey, WaitError, current_attempt};
         use std::future::Future;
         use std::pin::Pin;
         use std::sync::Arc;

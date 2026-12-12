@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 
 use crate::ServiceDescriptor;
 use crate::binding::generated::GeneratedBinding;
-use crate::singleton_slot::SingletonSlot;
-use crate::wait_edges::Coordinator;
+use crate::registry::singleton_slot::SingletonSlot;
+use crate::registry::wait_edges::Coordinator;
 
 use super::entries::{Entry, EntryPayload};
 use super::errors::ServiceRegistrationError;
