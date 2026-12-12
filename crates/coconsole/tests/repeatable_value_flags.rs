@@ -1,12 +1,11 @@
 //! Repeatable value flags bind every occurrence in invocation order.
 
-use coconsole::{
-    __internal::{
-        CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, ParseOutcome, Parser,
-        PublicInput, SyncOutcome, Validation, execute_root,
-    },
-    Application, Args, Commands, command,
+mod common;
+use crate::common::{
+    CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, ParseOutcome, Parser,
+    PublicInput, SyncOutcome, Validation, execute_root,
 };
+use coconsole::{Application, Args, Commands, command};
 
 #[command]
 fn tags_only(#[flag(short = 't')] tags: Vec<String>) -> String {

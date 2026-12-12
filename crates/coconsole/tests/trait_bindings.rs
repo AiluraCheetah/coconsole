@@ -1,5 +1,6 @@
 //! Public declaration and resolution of singleton trait bindings.
 
+mod common;
 use std::{error::Error, io, sync::Arc};
 
 use coconsole::{ResolveError, ServiceRegistrationError, Services, service, singleton};
@@ -232,7 +233,7 @@ fn optional_resolution_distinguishes_absent_and_incompatible_registered_keys() {
     ));
 
     // Existing optional owned/shared lookup must see the registered trait key too.
-    let alias = coconsole::__internal::ServiceIdentity::<Local>::new("reader");
+    let alias = crate::common::ServiceIdentity::<Local>::new("reader");
     for error in [
         registry
             .resolve_optional_singleton::<_, fn() -> Local>(alias)
@@ -417,7 +418,7 @@ fn dependent_trait_failure_keeps_its_source_on_typed_and_erased_paths() {
 
     let typed =
         registry
-            .resolve_transient::<AfterReader, coconsole::__internal::TypedServiceInvoker<
+            .resolve_transient::<AfterReader, crate::common::TypedServiceInvoker<
                 AfterReader,
                 std::convert::Infallible,
             >>(after_reader::SERVICE.identity());

@@ -1,11 +1,10 @@
 //! Verifies display fast paths, reservations and advertised capabilities.
 
-use coconsole::{
-    __internal::{
-        CommandName, FlagMode, InputKind, ParseOutcome, Parser, PublicInput, ShortFlag, Validation,
-    },
-    Application, Commands, command,
+mod common;
+use crate::common::{
+    CommandName, FlagMode, InputKind, ParseOutcome, Parser, PublicInput, ShortFlag, Validation,
 };
+use coconsole::{Application, Commands, command};
 
 struct Storage;
 

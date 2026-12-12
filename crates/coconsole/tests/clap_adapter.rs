@@ -1,12 +1,11 @@
 //! Production Clap translation exercised without runtime or terminal I/O.
 
-use coconsole::{
-    __internal::{
-        CommandName, FlagInput, FlagMode, FlagRules, InputKind, Invocation, ParseOutcome, Parser,
-        PublicInput, ShortFlag, Validation,
-    },
-    Application, Args, Commands, command,
+mod common;
+use crate::common::{
+    CommandName, FlagInput, FlagMode, FlagRules, InputKind, Invocation, ParseOutcome, Parser,
+    PublicInput, ShortFlag, Validation,
 };
+use coconsole::{Application, Args, Commands, command};
 
 fn invocation(outcome: ParseOutcome) -> Invocation {
     let ParseOutcome::Invoke(input) = outcome else {

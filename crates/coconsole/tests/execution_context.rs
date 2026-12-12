@@ -5,14 +5,12 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use coconsole::{
-    __internal::{
-        Availability, ExecutionMode, Invocation, LifecyclePhase, ParseOutcome, Parser, SyncOutcome,
-        execute_nested, execute_nested_async, execute_root, execute_root_async,
-        generated_invocation_context,
-    },
-    Application, Commands, command,
+use crate::common::{
+    Availability, ExecutionMode, Invocation, LifecyclePhase, ParseOutcome, Parser, SyncOutcome,
+    execute_nested, execute_nested_async, execute_root, execute_root_async,
+    generated_invocation_context,
 };
+use coconsole::{Application, Commands, command};
 use coconsole_test_support::complete;
 
 /// Poll a future that is expected to complete without real I/O.

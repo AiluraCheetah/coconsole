@@ -12,7 +12,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use coconsole::__internal::{SyncOutcome, execute_nested, execute_nested_async};
+use crate::common::{SyncOutcome, execute_nested, execute_nested_async};
 use coconsole::{CancellationToken, CommandError, Commands, Hooks, command};
 
 mod common;

@@ -1,11 +1,10 @@
 //! The same declarative companions carry parsing, binding, and execution.
 
+mod common;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use coconsole::{
-    __internal::{SyncOutcome, execute_nested, execute_root},
-    Application, Args, CommandError, Commands, command,
-};
+use crate::common::{SyncOutcome, execute_nested, execute_root};
+use coconsole::{Application, Args, CommandError, Commands, command};
 
 #[test]
 fn root_displays_or_binds_before_invoking() {

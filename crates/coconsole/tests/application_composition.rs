@@ -2,8 +2,9 @@
 //! command and service declarations are validated before execution, and
 //! zero, one, and multiple commands have defined behavior.
 
+mod common;
+use crate::common::{SyncOutcome, execute_nested, execute_root};
 use coconsole::{
-    __internal::{SyncOutcome, execute_nested, execute_root},
     Application, CommandError, Commands, RegistrationError, Services, command, service,
 };
 

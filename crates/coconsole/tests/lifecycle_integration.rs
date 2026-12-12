@@ -12,7 +12,7 @@
 //! precedence for secondary failures applies.
 
 mod common;
-use common::{record, take_calls};
+use crate::common::{record, take_calls};
 
 use std::{
     process::ExitCode,
@@ -23,7 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use coconsole::__internal::{SyncOutcome, execute_root_async};
+use crate::common::{SyncOutcome, execute_root_async};
 use coconsole::{
     Application, CancellationToken, CommandError, Commands, FrozenServices, HookSet, Hooks,
     Services, after, before, command, finally,
@@ -134,7 +134,7 @@ fn ok_hooks() -> HookSet {
 /// the captured outcome carries the handler output at SUCCESS.
 #[test]
 fn composed_success_runs_the_full_lifecycle_in_order() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet(#[arg] name: String, config: declarations::Config) -> String {
@@ -177,7 +177,7 @@ fn composed_success_runs_the_full_lifecycle_in_order() {
 /// handler, no service construction, usage status.
 #[test]
 fn parse_failure_constructs_nothing_and_runs_no_hooks() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet(#[arg] name: String, config: declarations::Config) -> String {
@@ -215,7 +215,7 @@ fn parse_failure_constructs_nothing_and_runs_no_hooks() {
 /// text only, no hooks, no service construction.
 #[test]
 fn help_and_version_construct_nothing() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet(#[arg] name: String, config: declarations::Config) -> String {
@@ -256,7 +256,7 @@ fn help_and_version_construct_nothing() {
 /// outcome exists), finally hooks still finalize.
 #[test]
 fn before_hook_failure_is_primary_and_finalizes() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet(#[arg] name: String) -> String {
@@ -294,7 +294,7 @@ fn before_hook_failure_is_primary_and_finalizes() {
 /// status.
 #[test]
 fn handler_failure_keeps_primary_and_reports_secondaries_in_order() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet() -> Result<String, CommandError> {
@@ -332,7 +332,7 @@ fn handler_failure_keeps_primary_and_reports_secondaries_in_order() {
 /// primary output still stands.
 #[test]
 fn secondary_failure_fixes_status_when_primary_succeeds() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet() -> String {
@@ -370,7 +370,7 @@ fn secondary_failure_fixes_status_when_primary_succeeds() {
 /// cancelled`, finally hooks observe the cancelled token.
 #[test]
 fn cancellation_before_the_handler_skips_it_and_finalizes() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet() -> String {
@@ -407,7 +407,7 @@ fn cancellation_before_the_handler_skips_it_and_finalizes() {
 /// and the handler's own error stays primary.
 #[test]
 fn shutdown_during_the_handler_finalizes_in_order() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
     static CAPTURED: Mutex<Option<CancellationToken>> = Mutex::new(None);
     static STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -499,7 +499,7 @@ fn shutdown_during_the_handler_finalizes_in_order() {
 /// general failure without being polled; finally hooks still run.
 #[test]
 fn async_leaf_is_rejected_on_the_sync_path_without_polling() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     async fn greet() -> String {
@@ -537,7 +537,7 @@ fn async_leaf_is_rejected_on_the_sync_path_without_polling() {
 /// hooks) with the same lifecycle order as the synchronous path.
 #[test]
 fn composed_async_root_completes_on_the_caller_polled_path() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     async fn greet(config: declarations::Config) -> String {
@@ -578,7 +578,7 @@ fn composed_async_root_completes_on_the_caller_polled_path() {
 #[cfg(feature = "tokio-multithread")]
 #[test]
 fn composed_async_leaf_completes_via_the_multithread_captured_path() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     async fn greet(#[arg] name: String) -> String {

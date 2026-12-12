@@ -8,7 +8,7 @@ use coconsole::Hooks;
 use coconsole_test_support::complete;
 
 mod common;
-use common::{
+use crate::common::{
     async_leaf, exec_nested_async, exec_nested_sync, exec_root_async, exec_root_sync, record,
     registry, returned, sync_leaf, take_calls,
 };
@@ -69,7 +69,7 @@ mod hooks {
 
 #[test]
 fn before_hook_dispatch_contract() {
-    let _guard = common::lock_serial();
+    let _guard = crate::common::lock_serial();
     // A. Sync success: registration order, service injection, handler last;
     // the registered after hook runs after the handler (#207) and the
     // registered finally hook finalizes last (#208).
@@ -232,7 +232,7 @@ fn before_hook_dispatch_contract() {
 
 mod regressions {
 
-    use coconsole::__internal::execute_root_async;
+    use crate::common::execute_root_async;
     use coconsole::{Application, FrozenServices, Hooks, command};
     use coconsole_test_support::complete;
 

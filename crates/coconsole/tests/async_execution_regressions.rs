@@ -1,8 +1,6 @@
 //! Async cancellation and sync-path rejection.
-use coconsole::{
-    __internal::{SyncOutcome, execute_nested, execute_nested_async},
-    Commands, Services, command,
-};
+use crate::common::{SyncOutcome, execute_nested, execute_nested_async};
+use coconsole::{Commands, Services, command};
 use coconsole_test_support::{complete, poll};
 
 use std::{
@@ -18,7 +16,7 @@ fn run_string(
     commands: &coconsole::CommandSet,
     registry: Option<&coconsole::FrozenServices>,
     args: &[&str],
-) -> Result<String, coconsole::__internal::CommandError> {
+) -> Result<String, crate::common::CommandError> {
     let outcome = execute_nested("tool", commands, &[], registry, None, None, args)?;
     let SyncOutcome::Returned(value) = outcome else {
         panic!("expected returned value")

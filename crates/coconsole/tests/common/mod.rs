@@ -10,13 +10,28 @@
 
 use std::sync::{Barrier, Mutex, MutexGuard, OnceLock};
 
-use coconsole::__internal::{
-    CommandDescriptor, SyncOutcome, execute_nested, execute_nested_async, execute_root,
-    execute_root_async,
+/// The confined internal surface for integration tests: test files
+/// name hidden items through this module only (TO-INT-01), never via
+/// `coconsole::__internal` directly.
+pub use coconsole::CommandError;
+
+pub use coconsole::__internal::{
+    Availability, CommandDescriptor, CommandIdentity, CommandMetadata, CommandName, CommandOutcome,
+    ConstructorMode, ExecutionMode, FlagInput, FlagMode, FlagRules, InputKind, Invocation,
+    LifecyclePhase, NativeReturn, NativeValue, ParseOutcome, Parser, PreservedNative,
+    ProjectedOptions, PublicInput, SchemaVersion, ServiceDescriptor, ServiceIdentity,
+    ServiceLifetime, ShortFlag, SyncOutcome, TypedServiceInvoker, Validation, bind_value_flag,
+    execute_nested, execute_nested_async, execute_root, execute_root_async, flag_switch,
+    generated_command, generated_invocation_context, invoke_native, invoke_native_async_erased,
+    invoke_native_erased, invoke_native_with_mode, normalize_command_output,
+    normalize_command_output_preserved, normalize_native_return, prepare_value_flag,
+    preserve_erased_native_return, project_global_options, render_text, root_descriptor,
+    validate_command_spellings, validate_flag_rules,
 };
-use coconsole::{
-    Application, CommandError, Commands, FrozenServices, HookSet, Services, command, service,
-};
+
+#[cfg(feature = "tokio")]
+pub use coconsole::__internal::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
+use coconsole::{Application, Commands, FrozenServices, HookSet, Services, command, service};
 use coconsole_test_support::SharedBuffer;
 
 /// Shared call recorder for the hook-dispatch tests (generic log lives

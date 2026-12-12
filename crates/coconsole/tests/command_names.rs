@@ -1,9 +1,8 @@
 //! Isolated metadata consumer; no annotation syntax or registry is introduced.
 
-use coconsole::{
-    __internal::{CommandMetadata, CommandName, validate_command_spellings},
-    command,
-};
+mod common;
+use crate::common::{CommandMetadata, CommandName, validate_command_spellings};
+use coconsole::command;
 
 #[command]
 fn build_project() -> String {

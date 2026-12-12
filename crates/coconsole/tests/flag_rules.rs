@@ -1,8 +1,9 @@
 //! Isolated normalized parser fixture; no production argument syntax is implied.
 
+mod common;
 use std::{cell::Cell, collections::BTreeMap};
 
-use coconsole::__internal::{
+use crate::common::{
     CommandError, CommandName, FlagInput, FlagMode, FlagRules, InputKind, PublicInput, Validation,
     bind_value_flag, flag_switch, prepare_value_flag, validate_flag_rules,
 };

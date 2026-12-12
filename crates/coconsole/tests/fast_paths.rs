@@ -10,22 +10,20 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use coconsole::{
-    __internal::{
-        ParseOutcome, Parser, SyncOutcome, execute_nested, execute_nested_async, execute_root,
-        execute_root_async,
-    },
-    Application, Commands, Services, command,
+use crate::common::{
+    ParseOutcome, Parser, SyncOutcome, execute_nested, execute_nested_async, execute_root,
+    execute_root_async,
 };
+use coconsole::{Application, Commands, Services, command};
 use coconsole_test_support::complete;
 
 #[cfg(feature = "tokio")]
-use coconsole::__internal::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
+use crate::common::{TokioFlavor, execute_nested_tokio, execute_root_tokio};
 
 mod common;
 #[cfg(feature = "tokio")]
-use common::outer_runtime;
-use common::returned;
+use crate::common::outer_runtime;
+use crate::common::returned;
 
 fn display_text(outcome: SyncOutcome) -> String {
     match outcome {

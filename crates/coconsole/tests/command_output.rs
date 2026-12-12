@@ -9,9 +9,10 @@
 //! the doc-hidden `__internal` `NativeValue`/`NativeReturn` contract
 //! that generated adapters compile-check against.
 
+mod common;
 use std::{any::Any, cell::Cell, process::ExitCode};
 
-use coconsole::__internal::{
+use crate::common::{
     CommandError, CommandOutcome, NativeReturn, NativeValue, PreservedNative, invoke_native,
     invoke_native_async_erased, invoke_native_erased, invoke_native_with_mode,
     normalize_native_return, preserve_erased_native_return, render_text,

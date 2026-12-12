@@ -16,7 +16,7 @@
 //!
 
 mod common;
-use common::{record, take_calls};
+use crate::common::{record, take_calls};
 
 use std::process::ExitCode;
 
@@ -44,7 +44,7 @@ pub fn finally_fail() -> Result<(), CommandError> {
 /// first secondary fixes the exit status (no primary failure).
 #[test]
 fn pin_handler_success_then_finally_failure() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet() -> String {
@@ -77,7 +77,7 @@ fn pin_handler_success_then_finally_failure() {
 /// first with its own code; the secondary follows without replacing it.
 #[test]
 fn pin_handler_failure_then_finally_failure() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet() -> Result<String, CommandError> {
@@ -114,7 +114,7 @@ fn pin_handler_failure_then_finally_failure() {
 /// the only diagnostic and fixes the exit status.
 #[test]
 fn pin_finally_failure_without_primary_error() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet() {
@@ -147,7 +147,7 @@ fn pin_finally_failure_without_primary_error() {
 /// primary render, and the FIRST secondary (after) fixes the status.
 #[test]
 fn pin_after_failure_interplay() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet() -> String {

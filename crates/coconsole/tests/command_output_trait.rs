@@ -5,9 +5,10 @@
 //! This target is deliberately named apart from `command_output`, which
 //! the parallel typed-preservation issue (#17) owns.
 
+mod common;
 use std::{fmt, process::ExitCode};
 
-use coconsole::__internal::{normalize_command_output, render_text};
+use crate::common::{normalize_command_output, render_text};
 use coconsole::CommandOutput;
 
 /// Text-only custom output: no serialization capability, no serde.

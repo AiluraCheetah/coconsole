@@ -195,9 +195,7 @@ mod finally_probes {
 
     use crate::common::{record, returned, take_calls};
 
-    use coconsole::__internal::{
-        SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio,
-    };
+    use crate::common::{SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio};
     use coconsole::{Application, Commands, Hooks, command};
 
     mod hooks {

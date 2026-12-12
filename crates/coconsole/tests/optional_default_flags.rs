@@ -1,9 +1,8 @@
 //! Optional and defaulted value flags bind through `#[flag]`.
 
-use coconsole::{
-    __internal::{SyncOutcome, execute_root},
-    Application, command,
-};
+mod common;
+use crate::common::{SyncOutcome, execute_root};
+use coconsole::{Application, command};
 
 #[command]
 fn greet(

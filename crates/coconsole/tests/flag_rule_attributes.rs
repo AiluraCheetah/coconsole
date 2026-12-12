@@ -1,11 +1,10 @@
 //! `#[flag(conflicts/requires)]` projects `FlagRules` through the macro surface.
 
+mod common;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use coconsole::{
-    __internal::{SyncOutcome, execute_root},
-    Application, command,
-};
+use crate::common::{SyncOutcome, execute_root};
+use coconsole::{Application, command};
 
 #[test]
 fn conflicts_are_rejected_before_the_handler_runs() {

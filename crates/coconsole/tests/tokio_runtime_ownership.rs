@@ -8,10 +8,8 @@ mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use coconsole::{
-    __internal::{CommandError, SyncOutcome, execute_root_tokio},
-    Application, command,
-};
+use crate::common::{CommandError, SyncOutcome, execute_root_tokio};
+use coconsole::{Application, command};
 use tokio::runtime::{Handle, RuntimeFlavor};
 
 // S3/S4: each call owns a fresh current_thread runtime and leaks none.
@@ -63,7 +61,7 @@ fn version_inside_runtime_is_display_only() {
         .version("1.2.3")
         .root(greet::COMMAND)
         .unwrap();
-    common::outer_runtime().block_on(async {
+    crate::common::outer_runtime().block_on(async {
         let outcome = execute_root_tokio(&app, Some("1.2.3"), ["tool", "--version"]).unwrap();
         assert!(matches!(outcome, SyncOutcome::Display(text) if text.contains("1.2.3")));
     });
@@ -95,7 +93,7 @@ fn nested_refusal_with_entered_handle_keeps_outer_runtime_usable() {
         "polled".to_owned()
     }
     let app = Application::new("tool").root(count::COMMAND).unwrap();
-    let outer = common::outer_runtime();
+    let outer = crate::common::outer_runtime();
     {
         let _guard = outer.handle().enter();
         let error = execute_root_tokio(&app, None, ["tool"]).unwrap_err();

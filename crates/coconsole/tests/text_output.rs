@@ -1,8 +1,9 @@
 //! Native text payload, diagnostic streams, and process status are independent.
 
+mod common;
 use std::{io, process::ExitCode};
 
-use coconsole::__internal::{CommandError, CommandOutcome, normalize_native_return, render_text};
+use crate::common::{CommandError, CommandOutcome, normalize_native_return, render_text};
 
 fn render(outcome: CommandOutcome<String>) -> (ExitCode, Vec<u8>, Vec<u8>) {
     let (mut out, mut err) = (Vec::new(), Vec::new());

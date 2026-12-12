@@ -9,10 +9,8 @@ mod common;
 
 use std::sync::Arc;
 
-use coconsole::{
-    __internal::{SyncOutcome, execute_root},
-    Application, Console, Services, command,
-};
+use crate::common::{SyncOutcome, execute_root};
+use coconsole::{Application, Console, Services, command};
 
 mod declarations {
     use std::io::Cursor;

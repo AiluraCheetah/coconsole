@@ -6,7 +6,7 @@
 #![cfg(feature = "tokio-multithread")]
 
 mod common;
-use common::{
+use crate::common::{
     assert_help_inside_runtime, assert_nested_runtime_rejected, flavor, greet, plain, returned,
     show,
 };
@@ -16,10 +16,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use coconsole::{
-    __internal::{SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio},
-    Application, Commands, command,
-};
+use crate::common::{SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_tokio};
+use coconsole::{Application, Commands, command};
 use tokio::runtime::Handle;
 
 #[test]

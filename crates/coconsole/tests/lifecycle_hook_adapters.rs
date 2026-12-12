@@ -3,9 +3,9 @@
 //! trait binding), and ExecutionContext explicitly not injected.
 
 mod common;
-use common::{record, take_calls};
+use crate::common::{record, take_calls};
 
-use coconsole::__internal::ExecutionMode;
+use crate::common::ExecutionMode;
 use coconsole::{
     CancellationToken, CommandError, HookKind, Hooks, Services, after, before, finally, service,
     singleton,

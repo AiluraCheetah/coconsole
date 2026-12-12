@@ -1,6 +1,6 @@
 //! Generated lifecycle hook descriptors consumed through the declarative registry.
 
-use coconsole::__internal::ExecutionMode;
+use crate::common::ExecutionMode;
 use coconsole::{CancellationToken, HookKind, HookRegistrationError, Hooks, Services};
 use coconsole_test_support::complete_immediately;
 

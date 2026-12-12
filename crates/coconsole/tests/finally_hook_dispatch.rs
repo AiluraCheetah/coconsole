@@ -6,12 +6,12 @@
 //!
 //! One sequential test owns the recording static so scenarios cannot race.
 
-use coconsole::__internal::{SyncOutcome, execute_root, execute_root_async};
+use crate::common::{SyncOutcome, execute_root, execute_root_async};
 use coconsole::{Application, Hooks};
 use coconsole_test_support::complete;
 
 mod common;
-use common::{
+use crate::common::{
     async_failing_leaf, async_leaf, exec_nested_async, exec_nested_sync, exec_root_async,
     exec_root_sync, record, registry, returned, returned_result, sync_failing_leaf,
     sync_injected_leaf, sync_leaf, take_calls,
@@ -97,7 +97,7 @@ mod hooks {
 
 #[test]
 fn finally_hook_dispatch_contract() {
-    let _guard = common::lock_serial();
+    let _guard = crate::common::lock_serial();
     // A. Sync success: handler first, then finally hooks in reverse
     // registration order, with service injection into the sync finalizer.
     let set = Hooks::compose(|hooks| {
@@ -343,9 +343,7 @@ mod probes {
 
     use std::cell::RefCell;
 
-    use coconsole::__internal::{
-        SyncOutcome, execute_nested_async, execute_root, execute_root_async,
-    };
+    use crate::common::{SyncOutcome, execute_nested_async, execute_root, execute_root_async};
     use coconsole::{Application, CommandError, Commands, FrozenServices, Hooks, command};
     use coconsole_test_support::complete;
 

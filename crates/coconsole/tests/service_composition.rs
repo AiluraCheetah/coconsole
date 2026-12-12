@@ -1,4 +1,4 @@
-use coconsole::__internal::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime};
+use crate::common::{ConstructorMode, ServiceDescriptor, ServiceIdentity, ServiceLifetime};
 use coconsole::{ServiceRegistrationError, Services};
 mod common;
 
@@ -174,14 +174,14 @@ fn resolves_fallible_generated_transient_and_propagates_constructor_error() {
     let registry = services.freeze();
 
     let ok = registry
-        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, common::MessageError>>(
+        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, crate::common::MessageError>>(
             fallible::ok_thing::SERVICE.identity(),
         )
         .expect("ok_thing resolves");
     assert_eq!(ok.id, 7);
 
     let Err(err) = registry
-        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, common::MessageError>>(
+        .resolve_transient::<fallible::Thing, fn() -> Result<fallible::Thing, crate::common::MessageError>>(
             fallible::broken_thing::SERVICE.identity(),
         )
     else {
@@ -189,7 +189,7 @@ fn resolves_fallible_generated_transient_and_propagates_constructor_error() {
     };
     assert!(matches!(
         err,
-        coconsole::ResolveError::Constructor(common::MessageError("boom"))
+        coconsole::ResolveError::Constructor(crate::common::MessageError("boom"))
     ));
 }
 
@@ -285,10 +285,10 @@ fn typed_transitive_dependency_failure_propagates_without_panic() {
     services.register(transitive_failure::top::SERVICE).unwrap();
     let registry = services.freeze();
 
-    let result = registry
-        .resolve_transient::<transitive_failure::Top, coconsole::__internal::TypedServiceInvoker<
+    let result =
+        registry.resolve_transient::<transitive_failure::Top, crate::common::TypedServiceInvoker<
             transitive_failure::Top,
-            common::MessageError,
+            crate::common::MessageError,
         >>(transitive_failure::top::SERVICE.identity());
     assert!(
         matches!(
@@ -356,13 +356,11 @@ fn typed_present_optional_dependency_failure_propagates_without_panic() {
         .unwrap();
     let registry = services.freeze();
 
-    let result = registry.resolve_transient::<
-        optional_failure::NeedsOptional,
-        coconsole::__internal::TypedServiceInvoker<
+    let result = registry
+        .resolve_transient::<optional_failure::NeedsOptional, crate::common::TypedServiceInvoker<
             optional_failure::NeedsOptional,
             std::convert::Infallible,
-        >,
-    >(optional_failure::needs_optional::SERVICE.identity());
+        >>(optional_failure::needs_optional::SERVICE.identity());
     assert!(
         matches!(
             &result,
@@ -415,15 +413,13 @@ fn typed_absent_optional_dependency_resolves_to_none() {
         .unwrap();
     let registry = services.freeze();
 
-    let resolved = registry
-        .resolve_transient::<
-            optional_absent::WithAbsent,
-            coconsole::__internal::TypedServiceInvoker<
+    let resolved =
+        registry
+            .resolve_transient::<optional_absent::WithAbsent, crate::common::TypedServiceInvoker<
                 optional_absent::WithAbsent,
                 std::convert::Infallible,
-            >,
-        >(optional_absent::with_absent::SERVICE.identity())
-        .expect("an absent optional dependency resolves to None");
+            >>(optional_absent::with_absent::SERVICE.identity())
+            .expect("an absent optional dependency resolves to None");
     assert!(resolved.0.is_none());
     assert_eq!(optional_absent::DEPENDENT_BUILDS.load(Ordering::SeqCst), 1);
 }
@@ -466,18 +462,16 @@ fn typed_dependent_constructor_error_stays_a_constructor_failure() {
         .unwrap();
     let registry = services.freeze();
 
-    let result = registry.resolve_transient::<
-        dependent_constructor_error::Top,
-        coconsole::__internal::TypedServiceInvoker<
+    let result = registry
+        .resolve_transient::<dependent_constructor_error::Top, crate::common::TypedServiceInvoker<
             dependent_constructor_error::Top,
-            common::MessageError,
-        >,
-    >(dependent_constructor_error::failing_top::SERVICE.identity());
+            crate::common::MessageError,
+        >>(dependent_constructor_error::failing_top::SERVICE.identity());
     assert!(
         matches!(
             &result,
             Err(coconsole::ResolveError::Constructor(
-                coconsole::TypedInvokeError::Constructor(common::MessageError("top boom"))
+                coconsole::TypedInvokeError::Constructor(crate::common::MessageError("top boom"))
             ))
         ),
         "the dependent constructor's own error stays a constructor failure, got {result:?}"
@@ -529,13 +523,12 @@ fn typed_singleton_dependency_failure_propagates_without_panic() {
         .unwrap();
     let registry = services.freeze();
 
-    let result = registry.resolve_singleton::<
-        singleton_failure::SharedTop,
-        coconsole::__internal::TypedServiceInvoker<
-            singleton_failure::SharedTop,
-            std::convert::Infallible,
-        >,
-    >(singleton_failure::shared_top::SERVICE.identity());
+    let result =
+        registry
+            .resolve_singleton::<singleton_failure::SharedTop, crate::common::TypedServiceInvoker<
+                singleton_failure::SharedTop,
+                std::convert::Infallible,
+            >>(singleton_failure::shared_top::SERVICE.identity());
     assert!(
         matches!(
             &result,
@@ -563,13 +556,12 @@ fn typed_singleton_dependency_failure_propagates_without_panic() {
     // A failed singleton initialization is not cached: resolving again
     // retries the dependency (and fails the same way) instead of serving
     // or remembering the failed attempt.
-    let retry = registry.resolve_singleton::<
-        singleton_failure::SharedTop,
-        coconsole::__internal::TypedServiceInvoker<
-            singleton_failure::SharedTop,
-            std::convert::Infallible,
-        >,
-    >(singleton_failure::shared_top::SERVICE.identity());
+    let retry =
+        registry
+            .resolve_singleton::<singleton_failure::SharedTop, crate::common::TypedServiceInvoker<
+                singleton_failure::SharedTop,
+                std::convert::Infallible,
+            >>(singleton_failure::shared_top::SERVICE.identity());
     assert!(
         matches!(
             &retry,
@@ -634,7 +626,7 @@ fn typed_dependent_accepts_dependency_error_without_display() {
     let registry = services.freeze();
 
     let result = registry
-        .resolve_transient::<dependent_no_display::Top, coconsole::__internal::TypedServiceInvoker<
+        .resolve_transient::<dependent_no_display::Top, crate::common::TypedServiceInvoker<
             dependent_no_display::Top,
             std::convert::Infallible,
         >>(dependent_no_display::after_silent::SERVICE.identity());
@@ -707,7 +699,7 @@ fn typed_failure_attributes_the_failing_dependency_key() {
 
     let typed =
         registry
-            .resolve_transient::<two_dependencies::Top, coconsole::__internal::TypedServiceInvoker<
+            .resolve_transient::<two_dependencies::Top, crate::common::TypedServiceInvoker<
                 two_dependencies::Top,
                 std::convert::Infallible,
             >>(two_dependencies::both::SERVICE.identity());
@@ -913,7 +905,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         format!("{direct}"),
         "service constructor failed: outer failure"
     );
-    let outer = find_in_chain::<common::OuterError>(&direct)
+    let outer = find_in_chain::<crate::common::OuterError>(&direct)
         .expect("direct erased failure must retain the original error as a source");
     assert!(
         outer
@@ -941,11 +933,11 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         "transitive message must keep the constructor message, got {message}"
     );
     assert!(
-        find_in_chain::<common::OuterError>(&transitive).is_some(),
+        find_in_chain::<crate::common::OuterError>(&transitive).is_some(),
         "transitive erased failure must retain the leaf error as a source"
     );
     assert!(
-        find_in_chain::<common::RootError>(&transitive).is_some(),
+        find_in_chain::<crate::common::RootError>(&transitive).is_some(),
         "transitive erased failure must retain the root cause in the chain"
     );
     assert_eq!(source_preservation::MID_BUILDS.load(Ordering::SeqCst), 0);
@@ -961,7 +953,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         "singleton erased failure must be a constructor failure, got {shared:?}"
     );
     assert!(
-        find_in_chain::<common::OuterError>(&shared).is_some(),
+        find_in_chain::<crate::common::OuterError>(&shared).is_some(),
         "singleton erased failure must retain the original error"
     );
 
@@ -975,7 +967,7 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         "optional erased failure must be a constructor failure, got {optional:?}"
     );
     assert!(
-        find_in_chain::<common::OuterError>(&optional).is_some(),
+        find_in_chain::<crate::common::OuterError>(&optional).is_some(),
         "optional erased failure must retain the original error"
     );
 
@@ -989,11 +981,11 @@ fn erased_constructor_error_source_survives_direct_and_transitive_paths() {
         "service constructor failed: outer failure"
     );
     assert!(
-        find_in_chain::<common::OuterError>(&boxed).is_some(),
+        find_in_chain::<crate::common::OuterError>(&boxed).is_some(),
         "declared boxed error must retain the original error"
     );
     assert!(
-        find_in_chain::<common::RootError>(&boxed).is_some(),
+        find_in_chain::<crate::common::RootError>(&boxed).is_some(),
         "declared boxed error must retain the root cause"
     );
 

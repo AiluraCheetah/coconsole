@@ -1,6 +1,7 @@
 //! Generated async handlers run through the async path; the sync path keeps
 //! rejecting async-only work instead of polling or blocking.
 
+mod common;
 use std::{
     sync::{
         Arc,
@@ -9,12 +10,10 @@ use std::{
     task::Poll,
 };
 
-use coconsole::{
-    __internal::{
-        CommandError, SyncOutcome, execute_nested, execute_nested_async, execute_root_async,
-    },
-    Application, Commands, Services, command,
+use crate::common::{
+    CommandError, SyncOutcome, execute_nested, execute_nested_async, execute_root_async,
 };
+use coconsole::{Application, Commands, Services, command};
 use coconsole_test_support::{complete, poll};
 
 #[test]

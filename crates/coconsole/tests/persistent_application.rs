@@ -10,7 +10,7 @@
 //! consumer loop reacts, and the next invocation starts clean.
 
 mod common;
-use common::{record, take_calls};
+use crate::common::{record, take_calls};
 
 use std::{
     process::ExitCode,
@@ -44,7 +44,7 @@ fn finally_hooks() -> HookSet {
 /// condition holds. No framework loop runs anywhere in this test.
 #[test]
 fn consumer_loop_reinvokes_one_composed_application() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn tick(#[arg] label: String, #[cancellation] token: CancellationToken) -> String {
@@ -108,7 +108,7 @@ fn consumer_loop_reinvokes_one_composed_application() {
 #[test]
 fn cancellation_ends_the_iteration_and_the_next_one_starts_fresh() {
     // Graceful shutdown channel (#213).
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
     static CAPTURED: Mutex<Option<CancellationToken>> = Mutex::new(None);
     static STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -214,7 +214,7 @@ fn cancellation_ends_the_iteration_and_the_next_one_starts_fresh() {
 /// invocations of one composed root, help included as display-only.
 #[test]
 fn consumer_loop_reinvokes_one_composed_root() {
-    let _serial = common::lock_serial();
+    let _serial = crate::common::lock_serial();
 
     #[command]
     fn greet(#[arg] name: String) -> String {

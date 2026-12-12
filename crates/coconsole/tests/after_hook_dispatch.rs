@@ -9,7 +9,7 @@ use coconsole::Hooks;
 use coconsole_test_support::complete;
 
 mod common;
-use common::{
+use crate::common::{
     async_failing_leaf, async_leaf, exec_nested_async, exec_nested_sync, exec_root_async,
     exec_root_sync, record, registry, returned, returned_result, sync_failing_leaf,
     sync_injected_leaf, sync_leaf, take_calls,
@@ -71,7 +71,7 @@ mod hooks {
 
 #[test]
 fn after_hook_dispatch_contract() {
-    let _guard = common::lock_serial();
+    let _guard = crate::common::lock_serial();
     // A. Sync success: handler first, then after hooks in reverse
     // registration order, with service injection into the sync after hook.
     let set = Hooks::compose(|hooks| {
@@ -239,7 +239,7 @@ fn after_hook_dispatch_contract() {
 
 mod regressions {
 
-    use coconsole::__internal::execute_root_async;
+    use crate::common::execute_root_async;
     use coconsole::{Application, FrozenServices, Hooks, command};
     use coconsole_test_support::complete;
 
@@ -336,8 +336,8 @@ mod regressions {
 mod probes {
 
     #[cfg(feature = "tokio")]
-    use coconsole::__internal::{TokioFlavor, execute_nested_tokio};
-    use coconsole::__internal::{execute_nested, execute_nested_async, execute_root};
+    use crate::common::{TokioFlavor, execute_nested_tokio};
+    use crate::common::{execute_nested, execute_nested_async, execute_root};
     use coconsole::{Application, Commands, Hooks, command};
     use coconsole_test_support::complete;
 

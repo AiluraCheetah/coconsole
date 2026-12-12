@@ -1,13 +1,11 @@
 //! Parser-neutral fixture: one metadata view feeds option lookup and help.
 
-use coconsole::{
-    __internal::{
-        CommandIdentity, CommandMetadata, CommandName, FlagMode, InputKind, ProjectedOptions,
-        PublicInput, SchemaVersion, ShortFlag, Validation, generated_command,
-        project_global_options,
-    },
-    CommandSet, Commands, RegistrationError, command,
+mod common;
+use crate::common::{
+    CommandIdentity, CommandMetadata, CommandName, FlagMode, InputKind, ProjectedOptions,
+    PublicInput, SchemaVersion, ShortFlag, Validation, generated_command, project_global_options,
 };
+use coconsole::{CommandSet, Commands, RegistrationError, command};
 
 const fn option(
     name: &'static str,

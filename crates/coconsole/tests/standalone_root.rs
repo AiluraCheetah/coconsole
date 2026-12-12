@@ -1,9 +1,8 @@
 //! Parser-neutral fixture: the executable has one handler and no console.rs.
 
-use coconsole::{
-    __internal::{CommandError, CommandMetadata, InputKind, root_descriptor},
-    Application, command,
-};
+mod common;
+use crate::common::{CommandError, CommandMetadata, InputKind, root_descriptor};
+use coconsole::{Application, command};
 
 #[command]
 fn sum_values(#[arg] left: i32, #[arg] right: i32) -> String {

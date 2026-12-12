@@ -7,10 +7,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use coconsole::{
-    __internal::{SyncOutcome, execute_root},
-    Application, Services, command,
-};
+use crate::common::{SyncOutcome, execute_root};
+use coconsole::{Application, Services, command};
 use std::error::Error;
 
 /// Finds `T` anywhere in an error's source chain.
@@ -493,7 +491,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
     assert_eq!(err.exit_code(), 1);
     assert_eq!(err.message(), "service constructor failed: outer failure");
-    let outer = find_in_chain::<common::OuterError>(&err)
+    let outer = find_in_chain::<crate::common::OuterError>(&err)
         .expect("command error must retain the constructor error as a source");
     assert!(
         outer
@@ -519,11 +517,11 @@ fn command_constructor_failures_preserve_the_source_chain() {
         err.message()
     );
     assert!(
-        find_in_chain::<common::OuterError>(&err).is_some(),
+        find_in_chain::<crate::common::OuterError>(&err).is_some(),
         "transitive command error must retain the leaf error"
     );
     assert!(
-        find_in_chain::<common::RootError>(&err).is_some(),
+        find_in_chain::<crate::common::RootError>(&err).is_some(),
         "transitive command error must retain the root cause"
     );
     assert_eq!(MID_BUILDS.load(Ordering::SeqCst), 0);
@@ -539,7 +537,7 @@ fn command_constructor_failures_preserve_the_source_chain() {
     let err = execute_root(&app, None, ["tool"]).unwrap_err();
     assert_eq!(err.exit_code(), 1);
     assert!(
-        find_in_chain::<common::OuterError>(&err).is_some(),
+        find_in_chain::<crate::common::OuterError>(&err).is_some(),
         "optional command error must retain the constructor error"
     );
     assert_eq!(HANDLER_CALLS.load(Ordering::SeqCst), 0);
@@ -597,7 +595,7 @@ fn dependency_named_services_does_not_shadow_the_registry() {
     let registry = services.freeze();
 
     let typed = registry
-        .resolve_transient::<declarations::UsesRegistry, coconsole::__internal::TypedServiceInvoker<
+        .resolve_transient::<declarations::UsesRegistry, crate::common::TypedServiceInvoker<
             declarations::UsesRegistry,
             std::convert::Infallible,
         >>(declarations::uses_registry::SERVICE.identity())
