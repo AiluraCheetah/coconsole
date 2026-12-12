@@ -60,14 +60,24 @@ fn with_generated(item_mod: ItemMod, generated: Item) -> TokenStream2 {
     }
 }
 
+/// Parses a comma-separated path list inside `[...]` (the `app!` grammar).
 fn parse_path_list(input: ParseStream) -> syn::Result<Vec<Path>> {
     let content;
     syn::bracketed!(content in input);
+    parse_comma_paths(&content)
+}
+
+/// Parses a comma-separated path list (the `compose_*` grammar).
+fn parse_module_list(input: ParseStream) -> syn::Result<Vec<Path>> {
+    parse_comma_paths(input)
+}
+
+fn parse_comma_paths(input: ParseStream) -> syn::Result<Vec<Path>> {
     let mut paths = Vec::new();
-    while !content.is_empty() {
-        paths.push(content.parse::<Path>()?);
-        if content.peek(Token![,]) {
-            content.parse::<Token![,]>()?;
+    while !input.is_empty() {
+        paths.push(input.parse::<Path>()?);
+        if input.peek(Token![,]) {
+            input.parse::<Token![,]>()?;
         } else {
             break;
         }
@@ -130,25 +140,40 @@ fn expand_container_inner(
     }
     let (item_mod, names) = collect(item.into(), wanted)?;
     let facade = support::facade_path(item_mod.ident.span())?;
-    let generated: Item = match kind {
-        ContainerKind::Services => syn::parse_quote! {
-            pub fn register_all(
-                services: &mut #facade::Services,
-            ) -> Result<(), #facade::ServiceRegistrationError> {
-                #(services.register(#names::SERVICE)?;)*
-                Ok(())
-            }
-        },
-        ContainerKind::Commands => syn::parse_quote! {
-            pub fn register_all(commands: &mut #facade::Commands) {
-                #(commands.register(#names::COMMAND);)*
-            }
-        },
-        ContainerKind::Hooks => syn::parse_quote! {
-            pub fn register_all(hooks: &mut #facade::Hooks) {
-                #(hooks.register(#names::HOOK);)*
-            }
-        },
+    // (parameter, registry type, return type, companion const, `?` tail)
+    let (param, registry_ty, return_ty, companion, question) = match kind {
+        ContainerKind::Services => (
+            syn::Ident::new("services", proc_macro2::Span::call_site()),
+            quote!(#facade::Services),
+            quote!(-> Result<(), #facade::ServiceRegistrationError>),
+            syn::Ident::new("SERVICE", proc_macro2::Span::call_site()),
+            quote!(?),
+        ),
+        ContainerKind::Commands => (
+            syn::Ident::new("commands", proc_macro2::Span::call_site()),
+            quote!(#facade::Commands),
+            TokenStream2::new(),
+            syn::Ident::new("COMMAND", proc_macro2::Span::call_site()),
+            TokenStream2::new(),
+        ),
+        ContainerKind::Hooks => (
+            syn::Ident::new("hooks", proc_macro2::Span::call_site()),
+            quote!(#facade::Hooks),
+            TokenStream2::new(),
+            syn::Ident::new("HOOK", proc_macro2::Span::call_site()),
+            TokenStream2::new(),
+        ),
+    };
+    let tail = if matches!(kind, ContainerKind::Services) {
+        quote!(Ok(()))
+    } else {
+        TokenStream2::new()
+    };
+    let generated: Item = syn::parse_quote! {
+        pub fn register_all(#param: &mut #registry_ty) #return_ty {
+            #(#param.register(#names::#companion)#question;)*
+            #tail
+        }
     };
     Ok(with_generated(item_mod, generated))
 }
@@ -244,55 +269,41 @@ impl Parse for AppArgs {
     }
 }
 
-fn parse_module_list(input: ParseStream) -> syn::Result<Vec<Path>> {
-    let mut paths = Vec::new();
-    while !input.is_empty() {
-        paths.push(input.parse::<Path>()?);
-        if input.peek(Token![,]) {
-            input.parse::<Token![,]>()?;
-        } else {
-            break;
-        }
-    }
-    Ok(paths)
-}
-
 /// Composes a frozen service registry from the listed modules, registering
 /// each module's generated `register_all`. The proc-macro form avoids
 /// `macro_rules` path-fragment follow restrictions around `::register_all`.
 pub fn compose_services(input: TokenStream) -> TokenStream {
-    let expanded = (|| -> syn::Result<TokenStream2> {
-        let parsed: Vec<Path> = syn::parse::Parser::parse2(
-            |input: ParseStream| parse_module_list(input),
-            TokenStream2::from(input),
-        )?;
-        let facade = support::facade_path(proc_macro2::Span::call_site())?;
-        Ok(quote! {
-            #facade::Services::compose(|services| {
-                #(#parsed::register_all(services)?;)*
-                Ok(())
-            })
-        })
-    })();
-    expanded
-        .unwrap_or_else(syn::Error::into_compile_error)
-        .into()
+    compose(input, true)
 }
 
 /// Composes a validated `HookSet` from the listed modules, mapping
 /// composition errors into `CompositionError`.
 pub fn compose_hooks(input: TokenStream) -> TokenStream {
+    compose(input, false)
+}
+
+/// Shared body of [`compose_services`]/[`compose_hooks`].
+fn compose(input: TokenStream, services: bool) -> TokenStream {
     let expanded = (|| -> syn::Result<TokenStream2> {
         let parsed: Vec<Path> = syn::parse::Parser::parse2(
             |input: ParseStream| parse_module_list(input),
             TokenStream2::from(input),
         )?;
         let facade = support::facade_path(proc_macro2::Span::call_site())?;
-        Ok(quote! {
-            #facade::Hooks::compose(|hooks| {
-                #(#parsed::register_all(hooks);)*
-            })
-            .map_err(#facade::CompositionError::from)
+        Ok(if services {
+            quote! {
+                #facade::Services::compose(|services| {
+                    #(#parsed::register_all(services)?;)*
+                    Ok(())
+                })
+            }
+        } else {
+            quote! {
+                #facade::Hooks::compose(|hooks| {
+                    #(#parsed::register_all(hooks);)*
+                })
+                .map_err(#facade::CompositionError::from)
+            }
         })
     })();
     expanded
@@ -340,6 +351,22 @@ fn expand_app(input: TokenStream) -> syn::Result<TokenStream2> {
     } else {
         quote!(build())
     };
+    // One `run_*` entrypoint shape; only the builder call and the
+    // application method differ.
+    let run_entrypoint = |fn_name: &str, builder: &TokenStream2, method: &str| -> TokenStream2 {
+        let fn_ident = syn::Ident::new(fn_name, proc_macro2::Span::call_site());
+        let method_ident = syn::Ident::new(method, proc_macro2::Span::call_site());
+        quote! {
+            pub fn #fn_ident() -> ::std::process::ExitCode {
+                match #builder {
+                    Ok(app) => app.#method_ident(),
+                    Err(error) => error.render_and_exit(),
+                }
+            }
+        }
+    };
+    let run_tokio_fn = run_entrypoint("run_tokio", &quote!(build()), "run_tokio");
+    let run_sync_fn = run_entrypoint("run_sync", &run_sync_body, "run");
     Ok(quote! {
         pub mod #module {
             use #facade::{
@@ -366,19 +393,9 @@ fn expand_app(input: TokenStream) -> syn::Result<TokenStream2> {
 
             #build_sync_fn
 
-            pub fn run_tokio() -> ::std::process::ExitCode {
-                match build() {
-                    Ok(app) => app.run_tokio(),
-                    Err(error) => error.render_and_exit(),
-                }
-            }
+            #run_tokio_fn
 
-            pub fn run_sync() -> ::std::process::ExitCode {
-                match #run_sync_body {
-                    Ok(app) => app.run(),
-                    Err(error) => error.render_and_exit(),
-                }
-            }
+            #run_sync_fn
         }
     })
 }

@@ -387,6 +387,15 @@ def main():
                 ("the trait bound `JsonWithoutSerialize: serde::Serialize` is not satisfied", 59, b"JsonWithoutSerialize"),
             },
         )
+        # Container attributes and composition macros: register_all
+        # generation plus compose_services!/compose_hooks!.
+        run_case(work / "container", work / "target", "renamed_facade", "container.rs")
+        # app! generates build/build_sync/run entry points; the
+        # multithread flavor needs the facade tokio features.
+        run_case(
+            work / "app", work / "target", "renamed_facade", "app.rs",
+            features=["tokio-multithread"],
+        )
     print("PASS: facade, signatures, descriptors, public command attribute, and diagnostics.")
 
 
