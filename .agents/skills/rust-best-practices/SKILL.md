@@ -15,7 +15,7 @@ Apply these guidelines when writing or reviewing Rust code. Based on Apollo Grap
 
 ## Coconsole precedence (local adaptation)
 
-Vendored from `apollographql/skills@02e1fc572a830921a7109d34b566289d05117389` (v1.1.2, MIT); chapters verbatim, only frontmatter description and this section differ. On conflict, `AGENTS.md`, `docs/specifications/`, `docs/decisions/`, and `docs/quality.md` win. Verification commands come from AGENTS.md § Development and verification / `docs/quality.md`, not upstream defaults alone.
+Vendored from `apollographql/skills@02e1fc572a830921a7109d34b566289d05117389` (v1.1.2, MIT); chapters verbatim, only frontmatter description and this section differ. On conflict, `AGENTS.md`, `docs/specifications/`, `docs/decisions/`, and `docs/quality.md` win. Verification commands come from AGENTS.md § Development and verification / `docs/quality.md`, not upstream defaults alone. The canonical local standard is `references/coding-standard.md`; where it resolves a tension in this handbook — notably `unwrap`/`expect`: production `unwrap` is banned (checker-enforced) while `expect` with an established invariant and a meaningful message is Chapter 4's sanctioned exception, not the quick reference's blanket ban — the local standard wins.
 
 ## Best Practices Reference
 

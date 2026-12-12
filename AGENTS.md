@@ -22,6 +22,8 @@ documents an exception in § Repository-specific conventions with its reason.
 - Upstream pr-delivery skill source: [Standards `09e589b`](https://github.com/ailuracollective/standards/blob/09e589b3066ad410516c3845b830c434c10f9b40/.agents/skills/pr-delivery/SKILL.md).
 - Vendored skill provenance: `apollographql/skills@02e1fc5`, MIT license; see
   [rust-best-practices](.agents/skills/rust-best-practices/SKILL.md).
+- Canonical Rust coding standard: [references/coding-standard.md](references/coding-standard.md)
+  (patterns, error policy, enforcement classification).
 - Stage-level completion criteria: [project plan](plan/README.md).
 
 ## Repository-specific conventions
