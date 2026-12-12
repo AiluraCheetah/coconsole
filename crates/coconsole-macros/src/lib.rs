@@ -70,6 +70,9 @@ pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// Describes explicitly annotated positional and named fields as a command group.
+///
+/// The `#[arg]`, `#[flag]`, and `#[args]` attributes are auxiliary
+/// attributes of this derive, not standalone macros.
 #[proc_macro_derive(Args, attributes(arg, flag, args))]
 pub fn args(item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as syn::DeriveInput);
