@@ -21,7 +21,7 @@ pub(crate) use deps::{DepOwnership, dependency_kind, shared_assertion};
 use bindings::{bind_entries, parse_bindings};
 use descriptor::{dep_assertions, dep_entries};
 use invoker::{erased_wrapper_name, select_invocation};
-use params::{collect_deps, strip_markers, validate_signature};
+use params::{collect_deps, strip_markers};
 use result_type::{result_error_type, result_success_type};
 
 /// Expands a `#[service]`/`#[singleton]` constructor into the preserved fn, invoker wrappers, and generated descriptor (plus trait bindings for `#[singleton(bind(...))]`).
@@ -49,7 +49,15 @@ pub(crate) fn expand(
     let vis = function.vis.clone();
     let sig = &function.sig;
 
-    validate_signature(sig)?;
+    crate::signature::validate_head(
+        sig,
+        &crate::signature::HeadRules {
+            owner: "service constructors",
+            variadic_first: false,
+            check_const: false,
+            abi: crate::signature::AbiCheck::AfterVariadic,
+        },
+    )?;
 
     let (deps, dep_types, dep_arg_names) = collect_deps(sig)?;
 

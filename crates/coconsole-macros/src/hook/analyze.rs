@@ -1,6 +1,6 @@
 //! Hook signature analysis: parameter classification and return shape.
 
-use syn::{FnArg, GenericArgument, Ident, Pat, Path, PathArguments, ReturnType, Type};
+use syn::{GenericArgument, Ident, Path, PathArguments, ReturnType, Type};
 
 use crate::support;
 
@@ -24,65 +24,24 @@ pub(super) fn activates_hook(path: &Path) -> bool {
 }
 
 pub(super) fn analyze(sig: &syn::Signature, facade: &Path) -> syn::Result<HookAnalysis> {
-    // Variadic is checked first: a C-variadic hook must also be unsafe and
-    // extern "C", so the safety/ABI diagnostics would otherwise shadow it.
-    if let Some(variadic) = &sig.variadic {
-        return Err(support::unsupported(
-            variadic,
-            "lifecycle hooks cannot be variadic",
-        ));
-    }
-    if let syn::Safety::Unsafe(unsafety) = &sig.safety {
-        return Err(support::unsupported(
-            unsafety,
-            "lifecycle hooks cannot be unsafe",
-        ));
-    }
-    if let Some(constness) = &sig.constness {
-        return Err(support::unsupported(
-            constness,
-            "lifecycle hooks cannot be const functions",
-        ));
-    }
-    if let Some(abi) = &sig.abi {
-        return Err(support::unsupported(
-            abi,
-            "lifecycle hooks cannot declare an explicit ABI",
-        ));
-    }
-    if !sig.generics.params.is_empty() {
-        return Err(support::unsupported(
-            &sig.generics,
-            "lifecycle hooks cannot declare generic parameters",
-        ));
-    }
-    if let Some(clause) = &sig.generics.where_clause {
-        return Err(support::unsupported(
-            clause,
-            "lifecycle hooks cannot have a where clause",
-        ));
-    }
+    crate::signature::validate_head(
+        sig,
+        &crate::signature::HeadRules {
+            owner: "lifecycle hooks",
+            variadic_first: true,
+            check_const: true,
+            abi: crate::signature::AbiCheck::BeforeGenerics,
+        },
+    )?;
     let mut params = Vec::new();
     let mut cancellation_seen = false;
     for input in &sig.inputs {
-        let FnArg::Typed(input) = input else {
-            return Err(support::unsupported(
-                input,
-                "lifecycle hooks cannot take a self receiver",
-            ));
-        };
-        let Pat::Ident(binding) = input.pat.as_ref() else {
-            return Err(support::unsupported(
-                &input.pat,
-                "use a named hook parameter without destructuring",
-            ));
-        };
-        if binding.by_ref.is_some() || binding.subpat.is_some() {
-            return Err(support::unsupported(
-                &input.pat,
-                "use a plain or mutable hook parameter name",
-            ));
-        }
+        let (input, binding) = crate::signature::named_typed_param(
+            input,
+            "lifecycle hooks cannot take a self receiver",
+            "use a named hook parameter without destructuring",
+            "use a plain or mutable hook parameter name",
+        )?;
         let mut is_cancellation = false;
         if let Some(marker) = input
             .attrs
@@ -110,32 +69,14 @@ pub(super) fn analyze(sig: &syn::Signature, facade: &Path) -> syn::Result<HookAn
             cancellation_seen = true;
             is_cancellation = true;
         }
-        if let Some(marker) = input.attrs.iter().find(|attr| is_input_marker(attr.path())) {
-            return Err(support::unsupported(
-                marker,
-                "lifecycle hooks do not accept command input markers; declare only owned hook parameters",
-            ));
-        }
-        if let Some(attr) = input
-            .attrs
-            .iter()
-            .find(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"))
-        {
-            return Err(support::unsupported(
-                attr,
-                "conditional hook parameters are not supported",
-            ));
-        }
-        crate::type_check::require_explicit_type(
-            &input.ty,
+        crate::type_check::validate_param_tail(
+            input,
+            is_input_marker,
+            "lifecycle hooks do not accept command input markers; declare only owned hook parameters",
+            "conditional hook parameters are not supported",
             "lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported",
+            "borrowed hook parameters are unsupported; use an owned parameter type",
         )?;
-        if matches!(support::ungroup(&input.ty), Type::Reference(_)) {
-            return Err(support::unsupported(
-                &input.ty,
-                "borrowed hook parameters are unsupported; use an owned parameter type",
-            ));
-        }
         params.push(HookParameter {
             name: binding.ident.clone(),
             ty: (*input.ty).clone(),

@@ -12,6 +12,11 @@ fn build(#[flag(short = 'j')] jobs: u16, service: Service, #[flag] release: bool
     format!("{jobs}:{release}")
 }
 
+#[command]
+fn gather(#[flag] tag: Vec<String>, #[flag] level: Option<Vec<u32>>) -> String {
+    format!("{}:{level:?}", tag.join(","))
+}
+
 // Spellings are resolved from generated metadata instead of fixture aliases being hard-coded.
 fn run(args: &[&str]) -> Result<String, CommandError> {
     let declaration = build::COMMAND.__typed();
@@ -108,6 +113,24 @@ fn main() {
         unexpected_value.message(),
         "option '--release' does not take a value"
     );
+    // Repeatable flags bind every supplied value; absence follows the
+    // declared shape (empty Vec, or None for the optional form).
+    let tag_values = vec!["a".to_string(), "b".to_string()];
+    let level_values = vec!["1".to_string(), "2".to_string()];
+    let (tags, levels) = gather::COMMAND
+        .__parse_flags(|name| match name {
+            "tag" => Some(FlagInput::Values(&tag_values)),
+            "level" => Some(FlagInput::Values(&level_values)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(tags, ["a", "b"]);
+    assert_eq!(levels, Some(vec![1, 2]));
+    let (tags, levels) = gather::COMMAND.__parse_flags(|_| None).unwrap();
+    assert!(tags.is_empty());
+    assert_eq!(levels, None);
+    assert_eq!(gather(vec!["x".to_string()], Some(vec![3])), "x:Some([3])");
+
     // The annotated function can still be called directly with Rust values.
     assert_eq!(build(8, Service, true), "8:true");
 }

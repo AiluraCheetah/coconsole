@@ -4,7 +4,7 @@
 
 use syn::{Result, ReturnType, Type};
 
-use crate::support::ungroup;
+use crate::support::{ungroup, unsupported};
 
 pub(crate) fn require_explicit_type(ty: &Type, message: &str) -> Result<()> {
     match ungroup(ty) {
@@ -81,6 +81,34 @@ pub(crate) fn require_explicit_type(ty: &Type, message: &str) -> Result<()> {
             }
         }
         _ => {}
+    }
+    Ok(())
+}
+
+/// The shared parameter tail for service constructors and hooks, in
+/// pinned order: input markers, conditional parameters, explicit type,
+/// borrowed rejection. Marker predicate and messages are owner-specific.
+pub(crate) fn validate_param_tail(
+    typed: &syn::PatType,
+    is_marker: impl Fn(&syn::Path) -> bool,
+    marker_message: &str,
+    cfg_message: &str,
+    explicit_message: &str,
+    borrowed_message: &str,
+) -> Result<()> {
+    if let Some(marker) = typed.attrs.iter().find(|attr| is_marker(attr.path())) {
+        return Err(unsupported(marker, marker_message));
+    }
+    if let Some(attr) = typed
+        .attrs
+        .iter()
+        .find(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"))
+    {
+        return Err(unsupported(attr, cfg_message));
+    }
+    crate::type_check::require_explicit_type(&typed.ty, explicit_message)?;
+    if matches!(ungroup(&typed.ty), Type::Reference(_)) {
+        return Err(unsupported(&typed.ty, borrowed_message));
     }
     Ok(())
 }

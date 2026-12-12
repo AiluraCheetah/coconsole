@@ -1,11 +1,9 @@
 //! Service-constructor parameter collection: signatures, dependencies,
 //! and marker stripping.
 
-use syn::{FnArg, Ident, ItemFn, Pat, Result, Signature, Type};
+use syn::{FnArg, Ident, ItemFn, Result, Signature, Type};
 
 use super::deps::{DepKind, DepOwnership, dependency_kind};
-use crate::support;
-use crate::type_check::require_explicit_type;
 
 pub(super) struct Dep {
     pub(super) name: syn::LitStr,
@@ -15,41 +13,6 @@ pub(super) struct Dep {
     pub(super) full_ty: Type,
 }
 
-/// Validates a constructor signature head no instancing may bypass.
-pub(super) fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {
-    if let syn::Safety::Unsafe(unsafety) = &sig.safety {
-        return Err(crate::support::unsupported(
-            unsafety,
-            "service constructors cannot be unsafe",
-        ));
-    }
-    if !sig.generics.params.is_empty() {
-        return Err(crate::support::unsupported(
-            &sig.generics,
-            "service constructors cannot declare generic parameters",
-        ));
-    }
-    if let Some(clause) = &sig.generics.where_clause {
-        return Err(crate::support::unsupported(
-            clause,
-            "service constructors cannot have a where clause",
-        ));
-    }
-    if let Some(variadic) = &sig.variadic {
-        return Err(crate::support::unsupported(
-            variadic,
-            "service constructors cannot be variadic",
-        ));
-    }
-    if let Some(abi) = &sig.abi {
-        return Err(crate::support::unsupported(
-            abi,
-            "service constructors cannot declare an explicit ABI",
-        ));
-    }
-    Ok(())
-}
-
 /// Collects constructor parameters into dependency descriptors, their
 /// declared types, and argument identifiers (index-aligned).
 pub(super) fn collect_deps(sig: &Signature) -> Result<(Vec<Dep>, Vec<Type>, Vec<Ident>)> {
@@ -57,51 +20,20 @@ pub(super) fn collect_deps(sig: &Signature) -> Result<(Vec<Dep>, Vec<Type>, Vec<
     let mut dep_types = Vec::new();
     let mut dep_arg_names = Vec::new();
     for input in &sig.inputs {
-        let FnArg::Typed(input) = input else {
-            return Err(support::unsupported(
-                input,
-                "service constructors cannot take a self receiver",
-            ));
-        };
-        let Pat::Ident(binding) = input.pat.as_ref() else {
-            return Err(support::unsupported(
-                &input.pat,
-                "use a named service dependency without destructuring",
-            ));
-        };
-        if binding.by_ref.is_some() || binding.subpat.is_some() {
-            return Err(support::unsupported(
-                &input.pat,
-                "use a plain or mutable dependency name",
-            ));
-        }
-        if let Some(marker) = input.attrs.iter().find(|attr| is_input_marker(attr.path())) {
-            return Err(support::unsupported(
-                marker,
-                "service constructors do not accept command input markers; declare only service dependencies",
-            ));
-        }
-        if let Some(attr) = input
-            .attrs
-            .iter()
-            .find(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"))
-        {
-            return Err(support::unsupported(
-                attr,
-                "conditional service dependency parameters are not supported",
-            ));
-        }
-
-        require_explicit_type(
-            &input.ty,
-            "service constructors need an explicit type; opaque, inferred and macro types are unsupported",
+        let (input, binding) = crate::signature::named_typed_param(
+            input,
+            "service constructors cannot take a self receiver",
+            "use a named service dependency without destructuring",
+            "use a plain or mutable dependency name",
         )?;
-        if matches!(support::ungroup(&input.ty), Type::Reference(_)) {
-            return Err(support::unsupported(
-                &input.ty,
-                "borrowed service dependencies are unsupported; use an owned dependency type",
-            ));
-        }
+        crate::type_check::validate_param_tail(
+            input,
+            is_input_marker,
+            "service constructors do not accept command input markers; declare only service dependencies",
+            "conditional service dependency parameters are not supported",
+            "service constructors need an explicit type; opaque, inferred and macro types are unsupported",
+            "borrowed service dependencies are unsupported; use an owned dependency type",
+        )?;
 
         let raw = binding.ident.to_string();
         // #[inject(key = "…")] overrides the

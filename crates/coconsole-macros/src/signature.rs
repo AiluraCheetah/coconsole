@@ -41,26 +41,119 @@ pub(crate) struct Analysis<'a> {
     pub(crate) output: Return<'a>,
 }
 
-/// Classifies a handler signature by syntax only; no type resolution.
-pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
-    if let syn::Safety::Unsafe(unsafety) = &signature.safety {
-        return Err(unsupported(unsafety, "command handlers cannot be unsafe"));
+/// Where the explicit-ABI diagnostic sits in an owner's check order.
+#[derive(Clone, Copy)]
+pub(crate) enum AbiCheck {
+    Never,
+    BeforeGenerics,
+    AfterVariadic,
+}
+
+/// Ordering/shape rules for one owner's signature-head validation.
+pub(crate) struct HeadRules {
+    /// Diagnostic subject, e.g. `command handlers`.
+    pub owner: &'static str,
+    /// Variadic is diagnosed before unsafe/ABI (a C-variadic hook is
+    /// also unsafe and extern, which would shadow the variadic error).
+    pub variadic_first: bool,
+    /// Reject `const` functions (hooks only).
+    pub check_const: bool,
+    /// Where the explicit-ABI check sits, if anywhere.
+    pub abi: AbiCheck,
+}
+
+/// Validates the signature head (safety, constness, ABI, generics,
+/// where clause, variadic) in the owner's pinned diagnostic order.
+pub(crate) fn validate_head(sig: &Signature, rules: &HeadRules) -> Result<()> {
+    let owner = rules.owner;
+    let check_variadic = |sig: &Signature| -> Result<()> {
+        match &sig.variadic {
+            Some(variadic) => Err(unsupported(
+                variadic,
+                &format!("{owner} cannot be variadic"),
+            )),
+            None => Ok(()),
+        }
+    };
+    if rules.variadic_first {
+        check_variadic(sig)?;
     }
-    if !signature.generics.params.is_empty() {
+    if let syn::Safety::Unsafe(unsafety) = &sig.safety {
+        return Err(unsupported(unsafety, &format!("{owner} cannot be unsafe")));
+    }
+    if rules.check_const
+        && let Some(constness) = &sig.constness
+    {
         return Err(unsupported(
-            &signature.generics,
-            "command handlers cannot declare generic parameters",
+            constness,
+            &format!("{owner} cannot be const functions"),
         ));
     }
-    if let Some(clause) = &signature.generics.where_clause {
+    if matches!(rules.abi, AbiCheck::BeforeGenerics)
+        && let Some(abi) = &sig.abi
+    {
+        return Err(unsupported(
+            abi,
+            &format!("{owner} cannot declare an explicit ABI"),
+        ));
+    }
+    if !sig.generics.params.is_empty() {
+        return Err(unsupported(
+            &sig.generics,
+            &format!("{owner} cannot declare generic parameters"),
+        ));
+    }
+    if let Some(clause) = &sig.generics.where_clause {
         return Err(unsupported(
             clause,
-            "command handlers cannot have a where clause",
+            &format!("{owner} cannot have a where clause"),
         ));
     }
-    if let Some(variadic) = &signature.variadic {
-        return Err(unsupported(variadic, "command handlers cannot be variadic"));
+    if !rules.variadic_first {
+        check_variadic(sig)?;
     }
+    if matches!(rules.abi, AbiCheck::AfterVariadic)
+        && let Some(abi) = &sig.abi
+    {
+        return Err(unsupported(
+            abi,
+            &format!("{owner} cannot declare an explicit ABI"),
+        ));
+    }
+    Ok(())
+}
+
+/// Unpacks one typed parameter, rejecting receivers, destructuring,
+/// and by-ref/subpattern bindings with the owner's messages.
+pub(crate) fn named_typed_param<'a>(
+    input: &'a FnArg,
+    self_message: &str,
+    destructure_message: &str,
+    by_ref_message: &str,
+) -> Result<(&'a syn::PatType, &'a syn::PatIdent)> {
+    let FnArg::Typed(typed) = input else {
+        return Err(unsupported(input, self_message));
+    };
+    let Pat::Ident(binding) = typed.pat.as_ref() else {
+        return Err(unsupported(&typed.pat, destructure_message));
+    };
+    if binding.by_ref.is_some() || binding.subpat.is_some() {
+        return Err(unsupported(&typed.pat, by_ref_message));
+    }
+    Ok((typed, binding))
+}
+
+/// Classifies a handler signature by syntax only; no type resolution.
+pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
+    validate_head(
+        signature,
+        &HeadRules {
+            owner: "command handlers",
+            variadic_first: false,
+            check_const: false,
+            abi: AbiCheck::Never,
+        },
+    )?;
 
     let parameters: Vec<_> = signature
         .inputs
@@ -107,24 +200,12 @@ pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
 }
 
 fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
-    let FnArg::Typed(input) = input else {
-        return Err(unsupported(
-            input,
-            "command handlers cannot take a self receiver",
-        ));
-    };
-    let Pat::Ident(name) = input.pat.as_ref() else {
-        return Err(unsupported(
-            &input.pat,
-            "use a named command parameter without destructuring",
-        ));
-    };
-    if name.by_ref.is_some() || name.subpat.is_some() {
-        return Err(unsupported(
-            &input.pat,
-            "use a plain or mutable parameter name",
-        ));
-    }
+    let (input, name) = named_typed_param(
+        input,
+        "command handlers cannot take a self receiver",
+        "use a named command parameter without destructuring",
+        "use a plain or mutable parameter name",
+    )?;
 
     let (source, marker) = input_marker(&input.attrs, "command parameter")?;
 
@@ -358,6 +439,50 @@ mod tests {
             let err = analyze_err(source);
             assert!(err.contains(expected), "{source}: {err}");
         }
+    }
+
+    #[test]
+    fn validate_head_orders_diagnostics_per_owner() {
+        use super::{AbiCheck, HeadRules, validate_head};
+
+        let command_rules = HeadRules {
+            owner: "command handlers",
+            variadic_first: false,
+            check_const: false,
+            abi: AbiCheck::Never,
+        };
+        // Unsafe precedes generics for command handlers.
+        let err = validate_head(&signature("unsafe fn handler<T>() {}"), &command_rules)
+            .expect_err("unsafe first");
+        assert_eq!(err.to_string(), "command handlers cannot be unsafe");
+
+        let service_rules = HeadRules {
+            owner: "service constructors",
+            variadic_first: false,
+            check_const: false,
+            abi: AbiCheck::AfterVariadic,
+        };
+        // Generics precede the ABI check for services.
+        let err = validate_head(&signature("extern \"C\" fn make<T>() {}"), &service_rules)
+            .expect_err("generics first");
+        assert_eq!(
+            err.to_string(),
+            "service constructors cannot declare generic parameters"
+        );
+
+        let hook_rules = HeadRules {
+            owner: "lifecycle hooks",
+            variadic_first: true,
+            check_const: true,
+            abi: AbiCheck::BeforeGenerics,
+        };
+        // Unsafe precedes ABI for hooks; const precedes ABI too.
+        let err = validate_head(&signature("unsafe extern \"C\" fn hook() {}"), &hook_rules)
+            .expect_err("unsafe first");
+        assert_eq!(err.to_string(), "lifecycle hooks cannot be unsafe");
+        let err = validate_head(&signature("const extern \"C\" fn hook() {}"), &hook_rules)
+            .expect_err("const first");
+        assert_eq!(err.to_string(), "lifecycle hooks cannot be const functions");
     }
 
     #[test]
