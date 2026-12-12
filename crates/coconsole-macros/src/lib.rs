@@ -7,7 +7,7 @@ use syn::{Item, parse_macro_input};
 mod cli;
 mod command;
 mod companion;
-mod container;
+mod composition;
 mod dependency;
 mod derive_args;
 mod descriptor;
@@ -184,39 +184,39 @@ fn expand_hook(args: TokenStream, item: TokenStream, kind: &'static str) -> Toke
 /// service module.
 #[proc_macro_attribute]
 pub fn services(args: TokenStream, item: TokenStream) -> TokenStream {
-    container::services(args, item)
+    composition::services(args, item)
 }
 
 /// Generates `register_all(&mut Commands)` from the tagged items inside a
 /// command module.
 #[proc_macro_attribute]
 pub fn commands(args: TokenStream, item: TokenStream) -> TokenStream {
-    container::commands(args, item)
+    composition::commands(args, item)
 }
 
 /// Generates `register_all(&mut Hooks)` from the tagged items inside a hook
 /// module.
 #[proc_macro_attribute]
 pub fn hooks(args: TokenStream, item: TokenStream) -> TokenStream {
-    container::hooks(args, item)
+    composition::hooks(args, item)
 }
 
 /// Generates `pub mod app` with build/run entry points from one declaration.
 #[proc_macro]
 pub fn app(input: TokenStream) -> TokenStream {
-    container::app(input)
+    composition::app(input)
 }
 
 /// Composes a frozen service registry from whole modules (each exposing
 /// generated `register_all`).
 #[proc_macro]
 pub fn compose_services(input: TokenStream) -> TokenStream {
-    container::compose_services(input)
+    composition::compose_services(input)
 }
 
 /// Composes a validated hook set from whole modules (each exposing generated
 /// `register_all`).
 #[proc_macro]
 pub fn compose_hooks(input: TokenStream) -> TokenStream {
-    container::compose_hooks(input)
+    composition::compose_hooks(input)
 }

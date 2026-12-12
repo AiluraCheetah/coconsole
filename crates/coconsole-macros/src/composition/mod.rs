@@ -1,4 +1,4 @@
-//! Container attributes that generate a module's `register_all` from
+//! Composition attributes that generate a module's `register_all` from
 //! the item attributes already declared inside it. The `app!` and
 //! `compose_*` entry macros live in the `app`/`compose` submodules.
 
