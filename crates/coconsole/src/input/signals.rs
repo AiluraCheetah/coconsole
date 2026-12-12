@@ -199,10 +199,6 @@ mod tests {
     use super::*;
     use crate::CancellationToken;
 
-    /// The bridge statics are process-wide; serialize the unit tests
-    /// that manipulate them and reset to a known state.
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
-
     fn reset() {
         *lock_state() = BridgeState {
             active: None,
@@ -213,7 +209,7 @@ mod tests {
     }
 
     fn serialized() -> MutexGuard<'static, ()> {
-        let guard = TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let guard = crate::test_support::lock_tests();
         reset();
         guard
     }

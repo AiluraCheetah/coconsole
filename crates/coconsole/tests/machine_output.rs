@@ -340,9 +340,6 @@ mod console_declarations {
 }
 
 #[cfg(feature = "json")]
-static CAPTURE_BARRIER: OnceLock<Barrier> = OnceLock::new();
-
-#[cfg(feature = "json")]
 #[command]
 fn warn_ok_cmd(console: Arc<Console>, #[arg] label: String) -> String {
     console.warning(&label).unwrap();
@@ -361,7 +358,9 @@ fn warn_fail_cmd(console: Arc<Console>, #[arg] label: String) -> Result<String, 
 #[cfg(feature = "json")]
 #[command]
 fn warn_fail_sync_cmd(console: Arc<Console>, #[arg] label: String) -> Result<String, CommandError> {
-    CAPTURE_BARRIER.get_or_init(|| Barrier::new(2)).wait();
+    crate::common::CAPTURE_BARRIER
+        .get_or_init(|| Barrier::new(2))
+        .wait();
     console.warning(&label).unwrap();
     Err(CommandError::general("boom"))
 }

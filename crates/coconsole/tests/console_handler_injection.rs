@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use coconsole::{
     __internal::{SyncOutcome, execute_root},
@@ -37,11 +37,9 @@ mod declarations {
     }
 }
 
-static CONSOLE_PTRS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-
 #[command]
 fn show(console: Arc<Console>) -> String {
-    CONSOLE_PTRS
+    crate::common::CONSOLE_PTRS
         .lock()
         .unwrap()
         .push(Arc::as_ptr(&console) as usize);
@@ -72,7 +70,7 @@ fn handler_receives_the_console_facade_by_value_through_services() {
         declarations::CONSOLE_BUILDS.load(std::sync::atomic::Ordering::SeqCst),
         1
     );
-    let ptrs = CONSOLE_PTRS.lock().unwrap();
+    let ptrs = crate::common::CONSOLE_PTRS.lock().unwrap();
     assert_eq!(ptrs.len(), 2);
     assert_eq!(ptrs[0], ptrs[1]);
     assert_eq!(

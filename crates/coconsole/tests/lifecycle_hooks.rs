@@ -4,6 +4,8 @@ use coconsole::__internal::ExecutionMode;
 use coconsole::{CancellationToken, HookKind, HookRegistrationError, Hooks, Services};
 use coconsole_test_support::complete_immediately;
 
+mod common;
+
 mod hooks {
     use coconsole::{CommandError, after, before, finally};
 
@@ -69,11 +71,9 @@ mod after_validate_config {
 }
 
 mod records {
-    use std::sync::Mutex;
-
     use coconsole::{CommandError, after, before, finally, service};
 
-    pub static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    // The call log itself lives in crate::common (per-binary holder).
 
     #[service]
     pub fn config() -> String {
@@ -82,19 +82,28 @@ mod records {
 
     #[before]
     pub fn record_before(config: String) -> Result<(), CommandError> {
-        CALLS.lock().unwrap().push(format!("before:{config}"));
+        crate::common::CALLS
+            .lock()
+            .unwrap()
+            .push(format!("before:{config}"));
         Ok(())
     }
 
     #[after]
     pub async fn record_after(config: String) -> Result<(), CommandError> {
-        CALLS.lock().unwrap().push(format!("after:{config}"));
+        crate::common::CALLS
+            .lock()
+            .unwrap()
+            .push(format!("after:{config}"));
         Ok(())
     }
 
     #[finally]
     pub fn record_finally() -> Result<(), CommandError> {
-        CALLS.lock().unwrap().push("finally".to_string());
+        crate::common::CALLS
+            .lock()
+            .unwrap()
+            .push("finally".to_string());
         Ok(())
     }
 }
@@ -223,6 +232,6 @@ fn generated_adapters_are_stored_and_invoke_with_frozen_services() {
     .unwrap();
     finally.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
 
-    let calls = records::CALLS.lock().unwrap().clone();
+    let calls = crate::common::CALLS.lock().unwrap().clone();
     assert_eq!(calls, ["before:ready", "after:ready", "finally"]);
 }

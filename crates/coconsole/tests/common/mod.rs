@@ -8,7 +8,7 @@
 
 #![allow(dead_code, unused_imports)]
 
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Barrier, Mutex, MutexGuard, OnceLock};
 
 use coconsole::__internal::{
     CommandDescriptor, SyncOutcome, execute_nested, execute_nested_async, execute_root,
@@ -254,6 +254,16 @@ pub static SERIAL: Mutex<()> = Mutex::new(());
 pub fn lock_serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|poison| poison.into_inner())
 }
+
+/// Per-binary holder for console pointer captures
+/// (console_handler_injection cases).
+pub static CONSOLE_PTRS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// Per-binary hook call log (lifecycle_hooks record cases).
+pub static CALLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Shared capture barrier for concurrent machine-output cases.
+pub static CAPTURE_BARRIER: OnceLock<Barrier> = OnceLock::new();
 
 /// Shared stdout buffer for stream-injection cases (one per test binary).
 pub fn stdout_buffer() -> SharedBuffer {

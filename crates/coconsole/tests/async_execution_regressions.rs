@@ -33,39 +33,12 @@ fn drop_execution_releases_gated_singleton_lease() {
         use std::{
             future::Future,
             pin::Pin,
-            sync::{
-                Mutex,
-                atomic::{AtomicUsize, Ordering},
-            },
-            task::{Poll, Waker},
+            sync::atomic::{AtomicUsize, Ordering},
         };
         pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
-        pub struct Gate {
-            open: Mutex<bool>,
-            waker: Mutex<Option<Waker>>,
-        }
-        impl Gate {
-            pub fn wait(&self) -> impl Future<Output = ()> + '_ {
-                std::future::poll_fn(|cx| {
-                    if *self.open.lock().unwrap() {
-                        Poll::Ready(())
-                    } else {
-                        *self.waker.lock().unwrap() = Some(cx.waker().clone());
-                        Poll::Pending
-                    }
-                })
-            }
-            pub fn open(&self) {
-                *self.open.lock().unwrap() = true;
-                if let Some(w) = self.waker.lock().unwrap().take() {
-                    w.wake();
-                }
-            }
-        }
-        pub static GATE: Gate = Gate {
-            open: Mutex::new(false),
-            waker: Mutex::new(None),
-        };
+        pub use coconsole_test_support::AsyncGate as Gate;
+
+        pub static GATE: Gate = Gate::new();
         pub struct Shared(pub u32);
         #[singleton]
         pub async fn shared() -> Shared {
