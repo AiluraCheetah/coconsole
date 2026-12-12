@@ -16,6 +16,11 @@ support home for cross-crate bounded-wait/gate/recorder helpers):
 - TO-DUP-01: the same helper defined in both support homes of one
   crate with an identical whitespace-normalized body.
 
+Allowlist entries match by (rule, path): a seeded exception
+suppresses later violations of the same rule in that file until it
+expires. That is the design's format; the expiry is the bound on
+the risk, and Layer A completion requires an empty allowlist.
+
 Scanned universe: crates/*/tests/**/*.rs (excluding fixtures/**) and
 #[cfg(test)] regions of crates/*/src/**/*.rs. Scanning is stdlib-only
 line/brace analysis, not a Rust AST: string/comment contents can in
@@ -93,6 +98,18 @@ def scan_file(path: Path, rel: Path):
         raw = lines[index]
         line = cleaned[index].strip()
         lineno = index + 1
+        if re.search(r"\bfn\b", line):
+            pending_fn = True
+        for char in line:
+            if char == "{":
+                depth += 1
+                if pending_fn:
+                    fn_depths.append(depth)
+                    pending_fn = False
+            elif char == "}":
+                if fn_depths and depth == fn_depths[-1]:
+                    fn_depths.pop()
+                depth -= 1
         if TEST_LOCK_RE.search(line) and not support:
             violations.append(
                 ("TO-LCK-01", rel, lineno, "TEST_LOCK declared outside a support home")
@@ -115,18 +132,6 @@ def scan_file(path: Path, rel: Path):
             violations.append(
                 ("TO-INT-01", rel, lineno, "direct coconsole::__internal use outside facade support homes")
             )
-        if re.search(r"\bfn\b", line):
-            pending_fn = True
-        for char in line:
-            if char == "{":
-                depth += 1
-                if pending_fn:
-                    fn_depths.append(depth)
-                    pending_fn = False
-            elif char == "}":
-                if fn_depths and depth == fn_depths[-1]:
-                    fn_depths.pop()
-                depth -= 1
     return violations
 
 
@@ -192,6 +197,9 @@ def parse_allowlist(path: Path):
             entries.append(("MALFORMED", path.name, 0, f"allowlist entry needs RULE path expires reason: {raw!r}"))
             continue
         rule, rel, expires = fields[0], fields[1], fields[2]
+        if not re.fullmatch(r"\d+\.\d+", expires):
+            entries.append(("MALFORMED", path.name, 0, f"allowlist expiry must be XX.YY substage: {raw!r}"))
+            continue
         entries.append((rule, rel, expires, " ".join(fields[3:])))
     return entries
 

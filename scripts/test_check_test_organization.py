@@ -37,6 +37,8 @@ class OrganizationTests(unittest.TestCase):
             code, out = run_check(root)
             self.assertEqual(1, code)
             self.assertIn("TO-CNT-01 crates/coconsole/tests/x.rs:1:", out)
+            # The same-line function-local static on line 2 is allowed.
+            self.assertNotIn("x.rs:2:", out)
             self.assertNotIn("common/mod.rs", out)
 
     def test_src_scan_starts_at_cfg_test(self):
@@ -98,6 +100,10 @@ class OrganizationTests(unittest.TestCase):
             code, out = run_check(root, substage="00.09", allowlist_text=allow)
             self.assertEqual(1, code)
             self.assertIn("TO-EXP-01", out)
+            bad = "TO-INT-01 crates/coconsole/tests/x.rs soon seeded\n"
+            code, out = run_check(root, allowlist_text=bad)
+            self.assertEqual(1, code)
+            self.assertIn("MALFORMED", out)
 
 
 if __name__ == "__main__":
