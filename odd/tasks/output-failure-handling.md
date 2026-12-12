@@ -193,3 +193,13 @@ pipeline unit; no Writer trigger).
   count is updated. Gates: workspace tests, clippy, fmt, test-organization and
   architecture checks, macro fixtures, `make check-md` all pass on the merged
   tree.
+- L9 (2026-12-12): Diff-size pass at maintainer request: dropped redundant tests
+  with no unique function — five probes duplicating rows pinned in the `output`
+  unit tests or integration (distinct-diagnostics meta-test,
+  primary-failure-never-writes-stdout, flush-per-write counting, machine
+  document flush failure, interrupted-flush-then-broken-pipe) and the
+  integration write-zero row (already covered by the closed-slice case in the
+  same file). `probes.rs` 419 -> 286 lines; lib tests 85 -> 80, `text_output` 16
+  -> 15. Remaining probes keep unique edges only (interrupted retries, partial
+  stderr writes, mid-list secondary failure, ExplicitExit in machine mode,
+  supersession over a custom secondary code).

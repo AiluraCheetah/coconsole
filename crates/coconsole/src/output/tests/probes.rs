@@ -133,61 +133,6 @@ fn stdout_failure_diagnostic_partial_stderr_keeps_mapped_status() {
 }
 
 #[test]
-fn each_failure_class_has_a_distinct_diagnostic_and_status() {
-    let cases = [
-        (
-            ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]),
-            ExitCode::from(141),
-        ),
-        (
-            ScriptedWriter::new(
-                vec![
-                    ScriptStep::Accept(3),
-                    ScriptStep::Err(io::ErrorKind::BrokenPipe),
-                ],
-                vec![],
-            ),
-            ExitCode::FAILURE,
-        ),
-        (
-            ScriptedWriter::new(vec![ScriptStep::Accept(0)], vec![]),
-            ExitCode::FAILURE,
-        ),
-        (
-            ScriptedWriter::new(vec![], vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)]),
-            ExitCode::from(141),
-        ),
-        (
-            ScriptedWriter::new(
-                vec![],
-                vec![ScriptStep::Err(io::ErrorKind::PermissionDenied)],
-            ),
-            ExitCode::FAILURE,
-        ),
-    ];
-    let mut lines = Vec::new();
-    for (mut stdout, expected) in cases {
-        let mut stderr: Vec<u8> = Vec::new();
-        let status = render_text(
-            CommandOutcome::Success("payload\n".to_string()),
-            &mut stdout,
-            &mut stderr,
-        );
-        assert_eq!(status, expected);
-        lines.push(String::from_utf8(stderr).unwrap());
-    }
-    for i in 0..lines.len() {
-        for j in (i + 1)..lines.len() {
-            assert_ne!(
-                lines[i], lines[j],
-                "failure classes {i} and {j} must have distinct diagnostics"
-            );
-        }
-    }
-    assert!(lines[2].contains("writer wrote zero bytes"), "{}", lines[2]);
-}
-
-#[test]
 fn machine_document_stderr_partial_write_keeps_status_without_retry() {
     let mut stdout = ScriptedWriter::ok();
     let mut stderr = ScriptedWriter::new(
@@ -326,44 +271,6 @@ fn text_stdout_partial_write_supersedes_secondary_custom_code() {
 }
 
 #[test]
-fn text_primary_failure_never_writes_stdout() {
-    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
-    let mut stderr: Vec<u8> = Vec::new();
-    let status = render_text(
-        CommandOutcome::Failure(CommandError::custom(7, "boom").unwrap()),
-        &mut stdout,
-        &mut stderr,
-    );
-    assert_eq!(status, ExitCode::from(7));
-    assert_eq!(stdout.write_calls(), 0);
-    assert_eq!(stdout.flush_calls(), 0);
-    assert_eq!(String::from_utf8(stderr).unwrap(), "boom\n");
-}
-
-#[test]
-fn framework_writes_flush_after_each_write() {
-    let secondaries = [
-        secondary(LifecyclePhase::After, CommandError::general("one")),
-        secondary(LifecyclePhase::Finally, CommandError::general("two")),
-    ];
-    let mut stdout = ScriptedWriter::ok();
-    let mut stderr = ScriptedWriter::ok();
-    let status = render_text_with_secondary(
-        CommandOutcome::Success("ok\n".to_string()),
-        &secondaries,
-        &mut stdout,
-        &mut stderr,
-    );
-    assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stdout.write_calls(), 1);
-    assert_eq!(stdout.flush_calls(), 1);
-    // Each secondary line streams as four segment writes
-    // (phase, separator, message, terminator) plus one flush.
-    assert_eq!(stderr.write_calls(), 8);
-    assert_eq!(stderr.flush_calls(), 2, "each framework write flushes");
-}
-
-#[test]
 fn interrupted_flush_is_retried_then_success_delivers() {
     let mut stdout = ScriptedWriter::new(vec![], vec![ScriptStep::Err(io::ErrorKind::Interrupted)]);
     let mut stderr: Vec<u8> = Vec::new();
@@ -376,44 +283,4 @@ fn interrupted_flush_is_retried_then_success_delivers() {
     assert_eq!(stdout.received(), b"payload\n");
     assert_eq!(stdout.flush_calls(), 2, "interrupted flush, then the retry");
     assert!(stderr.is_empty());
-}
-
-#[test]
-fn interrupted_flush_then_broken_pipe_is_the_flush_class() {
-    let mut stdout = ScriptedWriter::new(
-        vec![],
-        vec![
-            ScriptStep::Err(io::ErrorKind::Interrupted),
-            ScriptStep::Err(io::ErrorKind::BrokenPipe),
-        ],
-    );
-    let mut stderr: Vec<u8> = Vec::new();
-    let status = render_text(
-        CommandOutcome::Success("payload\n".to_string()),
-        &mut stdout,
-        &mut stderr,
-    );
-    assert_eq!(status, ExitCode::from(141));
-    assert_eq!(stdout.flush_calls(), 2);
-    assert_eq!(
-        String::from_utf8(stderr).unwrap(),
-        "could not flush command result to stdout: broken pipe\n"
-    );
-}
-
-#[test]
-fn machine_document_stderr_flush_failure_keeps_status() {
-    let mut stdout: Vec<u8> = Vec::new();
-    let mut stderr = ScriptedWriter::new(vec![], vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)]);
-    let status = render_with_secondary_and_rendering(
-        CommandOutcome::Failure(CommandError::general("boom")),
-        &[],
-        &[],
-        PipelineRendering::Machine,
-        &mut stdout,
-        &mut stderr,
-    );
-    assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(stderr.write_calls(), 1);
-    assert_eq!(stderr.flush_calls(), 1, "one flush attempt, no retry");
 }

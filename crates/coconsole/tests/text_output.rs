@@ -228,17 +228,6 @@ fn stdout_partial_write_maps_to_failure_and_accepted_bytes_stand() {
     );
 }
 #[test]
-fn stdout_write_zero_maps_to_failure_with_write_diagnostic() {
-    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Accept(0)], vec![]);
-    let mut stderr: Vec<u8> = Vec::new();
-    let status = render_text(success_payload(), &mut stdout, &mut stderr);
-    assert_eq!(status, ExitCode::FAILURE);
-    assert_eq!(
-        String::from_utf8(stderr).unwrap(),
-        "could not write command result to stdout: writer wrote zero bytes\n"
-    );
-}
-#[test]
 fn stdout_other_write_failure_maps_to_failure_with_write_diagnostic() {
     let mut stdout =
         ScriptedWriter::new(vec![ScriptStep::Err(ErrorKind::PermissionDenied)], vec![]);
