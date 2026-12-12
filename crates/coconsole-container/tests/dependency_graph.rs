@@ -480,6 +480,84 @@ fn validate_sync_handler_accepts_all_sync_chains() {
 }
 
 #[test]
+fn validate_sync_handler_repeated_calls_on_same_registry_are_deterministic() {
+    const ASYNC_SVC: ServiceIdentity<u32> = ServiceIdentity::new("async_svc");
+    const SYNC_ROOT: ServiceIdentity<u32> = ServiceIdentity::new("sync_root");
+    const ISOLATED: ServiceIdentity<u32> = ServiceIdentity::new("isolated");
+    const DEPS: &[DependencyRequest] = &[DependencyRequest::required_typed(
+        ASYNC_SVC.as_ref(),
+        TypeId::of::<u32>(),
+        DependencyOwnership::Shared,
+    )];
+
+    let mut services = Services::new();
+    services
+        .register(ServiceDescriptor::generated(
+            ASYNC_SVC,
+            ServiceLifetime::Singleton,
+            ConstructorMode::Async,
+            NO_DEPS,
+            build_async_one as fn() -> Pin<Box<dyn Future<Output = u32> + Send>>,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            SYNC_ROOT,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            DEPS,
+            build_sync_root as fn() -> u32,
+        ))
+        .unwrap();
+    services
+        .register(ServiceDescriptor::generated(
+            ISOLATED,
+            ServiceLifetime::Transient,
+            ConstructorMode::Sync,
+            NO_DEPS,
+            build_one as fn() -> u32,
+        ))
+        .unwrap();
+    let registry = services.freeze();
+
+    // Repeated validation of the same frozen registry reuses one immutable
+    // graph: every call, and the memoized whole-graph result, must report
+    // the identical diagnostic, and the disconnected component stays valid.
+    for _ in 0..3 {
+        let err = registry
+            .validate_sync_handler("handler", &["sync_root"])
+            .expect_err("transitive async rejected on every call");
+        assert_eq!(
+            err,
+            DependencyGraphError::SyncAsyncIncompatibility {
+                path: vec!["handler", "sync_root", "async_svc"]
+            }
+        );
+        assert!(
+            registry
+                .validate_sync_handler("handler", &["isolated"])
+                .is_ok()
+        );
+        assert!(
+            registry
+                .validate_sync_handler("handler", &["missing_root"])
+                .is_ok()
+        );
+    }
+    for _ in 0..2 {
+        let err = registry
+            .validate()
+            .expect_err("whole-graph sync/async rejected");
+        assert_eq!(
+            err,
+            DependencyGraphError::SyncAsyncIncompatibility {
+                path: vec!["sync_root", "async_svc"]
+            }
+        );
+    }
+}
+
+#[test]
 fn validate_allows_legacy_unknown_dependency_shape() {
     const DB: ServiceIdentity<u32> = ServiceIdentity::new("db");
     const SVC: ServiceIdentity<u32> = ServiceIdentity::new("svc");

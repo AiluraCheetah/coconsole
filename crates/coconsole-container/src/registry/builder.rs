@@ -190,6 +190,7 @@ impl Services {
         FrozenServices {
             entries: self.entries,
             graph_validation: OnceLock::new(),
+            graph_cache: OnceLock::new(),
             coordinator: self.coordinator,
         }
     }

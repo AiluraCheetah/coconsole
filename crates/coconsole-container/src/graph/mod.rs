@@ -62,6 +62,35 @@ impl std::ops::Deref for DependencyGraph {
     }
 }
 
+/// Name-to-position index over projected nodes. Later duplicate names
+/// win, matching the collected-map behavior this index replaces.
+pub(crate) type NodeIndex = std::collections::BTreeMap<&'static str, usize>;
+
+pub(crate) fn build_node_index(nodes: &[DependencyNode]) -> NodeIndex {
+    nodes
+        .iter()
+        .enumerate()
+        .map(|(position, node)| (node.name, position))
+        .collect()
+}
+
+/// One immutable graph projection retained with its name index, so
+/// repeated validation reuses both instead of rebuilding them. Entries
+/// cannot change after freeze, so a cached projection never invalidates;
+/// no interior mutability beyond the `OnceLock` that builds it.
+#[derive(Clone, Debug)]
+pub(crate) struct GraphCache {
+    pub(crate) graph: DependencyGraph,
+    pub(crate) index: NodeIndex,
+}
+
+impl GraphCache {
+    pub(crate) fn new(graph: DependencyGraph) -> Self {
+        let index = build_node_index(graph.nodes());
+        Self { graph, index }
+    }
+}
+
 /// Error returned when a declared dependency graph is invalid.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DependencyGraphError {

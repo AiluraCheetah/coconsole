@@ -51,6 +51,9 @@ pub struct FrozenServices {
     pub(crate) entries: Vec<Entry>,
     /// Memoized `validate()` result.
     pub(crate) graph_validation: OnceLock<Result<(), graph::DependencyGraphError>>,
+    /// Projected declared graph and its name index, built once on first
+    /// validation use; immutable after freeze, so never invalidated.
+    pub(crate) graph_cache: OnceLock<graph::GraphCache>,
     /// Wait-for graph shared by every singleton resolution in this registry.
     pub(crate) coordinator: Coordinator,
 }
