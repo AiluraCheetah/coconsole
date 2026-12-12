@@ -4,12 +4,28 @@ use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::{Expr, Ident, Path, Type, Visibility};
 
-use crate::signature::{Analysis, Mode, Return};
-
 pub(crate) struct Site<'a> {
     pub(crate) name: &'a Ident,
     pub(crate) visibility: &'a Visibility,
     pub(crate) receiver: bool,
+}
+
+/// Which declaration family a typed descriptor belongs to.
+#[derive(Clone, Copy)]
+pub(crate) enum DescriptorKind {
+    Command,
+    Hook,
+}
+
+/// Everything `emit` needs beyond the site: metadata type/expression,
+/// callable signature, and the invoker argument tokens.
+pub(crate) struct DescriptorSpec<'a> {
+    pub(crate) kind: DescriptorKind,
+    pub(crate) metadata_type: &'a Type,
+    pub(crate) metadata: &'a Expr,
+    pub(crate) param_types: Vec<&'a Type>,
+    pub(crate) output: TokenStream,
+    pub(crate) invoker_arg: TokenStream,
 }
 
 /// Emits a sibling, leaving the original function and its lexical paths alone.
@@ -18,33 +34,48 @@ pub(crate) struct Site<'a> {
 /// does not select public names, interpret marker options or define registration.
 pub(crate) fn emit(
     site: Site<'_>,
-    handler: &Ident,
-    analysis: &Analysis<'_>,
     facade: &Path,
-    metadata_type: &Type,
-    metadata: &Expr,
+    spec: &DescriptorSpec<'_>,
+    asynchronous: bool,
 ) -> TokenStream {
     let Site {
         name,
         visibility,
         receiver,
     } = site;
+    let DescriptorSpec {
+        kind,
+        metadata_type,
+        metadata,
+        param_types,
+        output,
+        invoker_arg,
+    } = spec;
     let receiver = receiver.then(|| quote!(&self));
-    let arguments = analysis.parameters.iter().map(|parameter| parameter.ty);
-    let output = match analysis.output {
-        Return::ImplicitUnit => quote!(()),
-        Return::Declared(ty) => quote!(#ty),
-    };
-    let (command, invoker, callable) = match analysis.mode {
-        Mode::Sync => (
+    let (descriptor, invoker, callable, declaration) = match (*kind, asynchronous) {
+        (DescriptorKind::Command, false) => (
             quote!(SyncCommand),
             quote!(SyncInvoker),
             quote!(::core::ops::Fn),
+            quote!(CommandDeclaration),
         ),
-        Mode::Async => (
+        (DescriptorKind::Command, true) => (
             quote!(AsyncCommand),
             quote!(AsyncInvoker),
             quote!(::core::ops::AsyncFn),
+            quote!(CommandDeclaration),
+        ),
+        (DescriptorKind::Hook, false) => (
+            quote!(SyncHook),
+            quote!(SyncInvoker),
+            quote!(::core::ops::Fn),
+            quote!(HookDeclaration),
+        ),
+        (DescriptorKind::Hook, true) => (
+            quote!(AsyncHook),
+            quote!(AsyncInvoker),
+            quote!(::core::ops::AsyncFn),
+            quote!(HookDeclaration),
         ),
     };
 
@@ -52,13 +83,13 @@ pub(crate) fn emit(
     // duplicate-name diagnostic. The output and argument tokens keep their
     // original spans.
     quote_spanned! {name.span()=>
-        #visibility const fn #name(#receiver) -> #facade::__internal::#command<
+        #visibility const fn #name(#receiver) -> #facade::__internal::#descriptor<
             #metadata_type,
-            impl #callable(#(#arguments),*) -> #output + ::core::marker::Copy,
+            impl #callable(#(#param_types),*) -> #output + ::core::marker::Copy,
         > {
-            #facade::__internal::#command::new(
-                #facade::__internal::CommandDeclaration::new(const { #metadata }),
-                #facade::__internal::#invoker::new(#handler),
+            #facade::__internal::#descriptor::new(
+                #facade::__internal::#declaration::new(const { #metadata }),
+                #facade::__internal::#invoker::new(#invoker_arg),
             )
         }
     }

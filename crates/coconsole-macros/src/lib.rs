@@ -4,7 +4,9 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{Item, parse_macro_input};
 
+mod cli;
 mod command;
+mod companion;
 mod container;
 mod derive_args;
 mod descriptor;
@@ -111,6 +113,12 @@ pub fn service(args: TokenStream, item: TokenStream) -> TokenStream {
     expand_service(args, item, quote!(Transient), "service")
 }
 
+/// Declares a singleton service constructor and its generated descriptor.
+#[proc_macro_attribute]
+pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
+    expand_service(args, item, quote!(Singleton), "singleton")
+}
+
 /// Shared body of [`service`]/[`singleton`]: the two attributes differ
 /// only in the lifetime token and the diagnostic label.
 fn expand_service(
@@ -132,12 +140,6 @@ fn expand_service(
         .into()
 }
 
-/// Declares a singleton service constructor and its generated descriptor.
-#[proc_macro_attribute]
-pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
-    expand_service(args, item, quote!(Singleton), "singleton")
-}
-
 /// Declares a before lifecycle hook on a function and emits its typed descriptor.
 ///
 /// The function takes no parameters or owned dependency parameters only
@@ -150,15 +152,6 @@ pub fn singleton(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn before(args: TokenStream, item: TokenStream) -> TokenStream {
     expand_hook(args, item, "before")
-}
-
-/// Shared body of the lifecycle-hook attributes; they differ only in
-/// the registration kind passed to `hook::expand_item`.
-fn expand_hook(args: TokenStream, item: TokenStream, kind: &'static str) -> TokenStream {
-    let item = parse_macro_input!(item as Item);
-    hook::expand_item(args.into(), item, kind)
-        .unwrap_or_else(|error| error.into_compile_error())
-        .into()
 }
 
 /// Declares an after lifecycle hook on a function and emits its typed descriptor.
@@ -175,6 +168,15 @@ pub fn after(args: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn finally(args: TokenStream, item: TokenStream) -> TokenStream {
     expand_hook(args, item, "finally")
+}
+
+/// Shared body of the lifecycle-hook attributes; they differ only in
+/// the registration kind passed to `hook::expand_item`.
+fn expand_hook(args: TokenStream, item: TokenStream, kind: &'static str) -> TokenStream {
+    let item = parse_macro_input!(item as Item);
+    hook::expand_item(args.into(), item, kind)
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
 }
 
 /// Generates `register_all(&mut Services)` from the tagged items inside a
@@ -217,5 +219,3 @@ pub fn compose_services(input: TokenStream) -> TokenStream {
 pub fn compose_hooks(input: TokenStream) -> TokenStream {
     container::compose_hooks(input)
 }
-
-mod cli;

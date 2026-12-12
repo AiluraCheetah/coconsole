@@ -106,17 +106,30 @@ pub fn descriptor_probe(args: TokenStream, item: TokenStream) -> TokenStream {
                 &[],
             )
         });
+        let output = match &analysis.output {
+            signature::Return::ImplicitUnit => quote!(()),
+            signature::Return::Declared(ty) => quote!(#ty),
+        };
         let generated = descriptor::emit(
             descriptor::Site {
                 name: &name,
                 visibility: &function.vis,
                 receiver: false,
             },
-            handler,
-            &analysis,
             &facade,
-            &metadata_type,
-            &metadata,
+            &descriptor::DescriptorSpec {
+                kind: descriptor::DescriptorKind::Command,
+                metadata_type: &metadata_type,
+                metadata: &metadata,
+                param_types: analysis
+                    .parameters
+                    .iter()
+                    .map(|parameter| parameter.ty)
+                    .collect(),
+                output,
+                invoker_arg: quote!(#handler),
+            },
+            analysis.mode == signature::Mode::Async,
         );
         Ok(quote!(#function #generated))
     })();
