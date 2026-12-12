@@ -16,8 +16,6 @@ pub use abi::{
 };
 pub(crate) use fold::ExecOutcome;
 #[cfg(feature = "tokio")]
-pub(crate) use fold::unwrap_invoke;
-#[cfg(feature = "tokio")]
 pub use nested::execute_nested_tokio;
 pub use nested::{execute_nested, execute_nested_async};
 pub(crate) use tree::TreeExec;
@@ -30,8 +28,6 @@ pub use planned::{Confirmer, run_planned};
 
 mod root;
 
-#[cfg(feature = "tokio")]
-use root::block_on_tokio;
 #[cfg(feature = "tokio")]
 pub use root::execute_root_tokio;
 pub use root::{execute_root, execute_root_async};

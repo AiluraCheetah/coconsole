@@ -48,15 +48,6 @@ pub(super) fn advance_phase(
     }
 }
 
-/// Invokes the selected leaf on the synchronous path.
-///
-/// Returns the primary outcome — handler success, a boxed handler
-/// failure, or the first failure that stopped dispatch (binding, before
-/// hook, adapter, or a failed advance to the `Handler` phase) verbatim —
-/// alongside every secondary failure in
-/// deterministic execution order: after-hook failures first (reverse
-/// registration order), then finally-hook failures (reverse registration
-/// order). Secondaries never replace the primary outcome.
 /// Cooperative-cancellation gate: a cancelled invocation is the primary
 /// failure and no further participating work runs.
 pub(super) fn check_not_cancelled(cancellation: &CancellationToken) -> Result<(), CommandError> {
