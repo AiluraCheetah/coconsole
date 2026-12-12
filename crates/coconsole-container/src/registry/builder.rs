@@ -1,5 +1,6 @@
 //! Mutable composition: registering declarations and freezing the registry.
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use crate::ServiceDescriptor;
@@ -17,6 +18,11 @@ use super::traits::ServiceDescriptorMetadata as _;
 pub struct Services {
     /// Registered entries in registration order.
     pub(crate) entries: Vec<Entry>,
+    /// Every registered key, mirroring the entry names exactly. Kept in
+    /// step at the only two mutation sites (`push_registered` and the
+    /// retain in `replace`) so duplicate checks are hash lookups instead
+    /// of a linear scan per candidate name.
+    pub(crate) registered_names: HashSet<&'static str>,
     /// Wait-graph coordinator shared by every slot this composition
     /// creates; handed to the frozen registry at freeze.
     pub(crate) coordinator: Coordinator,
@@ -37,6 +43,7 @@ impl Services {
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
+            registered_names: HashSet::new(),
             coordinator: Coordinator::new(),
         }
     }
@@ -69,6 +76,9 @@ impl Services {
         });
         self.entries
             .extend(bindings.iter().map(GeneratedBinding::entry));
+        self.registered_names.insert(name);
+        self.registered_names
+            .extend(bindings.iter().map(|binding| binding.name));
     }
 
     /// Registers one declaration without constructing its service.
@@ -82,12 +92,14 @@ impl Services {
             return Err(ServiceRegistrationError::NotGenerated { name });
         }
         let bindings = service.bindings();
-        let names = core::iter::once(name).chain(bindings.iter().map(|binding| binding.name));
-        if let Some(name) = names.clone().enumerate().find_map(|(index, name)| {
-            (self.contains(name) || names.clone().take(index).any(|earlier| earlier == name))
-                .then_some(name)
-        }) {
-            return Err(ServiceRegistrationError::Duplicate { name });
+        // First duplicated candidate in declaration order wins: a name
+        // already registered, or repeated within this candidate.
+        let mut seen: Vec<&'static str> = Vec::new();
+        for candidate in core::iter::once(name).chain(bindings.iter().map(|binding| binding.name)) {
+            if self.registered_names.contains(candidate) || seen.contains(&candidate) {
+                return Err(ServiceRegistrationError::Duplicate { name: candidate });
+            }
+            seen.push(candidate);
         }
         self.push_registered(name, service);
         Ok(())
@@ -105,7 +117,7 @@ impl Services {
 
     /// Whether the given service or trait key is registered.
     pub fn contains(&self, name: &str) -> bool {
-        self.entries.iter().any(|entry| entry.name == name)
+        self.registered_names.contains(name)
     }
 
     /// Explicitly replaces an already registered generated descriptor before freeze.
@@ -169,7 +181,7 @@ impl Services {
                 return Err(ServiceRegistrationError::Duplicate { name: new_name });
             }
             seen.push(new_name);
-            if !old_names.contains(&new_name) && self.contains(new_name) {
+            if !old_names.contains(&new_name) && self.registered_names.contains(new_name) {
                 return Err(ServiceRegistrationError::Duplicate { name: new_name });
             }
         }
@@ -178,6 +190,9 @@ impl Services {
         // change, so a rejected replacement is atomic.
         self.entries
             .retain(|entry| !old_names.contains(&entry.name));
+        for old_name in &old_names {
+            self.registered_names.remove(old_name);
+        }
 
         self.push_registered(name, service);
         Ok(())

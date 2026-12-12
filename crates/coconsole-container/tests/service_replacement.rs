@@ -204,6 +204,39 @@ fn replacement_clashing_with_another_key_is_rejected_and_atomic() {
 }
 
 #[test]
+fn register_reports_the_first_duplicate_in_candidate_order() {
+    const DB_SELF_BINDING: GeneratedBinding =
+        generated_binding("db", "db", TypeId::of::<u8>(), erase_dummy);
+    const CACHE_VIEW_BINDING: GeneratedBinding =
+        generated_binding("cache", "db", TypeId::of::<u8>(), erase_dummy);
+
+    let mut services = Services::new();
+    services.register(cache_descriptor(build_one)).unwrap();
+
+    // Candidate keys in order: "db", "cache" (already registered), "db"
+    // (repeated within the candidate). The already-registered name is
+    // reported, because it fails first in declaration order.
+    let clashing = db_descriptor().with_generated_bindings(&[CACHE_VIEW_BINDING, DB_SELF_BINDING]);
+    assert_eq!(
+        services.register(clashing),
+        Err(ServiceRegistrationError::Duplicate { name: "cache" })
+    );
+    assert!(
+        !services.contains("db"),
+        "a rejected registration is atomic"
+    );
+
+    // Candidate keys "db", "db": the within-candidate repeat is reported.
+    let self_duplicated = db_descriptor().with_generated_bindings(&[DB_SELF_BINDING]);
+    assert_eq!(
+        services.register(self_duplicated),
+        Err(ServiceRegistrationError::Duplicate { name: "db" })
+    );
+    assert!(!services.contains("db"));
+    assert_eq!(services.freeze().len(), 1);
+}
+
+#[test]
 fn duplicate_keys_within_the_replacement_candidate_are_rejected_and_atomic() {
     // Two bindings reusing the old declaration's binding name.
     let mut services = Services::new();
