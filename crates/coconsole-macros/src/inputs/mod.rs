@@ -32,7 +32,7 @@ pub(crate) mod metadata_gen;
 pub(crate) mod spellings;
 
 pub(crate) use crate::support::fresh_local;
-pub(crate) use adapter::{async_adapter, dependency_base, sync_adapter};
+pub(crate) use adapter::{async_adapter, sync_adapter};
 pub(crate) use bind::{
     bind_value, check_group_scope, flag_binder, group_binder, has_group, positional_binder,
 };

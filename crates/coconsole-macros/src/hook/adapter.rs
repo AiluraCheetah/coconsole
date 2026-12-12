@@ -1,12 +1,12 @@
 //! The erased hook adapter: dependency resolution and invocation.
 
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote, quote_spanned};
+use quote::{quote, quote_spanned};
 use syn::{Ident, LitStr, Path};
 
 use super::analyze::HookParameter;
 use crate::inputs;
-use crate::service::{DepKind, DepOwnership, dependency_kind, is_dyn_trait, shared_assertion};
+use crate::service::{DepOwnership, dependency_kind, shared_assertion};
 
 /// Generates the erased adapter for one hook. A `#[cancellation]`
 /// parameter receives a clone of the adapter's token argument and
@@ -50,55 +50,18 @@ pub(super) fn adapter(
         if ownership == DepOwnership::Shared {
             assertions.push(shared_assertion(full_ty, kind, &service_ty));
         }
-        let identity = quote! {
-            #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
-        };
-        let map_err = if is_dyn_trait(&service_ty) {
-            quote! {
-                |error| #facade::__internal::resolve_service_error(
-                    #facade::__internal::erase_trait_resolution_error(error),
-                )
-            }
-        } else {
-            quote! {
-                |error| #facade::__internal::resolve_service_error(error)
-            }
-        };
-        let (base, trait_bound) =
-            inputs::dependency_base(kind, ownership, is_dyn_trait(&service_ty));
-        let method = if asynchronous {
-            format_ident!("{base}_async")
-        } else {
-            format_ident!("{base}")
-        };
-        let await_suffix = if asynchronous {
-            quote!(.await)
-        } else {
-            TokenStream::new()
-        };
-        let args = if trait_bound {
-            quote!(::<#service_ty>(#dep_name))
-        } else {
-            quote!((#identity))
-        };
-        let call = quote!(.#method #args #await_suffix);
-        let resolve = match kind {
-            DepKind::Required => quote! {
-                let #local: #full_ty = #services
-                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
-                    #call
-                    .map_err(#map_err)?;
-            },
-            DepKind::Optional => quote! {
-                let #local: #full_ty = match #services {
-                    ::core::option::Option::Some(#found) => #found
-                        #call
-                        .map_err(#map_err)?,
-                    ::core::option::Option::None => ::core::option::Option::None,
-                };
-            },
-        };
-        resolutions.push(resolve);
+        resolutions.push(crate::service::resolve::resolve_binding(
+            facade,
+            &services,
+            &found,
+            &local,
+            &dep_name,
+            full_ty,
+            kind,
+            &service_ty,
+            ownership,
+            asynchronous,
+        ));
     }
 
     // Infallible hooks return `()`; the call is wrapped so the adapter
@@ -132,17 +95,13 @@ pub(super) fn adapter(
         });
     }
 
-    let sync_precheck = if roots.is_empty() {
-        TokenStream::new()
-    } else {
-        quote! {
-            #facade::__internal::validate_sync_handler(
-                #services,
-                #handler_name,
-                &[#(#roots),*],
-            )?;
-        }
-    };
+    let sync_precheck = crate::service::resolve::sync_precheck(
+        facade,
+        &services,
+        handler_name,
+        &roots,
+        asynchronous,
+    );
     Ok(quote_spanned! {handler.span()=>
         #[doc(hidden)]
         pub fn __invoke_sync(

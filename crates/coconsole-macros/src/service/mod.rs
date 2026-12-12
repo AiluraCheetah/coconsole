@@ -13,10 +13,10 @@ mod deps;
 mod descriptor;
 mod invoker;
 mod params;
-mod resolve;
+pub(crate) mod resolve;
 mod result_type;
 
-pub(crate) use deps::{DepKind, DepOwnership, dependency_kind, is_dyn_trait, shared_assertion};
+pub(crate) use deps::{DepOwnership, dependency_kind, shared_assertion};
 
 use bindings::{bind_entries, parse_bindings};
 use descriptor::{dep_assertions, dep_entries};

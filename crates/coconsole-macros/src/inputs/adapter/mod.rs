@@ -1,11 +1,11 @@
 //! Generated sync/async adapters invoking handlers from bound inputs.
 
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
+use quote::quote;
 use syn::{Ident, LitStr, Path, Result};
 
 use super::{Input, Kind, fresh_local, has_group};
-use crate::service::{DepKind, DepOwnership, dependency_kind, is_dyn_trait, shared_assertion};
+use crate::service::{DepOwnership, dependency_kind, shared_assertion};
 use crate::signature;
 
 /// Sync invocation adapter; empty for async handlers.
@@ -32,26 +32,6 @@ pub(crate) fn async_adapter(
         return Ok(TokenStream::new());
     }
     adapter_impl(inputs, analysis, facade, handler, true)
-}
-
-/// Returns the base resolution method and trait-generic flag for one dependency shape.
-pub(crate) fn dependency_base(
-    kind: DepKind,
-    ownership: DepOwnership,
-    dyn_trait: bool,
-) -> (&'static str, bool) {
-    match (kind, ownership, dyn_trait) {
-        (DepKind::Required, DepOwnership::Owned, _) => ("resolve_transient_erased", false),
-        (DepKind::Required, DepOwnership::Shared, false) => ("resolve_singleton_erased", false),
-        (DepKind::Required, DepOwnership::Shared, true) => ("resolve_singleton_trait", true),
-        (DepKind::Optional, DepOwnership::Owned, _) => ("resolve_optional_transient_erased", false),
-        (DepKind::Optional, DepOwnership::Shared, false) => {
-            ("resolve_optional_singleton_erased", false)
-        }
-        (DepKind::Optional, DepOwnership::Shared, true) => {
-            ("resolve_optional_singleton_trait", true)
-        }
-    }
 }
 
 /// Generate the invocation adapter body for one execution mode.
@@ -84,63 +64,18 @@ fn adapter_impl(
         if ownership == DepOwnership::Shared {
             assertions.push(shared_assertion(parameter.ty, kind, &service_ty));
         }
-        let identity = quote! {
-            #facade::__internal::ServiceIdentity::<#service_ty>::new(#dep_name)
-        };
-        // Trait failures are erased first (not necessarily Send + Sync).
-        let map_err = if is_dyn_trait(&service_ty) {
-            quote! {
-                |error| #facade::__internal::resolve_service_error(
-                    #facade::__internal::erase_trait_resolution_error(error),
-                )
-            }
-        } else {
-            quote! {
-                |error| #facade::__internal::resolve_service_error(error)
-            }
-        };
-        let full_ty = parameter.ty;
-        // Async dispatch is by the binding's registered resolver (see
-        // `resolve_singleton_trait_async`), never by the trait object's
-        // written bounds: supertrait-inherited `Send + Sync` and plain
-        // `dyn Trait` under a sync constructor both resolve correctly.
-        let use_async = asynchronous;
-        let await_suffix = if use_async {
-            quote!(.await)
-        } else {
-            TokenStream::new()
-        };
-        // One call shape serves every dependency kind: the mode only
-        // selects the `_async` method suffix and the trailing `.await`.
-        let (base, trait_bound) = dependency_base(kind, ownership, is_dyn_trait(&service_ty));
-        let method = if use_async {
-            format_ident!("{base}_async")
-        } else {
-            format_ident!("{base}")
-        };
-        let args = if trait_bound {
-            quote!(::<#service_ty>(#dep_name))
-        } else {
-            quote!((#identity))
-        };
-        let call = quote!(.#method #args #await_suffix);
-        let resolve = match kind {
-            DepKind::Required => quote! {
-                let #local: #full_ty = #services
-                    .ok_or_else(|| #facade::__internal::missing_service_registry(#dep_name))?
-                    #call
-                    .map_err(#map_err)?;
-            },
-            DepKind::Optional => quote! {
-                let #local: #full_ty = match #services {
-                    ::core::option::Option::Some(#found) => #found
-                        #call
-                        .map_err(#map_err)?,
-                    ::core::option::Option::None => ::core::option::Option::None,
-                };
-            },
-        };
-        resolutions.push(resolve);
+        resolutions.push(crate::service::resolve::resolve_binding(
+            facade,
+            &services,
+            &found,
+            &local,
+            &dep_name,
+            parameter.ty,
+            kind,
+            &service_ty,
+            ownership,
+            asynchronous,
+        ));
     }
 
     let input = fresh_local(if inputs.is_empty() {
@@ -153,35 +88,7 @@ fn adapter_impl(
         .enumerate()
         .map(|(index, _)| fresh_local(&format!("arg_{index}")))
         .collect::<Vec<_>>();
-    let mut bind = Vec::new();
-    if has_group(inputs) {
-        bind.push(quote! {
-            let (#(#arguments,)*) = #handler::COMMAND.__parse_inputs(
-                #input.positionals(), |name| #input.option(name),
-            )?;
-        });
-    } else {
-        let positionals = inputs
-            .iter()
-            .zip(&arguments)
-            .filter_map(|(input, arg)| matches!(input.kind, Kind::Positional).then_some(arg))
-            .collect::<Vec<_>>();
-        let flags = inputs
-            .iter()
-            .zip(&arguments)
-            .filter_map(|(input, arg)| matches!(input.kind, Kind::Flag { .. }).then_some(arg))
-            .collect::<Vec<_>>();
-        if !positionals.is_empty() {
-            bind.push(quote! {
-                let (#(#positionals,)*) = #handler::COMMAND.__parse_positionals(#input.positionals())?;
-            });
-        }
-        if !flags.is_empty() {
-            bind.push(quote! {
-                let (#(#flags,)*) = #handler::COMMAND.__parse_flags(|name| #input.option(name))?;
-            });
-        }
-    }
+    let bind = cli_bind(inputs, handler, &input, &arguments);
 
     let wants_globals = analysis
         .parameters
@@ -231,17 +138,13 @@ fn adapter_impl(
         handler_raw.strip_prefix("r#").unwrap_or(&handler_raw),
         handler.span(),
     );
-    let sync_precheck = if asynchronous || handler_roots.is_empty() {
-        TokenStream::new()
-    } else {
-        quote! {
-            #facade::__internal::validate_sync_handler(
-                #services,
-                #handler_name,
-                &[#(#handler_roots),*],
-            )?;
-        }
-    };
+    let sync_precheck = crate::service::resolve::sync_precheck(
+        facade,
+        &services,
+        &handler_name,
+        &handler_roots,
+        asynchronous,
+    );
 
     if asynchronous {
         // Opted-in globals are bound before the `Send` future captures them:
@@ -311,4 +214,44 @@ fn adapter_impl(
             })
         }
     })
+}
+
+/// Binds CLI inputs through the handler's generated parsers (group
+/// inputs go through the single `__parse_inputs` entry).
+fn cli_bind(
+    inputs: &[Input<'_>],
+    handler: &Ident,
+    input: &Ident,
+    arguments: &[Ident],
+) -> Vec<TokenStream> {
+    let mut bind = Vec::new();
+    if has_group(inputs) {
+        bind.push(quote! {
+            let (#(#arguments,)*) = #handler::COMMAND.__parse_inputs(
+                #input.positionals(), |name| #input.option(name),
+            )?;
+        });
+    } else {
+        let positionals = inputs
+            .iter()
+            .zip(arguments)
+            .filter_map(|(input, arg)| matches!(input.kind, Kind::Positional).then_some(arg))
+            .collect::<Vec<_>>();
+        let flags = inputs
+            .iter()
+            .zip(arguments)
+            .filter_map(|(input, arg)| matches!(input.kind, Kind::Flag { .. }).then_some(arg))
+            .collect::<Vec<_>>();
+        if !positionals.is_empty() {
+            bind.push(quote! {
+            let (#(#positionals,)*) = #handler::COMMAND.__parse_positionals(#input.positionals())?;
+        });
+        }
+        if !flags.is_empty() {
+            bind.push(quote! {
+                let (#(#flags,)*) = #handler::COMMAND.__parse_flags(|name| #input.option(name))?;
+            });
+        }
+    }
+    bind
 }
