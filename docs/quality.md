@@ -141,6 +141,7 @@ and wired in `.github/workflows/qa.yml`. Quick local equivalents:
 cargo hack check -p coconsole --each-feature --locked
 PROPTEST_CASES=4096 cargo test -p coconsole-container --locked --test graph_properties
 cargo deny check
+cargo strata check
 cargo llvm-cov --workspace --summary-only --locked
 cargo nextest run --workspace --locked   # doctests still need cargo test --doc
 ```

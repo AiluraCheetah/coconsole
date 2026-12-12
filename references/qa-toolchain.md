@@ -32,6 +32,7 @@ that `coconsole-testing` remains the published downstream API home.
 | cargo-deny | 0.22.3 (workflow install) | MIT OR Apache-2.0 | 1.95 (binary tool) | PR: full `cargo deny check` | Policy in `deny.toml`: all-features graph, licenses exactly as encountered, crates.io sources only. Adoption immediately found and fixed 3 RustSec advisories in `serde_json` 1.0.144 (lock updated to 1.0.157; advisories pass). |
 | cargo-llvm-cov | 0.9.4 (workflow install) | Apache-2.0 OR MIT | 1.87 (binary tool) | Scheduled, informational | Needs the `llvm-tools-preview` rustup component. Baseline below; no threshold until several cycles establish variance. |
 | cargo-mutants | 27.1.0 (pinned by `tools/internal-tools`) | MIT | 1.88 (binary tool) | Scheduled, informational (`continue-on-error`) | Scoped baseline below. Full-workspace runs mutate and retest per mutant and stay out of the PR gate, per `docs/quality.md`. |
+| cargo-strata | 0.5.2 (workflow + `tools/internal-tools` pin) | MIT | 1.85 | PR: `cargo strata check` | Young, single-maintainer tool (first release Oct 2026) adopted scoped: owns the crate-edge matrix for non-optional edges and the source forbids (Box::leak, module-direction tokens, `sync_only` call sites). POC parity on this repo: clean pass, injected normal/dev-edge and forbid violations detected with file:line. Known gaps kept in the Python checker: optional edges (not judged by strata 0.5.2's resolved graph — verified by negative test), feature definitions, resolved per-feature trees, core-contract funnel, package-set equality, and QA crates in build deps (the README-documented `external_build` key is rejected by the 0.5.2 binary). Revisit full replacement when strata judges optional edges. |
 
 Existing controls retained: rustfmt, Clippy (`-D warnings`,
 signals-bridge pass), the architecture checker, macro fixture
@@ -84,11 +85,12 @@ Implemented in `scripts/check_architecture.py` (with unit fixtures in
 | Crate dependency boundaries | Checker allowlist over `cargo metadata` (normal/build/dev, aliases, optionality) | Fully verified |
 | Optional Tokio / feature gating | Checker resolved trees (core/minimal/default/tokio/multithread/signals/json) + cargo-hack matrix | Fully verified |
 | Facade core-contract funnel | Checker import scan (`lib.rs`/`core_contracts.rs` only) | Fully verified |
-| No `Box::leak` in production code | Fitness scan of `crates/*/src` before `#[cfg(test)]` | Fully verified (test code and the coverage example exempt by scope) |
-| Execution does not depend on the application model | Fitness scan: no `RootApplication`/`CommandApplication` under `execution/` | Fully verified |
-| Graph does not depend on the frozen registry type | Fitness scan: no `FrozenServices` code references under `registry/graph/` | Fully verified |
-| Generated sync builder must not filter hooks | Fitness scan: no `.sync_only()` call under `coconsole-macros/src` | Fully verified |
-| QA crates stay out of production deps | Fitness scan over metadata: petgraph/tokio-util/loom/proptest/trybuild forbidden as normal/build deps | Fully verified |
+| No `Box::leak` in production code | cargo-strata `[[forbid]]` pattern with `lint_skip_cfg_test`; one precise exempt for the unit-test hit in `descriptor.rs` | Fully verified (strata) |
+| Execution does not depend on the application model | cargo-strata forbid on `RootApplication`/`CommandApplication` under `src/execution` | Fully verified (strata) |
+| Graph does not depend on the frozen registry type | cargo-strata forbid on `FrozenServices` under `src/registry/graph` | Fully verified (strata) |
+| Generated sync builder must not filter hooks | cargo-strata forbid on the `sync_only` token under `coconsole-macros/src` | Fully verified (strata) |
+| QA crates stay out of production deps | Strata layer `deny_normal` (normal edges) + checker metadata scan (build edges); dev edges remain the sanctioned place | Fully verified (split) |
+| Optional dependency edges follow the allowlist | Checker metadata scan over declared optional deps (strata judges resolved edges only) | Fully verified (checker) |
 | Declarative-only public API / no parallel manual API | trybuild pass/fail fixtures, compile-fail doctests on manual registration, doc(hidden) generated-code surface | Partially — intent is also enforced by review and the deferred API snapshots |
 | Registry freezing is one-way | Compile-fail doctest (`FrozenServices` has no `register`) + lifecycle tests | Fully verified |
 | Circular dependencies are detected with exact paths | Unit graph tests + proptest cycle property | Fully verified |
