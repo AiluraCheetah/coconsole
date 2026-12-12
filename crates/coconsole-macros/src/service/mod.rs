@@ -9,7 +9,7 @@ use crate::support;
 use crate::type_check::require_explicit_type;
 
 mod bindings;
-mod deps;
+pub(crate) mod deps;
 mod descriptor;
 mod invoker;
 mod params;

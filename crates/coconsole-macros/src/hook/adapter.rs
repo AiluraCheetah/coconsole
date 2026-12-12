@@ -49,7 +49,7 @@ pub(super) fn adapter(
         if ownership == DepOwnership::Shared {
             assertions.push(shared_assertion(full_ty, kind, &service_ty));
         }
-        resolutions.push(crate::service::resolve::resolve_binding(
+        resolutions.push(crate::dependency::resolve_binding(
             facade,
             &services,
             &found,
@@ -94,13 +94,8 @@ pub(super) fn adapter(
         });
     }
 
-    let sync_precheck = crate::service::resolve::sync_precheck(
-        facade,
-        &services,
-        handler_name,
-        &roots,
-        asynchronous,
-    );
+    let sync_precheck =
+        crate::dependency::sync_precheck(facade, &services, handler_name, &roots, asynchronous);
     Ok(quote_spanned! {handler.span()=>
         #[doc(hidden)]
         pub fn __invoke_sync(

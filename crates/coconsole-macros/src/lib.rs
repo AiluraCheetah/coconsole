@@ -8,6 +8,7 @@ mod cli;
 mod command;
 mod companion;
 mod container;
+mod dependency;
 mod derive_args;
 mod descriptor;
 mod hook;

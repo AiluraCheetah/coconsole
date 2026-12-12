@@ -63,7 +63,7 @@ fn adapter_impl(
         if ownership == DepOwnership::Shared {
             assertions.push(shared_assertion(parameter.ty, kind, &service_ty));
         }
-        resolutions.push(crate::service::resolve::resolve_binding(
+        resolutions.push(crate::dependency::resolve_binding(
             facade,
             &services,
             &found,
@@ -133,7 +133,7 @@ fn adapter_impl(
         .collect::<Vec<_>>();
 
     let handler_name = support::declared_name(handler);
-    let sync_precheck = crate::service::resolve::sync_precheck(
+    let sync_precheck = crate::dependency::sync_precheck(
         facade,
         &services,
         &handler_name,
