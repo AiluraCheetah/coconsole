@@ -67,6 +67,15 @@ fn main() {
     assert_eq!(identity.declared_name().as_str(), "power_on");
     assert_eq!(identity.effective_name().as_str(), "power-on");
     assert!(sync.declaration().meta().inputs().is_empty());
+    // Typed descriptors carry their execution mode.
+    assert_eq!(
+        sync.execution_mode(),
+        renamed_facade::__internal::ExecutionMode::Sync
+    );
+    assert_eq!(
+        asynchronous.execution_mode(),
+        renamed_facade::__internal::ExecutionMode::Async
+    );
     // Calling either generated invoker must agree with calling its original handler.
     assert_eq!(start(Watts(2)), (sync.invoker().handler())(Watts(2)));
     assert_eq!(

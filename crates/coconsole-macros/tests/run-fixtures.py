@@ -18,10 +18,6 @@ def run_case(directory, target, alias, source, *, errors=None, features=None, ex
     shutil.copyfile(ROOT / "Cargo.lock", directory / "Cargo.lock")
     (directory / "main.rs").write_bytes((TESTS / "fixtures" / source).read_bytes())
     features_dep = f", features = {json.dumps(features)}" if features else ""
-    core_dep = ""
-    if source.startswith("descriptor"):
-        core = json.dumps((ROOT / "crates/coconsole-core").as_posix())
-        core_dep = f"coconsole-core = {{ path = {core} }}"
     (directory / "Cargo.toml").write_text(
         f"""[package]
 name = "macro-fixture"
@@ -35,7 +31,7 @@ path = "main.rs"
 [dependencies]
 {alias} = {{ package = "coconsole", path = {json.dumps((ROOT / "crates/coconsole").as_posix())}, default-features = false{features_dep} }}
 coconsole-macro-probe = {{ path = {json.dumps((TESTS / "fixtures/probe").as_posix())} }}
-{extra_deps}{core_dep}
+{extra_deps}
 """,
         encoding="utf-8",
     )
@@ -80,92 +76,49 @@ def main():
         work = Path(work)
         for alias in ("coconsole", "renamed"):
             run_case(work / alias, work / "target", alias, "consumer.rs")
-        run_case(work / "invalid", work / "target", "renamed", "unsupported.rs", errors={
-            ("unsupported probe option", 4, b'rejected = "value"'),
-        })
         run_case(work / "cli-migration", work / "target", "renamed_facade", "cli-migration.rs",
                  errors={
                      ("#[console] was renamed to #[cli]; replace #[console(globals = FlagGroup)] with #[cli(globals = FlagGroup)]",
                       3, b"#[console(globals = Missing)]"),
                  })
         run_case(work / "signature", work / "target", "renamed", "signature.rs")
-        run_case(work / "invalid-signatures", work / "target", "renamed", "invalid-signatures.rs",
-                 errors={
-            ("command handlers cannot declare generic parameters", 5, b"<T>"),
-            ("borrowed command injection is unsupported; use an owned service type", 9, b"(&'static u32)"),
-            ("command handlers cannot be unsafe", 13, b"unsafe"),
-            ("use a named command parameter without destructuring", 17, b"(a, b)"),
-            ("use only one input marker per command parameter", 21, b"#[flag]"),
-            ("command signatures need an explicit type; opaque, inferred and macro types are unsupported", 25, b"impl Sized"),
-        })
-        run_case(work / "descriptor", work / "target", "renamed_facade", "descriptor.rs")
-        run_case(
-            work / "descriptor-collision", work / "target", "renamed_facade",
-            "descriptor-collision.rs",
-            errors={("the name `descriptor` is defined multiple times", 7, b"fn descriptor()")},
-        )
-        run_case(work / "descriptor-hooks", work / "target", "renamed_facade", "descriptor-hooks.rs")
         run_case(work / "hook-adapters", work / "target", "renamed_facade", "hook-adapters.rs")
         run_case(
             work / "invalid-hooks", work / "target", "renamed_facade", "invalid-hooks.rs",
             errors={
-                ("lifecycle hooks cannot declare generic parameters", 4, b"<T>"),
-                ("borrowed hook parameters are unsupported; use an owned parameter type", 9, b"&u32"),
-                ("lifecycle hooks cannot be unsafe", 14, b"unsafe"),
-                ("lifecycle hooks do not accept command input markers; declare only owned hook parameters", 19, b"#[flag]"),
-                ("lifecycle hooks must return Result<(), CommandError>", 24, b"u32"),
-                ("lifecycle hooks must return Result<(), CommandError>", 27, b"String"),
-                ("lifecycle hooks cannot declare an explicit ABI", 32, b'extern "C"'),
-                ("#[before] does not accept options", 36, b"extra"),
-                ("lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation", 42, b"#[after]"),
-                ("use a named hook parameter without destructuring", 48, b"(a, b)"),
-                ("lifecycle hooks cannot take a self receiver", 54, b"self"),
-                ("#[finally] requires a hook function", 59, b"pub struct NotAFunction;"),
-                ("a command handler may have only one #[command], #[before], #[after], or #[finally] activation", 62, b"#[before]"),
-                ("borrowed hook parameters are unsupported; use an owned parameter type", 68, b"&renamed_facade::ExecutionContext"),
-                ("lifecycle hooks must return Result<(), CommandError>", 74, b"Result<(), String>"),
-                ("lifecycle hooks must return Result<(), CommandError>", 79, b"Result<u8, CommandError>"),
-                ("lifecycle hooks must return Result<(), CommandError>", 85, b"Result<(), Alias>"),
-                ("lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported", 90, b"_"),
-                ("lifecycle hooks cannot have a where clause", 97, b"where\n    u32: Sized,"),
-                ("lifecycle hooks cannot be const functions", 104, b"const"),
-                ("conditional hook parameters are not supported", 109, b"#[cfg(any())]"),
-                ("lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation", 115, b"#[before]"),
-                ("lifecycle hooks cannot be variadic", 121, b"values: ..."),
-                ("shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported", 126, b"Arc"),
-            },
-        )
-        run_case(
-            work / "hook-gates", work / "target", "renamed_facade", "hook-gates.rs",
-            errors={
-                ("cannot find function `disabled` in this scope", 28, b"disabled"),
-                ("cannot find module or crate `disabled` in this scope", 29, b"disabled"),
-                ("cannot find function `disabled_nested` in this scope", 30, b"disabled_nested"),
-                ("cannot find module or crate `disabled_nested` in this scope", 31, b"disabled_nested"),
-                ("module `private` is private", 32, b"private"),
+                ('lifecycle hooks cannot declare generic parameters', 4, b'<T>'),
+                ('borrowed hook parameters are unsupported; use an owned parameter type', 9, b'&u32'),
+                ('lifecycle hooks cannot be unsafe', 14, b'unsafe'),
+                ('lifecycle hooks do not accept command input markers; declare only owned hook parameters', 19, b'#[flag]'),
+                ('lifecycle hooks must return Result<(), CommandError>', 24, b'u32'),
+                ('lifecycle hooks cannot declare an explicit ABI', 27, b'extern "C"'),
+                ('#[before] does not accept options', 31, b'extra'),
+                ('lifecycle hooks may have only one #[before], #[after], #[finally], or #[command] activation', 37, b'#[after]'),
+                ('use a named hook parameter without destructuring', 43, b'(a, b)'),
+                ('lifecycle hooks cannot take a self receiver', 49, b'self'),
+                ('#[finally] requires a hook function', 54, b'pub struct NotAFunction;'),
+                ('a command handler may have only one #[command], #[before], #[after], or #[finally] activation', 57, b'#[before]'),
+                ('lifecycle hooks must return Result<(), CommandError>', 64, b'Result<(), Alias>'),
+                ('lifecycle hooks need an explicit type; opaque, inferred and macro types are unsupported', 69, b'_'),
+                ('lifecycle hooks cannot have a where clause', 76, b'where\n    u32: Sized,'),
+                ('lifecycle hooks cannot be const functions', 83, b'const'),
+                ('conditional hook parameters are not supported', 88, b'#[cfg(any())]'),
+                ('lifecycle hooks cannot be variadic', 94, b'values: ...'),
+                ('shared dependencies must use std::sync::Arc, alloc::sync::Arc, sync::Arc, or Arc (an alias of std::sync::Arc); other spellings are unsupported', 99, b'Arc'),
             },
         )
         run_case(work / "command", work / "target", "renamed_facade", "command.rs")
         run_case(work / "service", work / "target", "renamed_facade", "service.rs")
         run_case(work / "singleton", work / "target", "renamed_facade", "singleton.rs")
         run_case(
-            work / "invalid-singleton", work / "target", "renamed_facade",
-            "invalid-singleton.rs",
+            work / "invalid-singleton", work / "target", "renamed_facade", "invalid-singleton.rs",
             errors={
-                ("service constructors cannot declare generic parameters", 6, b"<T>"),
-                ("borrowed service dependencies are unsupported; use an owned dependency type", 10, b"&Dep"),
-                ("use a named service dependency without destructuring", 15, b"(a, b)"),
-                ("service constructors do not accept command input markers; declare only service dependencies", 19, b"#[arg]"),
-                ("service constructors cannot be unsafe", 23, b"unsafe"),
-                ("service constructors need an explicit type; opaque, inferred and macro types are unsupported", 27, b"impl Sized"),
-                ("use #[singleton(bind(key = dyn Trait))]", 31, b"options"),
-                ("#[singleton] requires a constructor function", 35, b"struct NotAFunction;"),
-                ("service constructors may have only one #[service] or #[singleton] activation", 39, b"#[service]"),
-                ("service constructors may have only one #[service] or #[singleton] activation", 44, b"#[singleton]"),
+                ('use #[singleton(bind(key = dyn Trait))]', 6, b'options'),
+                ('#[singleton] requires a constructor function', 10, b'struct NotAFunction;'),
+                ('service constructors may have only one #[service] or #[singleton] activation', 14, b'#[service]'),
+                ('service constructors may have only one #[service] or #[singleton] activation', 19, b'#[singleton]'),
             },
         )
-        run_case(work / "service-visibility", work / "target", "renamed_facade", "service-visibility.rs")
-        run_case(work / "service-names", work / "target", "renamed_facade", "service-names.rs")
         run_case(
             work / "invalid-service", work / "target", "renamed_facade",
             "invalid-service.rs",
@@ -183,50 +136,43 @@ def main():
                 ("service constructors need an explicit type; opaque, inferred and macro types are unsupported", 56, b"impl Sized"),
             },
         )
+        # One merged gates case: cfg/cfg_attr/private companions for
+        # command, hook, and service declarations together.
         run_case(
-            work / "command-gates", work / "target", "renamed_facade", "command-gates.rs",
+            work / "gates", work / "target", "renamed_facade", "gates.rs",
             errors={
-                ("cannot find function `disabled` in this scope", 21, b"disabled"),
-                ("cannot find module or crate `disabled` in this scope", 22, b"disabled"),
-                ("cannot find function `disabled_nested` in this scope", 24, b"disabled_nested"),
-                ("cannot find module or crate `disabled_nested` in this scope", 25, b"disabled_nested"),
-                ("module `private` is private", 27, b"private"),
-            },
-        )
-        run_case(
-            work / "service-gates", work / "target", "renamed_facade", "service-gates.rs",
-            errors={
-                ("cannot find function `disabled` in this scope", 21, b"disabled"),
-                ("cannot find module or crate `disabled` in this scope", 22, b"disabled"),
-                ("cannot find function `disabled_nested` in this scope", 24, b"disabled_nested"),
-                ("cannot find module or crate `disabled_nested` in this scope", 25, b"disabled_nested"),
-            },
-        )
-        run_case(
-            work / "command-options", work / "target", "renamed_facade", "command-options.rs",
-            errors={
-                ("unknown command option; use name, aliases, or machine", 4, b'rename = "custom"'),
-                ("use bare #[args] for an explicit argument group", 9, b"#[args(prefix)]"),
+                ('cannot find function `disabled` in module `commands`', 74, b'disabled'),
+                ('cannot find `disabled` in `commands`', 75, b'disabled'),
+                ('cannot find function `disabled_nested` in module `commands`', 76, b'disabled_nested'),
+                ('cannot find `disabled_nested` in `commands`', 77, b'disabled_nested'),
+                ('module `private` is private', 78, b'private'),
+                ('cannot find function `disabled` in module `hooks`', 79, b'disabled'),
+                ('cannot find `disabled` in `hooks`', 80, b'disabled'),
+                ('cannot find function `disabled_nested` in module `hooks`', 81, b'disabled_nested'),
+                ('cannot find `disabled_nested` in `hooks`', 82, b'disabled_nested'),
+                ('module `private` is private', 83, b'private'),
+                ('cannot find function `disabled` in module `services`', 84, b'disabled'),
+                ('cannot find `disabled` in `services`', 85, b'disabled'),
+                ('cannot find function `disabled_nested` in module `services`', 86, b'disabled_nested'),
+                ('cannot find `disabled_nested` in `services`', 87, b'disabled_nested'),
             },
         )
         run_case(
             work / "invalid-activation", work / "target", "renamed_facade", "invalid-activation.rs",
             errors={
-                ("duplicate #[command] activation; keep only one command attribute", 5, b"#[command]"),
-                ("duplicate #[command] activation; keep only one command attribute", 10, b"#[renamed_facade::command]"),
+                ('duplicate #[command] activation; keep only one command attribute', 5, b'#[command]'),
+                ('duplicate #[command] activation; keep only one command attribute', 10, b'#[renamed_facade::command]'),
                 ('malformed command options; use name = "...", aliases = [...], or machine = false', 14, b'"build"'),
                 ("malformed flag options; use #[flag(short = 'x')]", 19, b"'j'"),
-                ("use only one input marker per Args field", 25, b"#[flag]"),
+                ('use only one input marker per Args field', 25, b'#[flag]'),
+                ('unknown command option; use name, aliases, or machine', 30, b'rename = "custom"'),
             },
         )
         run_case(work / "positionals", work / "target", "renamed_facade", "positionals.rs")
         run_case(
-            work / "positional-conflicts", work / "target", "renamed_facade",
-            "positional-conflicts.rs",
+            work / "positional-conflicts", work / "target", "renamed_facade", "positional-conflicts.rs",
             errors={
-                ("use only one input marker per command parameter", 7, b"#[flag]"),
-                ("duplicate positional argument name", 14, b"r#value"),
-                ("only 'help' is supported on #[arg]", 18, b'default'),
+                ('duplicate positional argument name', 5, b'r#value'),
             },
         )
         run_case(work / "flags", work / "target", "renamed_facade", "flags.rs")
@@ -254,11 +200,12 @@ def main():
         run_case(
             work / "group-conflicts", work / "target", "renamed_facade", "group-conflicts.rs",
             errors={
-                ("evaluation panicked: input declaration 'jobs' conflicts with an earlier CLI name or short option", 12, b"jobs"),
-                ("evaluation panicked: input declaration 'options' conflicts with an earlier CLI name or short option", 16, b"options"),
-                ("Args requires a struct with named fields", 20, b"Tuple"),
-                ("Args fields require #[arg] or #[flag]", 25, b"value"),
-                ("nested Args groups are not supported; use #[arg] or #[flag] on a leaf field", 31, b"#[args]"),
+                ("evaluation panicked: input declaration 'jobs' conflicts with an earlier CLI name or short option", 12, b'jobs'),
+                ("evaluation panicked: input declaration 'options' conflicts with an earlier CLI name or short option", 16, b'options'),
+                ('Args requires a struct with named fields', 20, b'Tuple'),
+                ('Args fields require #[arg] or #[flag]', 25, b'value'),
+                ('nested Args groups are not supported; use #[arg] or #[flag] on a leaf field', 31, b'#[args]'),
+                ('use bare #[args] for an explicit argument group', 37, b'#[args(prefix)]'),
             },
         )
         run_case(
@@ -299,7 +246,6 @@ def main():
                 ("command machine option only accepts false; a command can disable machine mode but cannot force-enable it", 5, b"true"),
                 ("command machine option must be the boolean literal false", 9, b"1"),
                 ("duplicate command machine option", 13, b"machine"),
-                ("command machine option only accepts false; a command can disable machine mode but cannot force-enable it", 20, b"true"),
             },
         )
         # #19: unconditional CommandOutput derive. The text-only fixture

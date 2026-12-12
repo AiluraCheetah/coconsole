@@ -26,4 +26,8 @@ struct Mixed {
     value: u16,
 }
 
+// Unknown command option keys are rejected rather than silently ignored.
+#[command(rename = "custom")]
+fn named() {}
+
 fn main() {}

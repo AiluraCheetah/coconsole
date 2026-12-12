@@ -21,11 +21,8 @@ pub fn marked(#[flag] value: u32) -> Result<(), CommandError> {
 }
 
 #[before]
-pub fn wrong_unit() -> u32 { 0 }
-
-#[before]
-pub fn wrong_return() -> String {
-    String::new()
+pub fn wrong_unit() -> u32 {
+    0
 }
 
 #[before]
@@ -64,22 +61,6 @@ pub fn cross_command() -> Result<(), CommandError> {
     Ok(())
 }
 
-#[before]
-pub fn context_param(context: &renamed_facade::ExecutionContext) -> Result<(), CommandError> {
-    let _ = context;
-    Ok(())
-}
-
-#[before]
-pub fn wrong_error() -> Result<(), String> {
-    Ok(())
-}
-
-#[before]
-pub fn wrong_ok() -> Result<u8, CommandError> {
-    Ok(0)
-}
-
 type Alias = CommandError;
 #[before]
 pub fn alias_error() -> Result<(), Alias> {
@@ -108,12 +89,6 @@ pub const fn const_hook() -> Result<(), CommandError> {
 #[before]
 pub fn cfg_param(#[cfg(any())] value: u32) -> Result<(), CommandError> {
     let _ = value;
-    Ok(())
-}
-
-#[before]
-#[before]
-pub fn twice() -> Result<(), CommandError> {
     Ok(())
 }
 

@@ -32,4 +32,8 @@ struct Nested {
     inner: Options,
 }
 
+// Group prefixes are rejected instead of silently changing effective CLI spellings.
+#[command]
+fn input(#[args(prefix)] value: bool) {}
+
 fn main() {}

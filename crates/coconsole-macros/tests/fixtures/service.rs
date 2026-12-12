@@ -39,6 +39,38 @@ mod services {
             label: label.unwrap_or("default"),
         }
     }
+
+    #[service]
+    fn private_service() -> Database {
+        Database { name: "private" }
+    }
+
+    #[service]
+    pub(crate) fn crate_service() -> Database {
+        Database { name: "crate" }
+    }
+
+    #[service]
+    pub fn public_service() -> Database {
+        Database { name: "public" }
+    }
+
+    pub fn touch_private() {
+        let _ = private_service();
+        let _ = private_service::SERVICE;
+        let _ = crate_service();
+        let _ = crate_service::SERVICE;
+    }
+
+    #[service]
+    pub fn straße() -> Database {
+        Database { name: "unicode" }
+    }
+
+    #[service]
+    pub fn strasse() -> Database {
+        Database { name: "ascii" }
+    }
 }
 
 use services::database as make_database;
@@ -98,6 +130,17 @@ fn main() {
         deps[1].kind(),
         renamed_facade::__internal::DependencyKind::Optional
     );
+
+    // Visibility is preserved on constructors and companions.
+    let _ = services::public_service();
+    let _ = services::public_service::SERVICE;
+    services::touch_private();
+
+    // Unicode and ASCII names both generate companions.
+    let _ = services::straße();
+    let _ = services::straße::SERVICE;
+    let _ = services::strasse();
+    let _ = services::strasse::SERVICE;
 
     // Calling the original constructor still works.
     let cache = services::cache(services::Database { name: "db2" }, Some("hit"));

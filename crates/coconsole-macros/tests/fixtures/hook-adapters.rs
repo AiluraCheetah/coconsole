@@ -1,3 +1,4 @@
+use renamed_facade::__internal::ExecutionMode;
 use renamed_facade::{CancellationToken, HookKind, Hooks, Services};
 
 mod local {
@@ -81,6 +82,32 @@ fn main() {
     ))
     .unwrap();
     finally.sync_adapter().unwrap()(None, CancellationToken::new()).unwrap();
+
+    // Typed descriptors carry mode, kind, and declared name.
+    let sync_typed = local::pub_before::HOOK.__typed();
+    assert_eq!(sync_typed.execution_mode(), ExecutionMode::Sync);
+    assert_eq!(
+        sync_typed.declaration().meta().declared_name(),
+        "pub_before"
+    );
+    assert_eq!(sync_typed.declaration().meta().kind(), HookKind::Before);
+    let async_typed = local::crate_after::HOOK.__typed();
+    assert_eq!(async_typed.execution_mode(), ExecutionMode::Async);
+    assert_eq!(async_typed.declaration().meta().kind(), HookKind::After);
+
+    let summary: Vec<(&str, HookKind, ExecutionMode)> = set
+        .entries()
+        .iter()
+        .map(|entry| (entry.declared_name(), entry.kind(), entry.mode()))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("pub_before", HookKind::Before, ExecutionMode::Sync),
+            ("crate_after", HookKind::After, ExecutionMode::Async),
+            ("plain_finally", HookKind::Finally, ExecutionMode::Sync),
+        ]
+    );
 
     let calls = local::CALLS.lock().unwrap().clone();
     assert_eq!(calls, ["pub:ready", "crate:ready", "plain"]);

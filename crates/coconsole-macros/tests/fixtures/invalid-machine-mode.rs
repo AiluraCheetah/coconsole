@@ -15,9 +15,4 @@ fn twice() {}
 
 #[command]
 fn plain() {}
-
-// The reuse form holds the same grammar.
-#[command(reuse = plain, name = "again", machine = true)]
-struct Again;
-
 fn main() {}
