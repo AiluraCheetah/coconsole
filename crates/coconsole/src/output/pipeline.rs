@@ -17,13 +17,12 @@ use super::render::render_with_secondary_and_rendering;
 /// rendering and stream write (including secondary-failure reporting),
 /// yielding the process status those stages decide. Entry points differ
 /// only in sink binding and in how an `io` failure at this boundary is
-/// surfaced; no other code renders a native outcome.
-/// The single pipeline under an explicit rendering and folded
-/// diagnostics: the seam mode activation selects machine
-/// rendering through, without a second pipeline. The text entry
-/// points below delegate here with `PipelineRendering::Text` and no
-/// diagnostics, preserving their exact previous behavior.
-pub(crate) fn run_text_pipeline_with_rendering(
+/// surfaced; no other code renders a native outcome. Mode activation
+/// selects machine rendering through `rendering` (with folded
+/// diagnostics passed through), without a second pipeline; the text
+/// entry points below delegate here with `PipelineRendering::Text`
+/// and no diagnostics, preserving their exact previous behavior.
+pub(crate) fn run_pipeline_with_rendering(
     result: Result<SyncOutcome, CommandError>,
     secondary: &[SecondaryFailure],
     diagnostics: &[MachineDiagnostic],
@@ -56,7 +55,7 @@ pub(crate) fn write_process_result_full_with_rendering(
     // Secondary-failure precedence.
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
-    match run_text_pipeline_with_rendering(
+    match run_pipeline_with_rendering(
         result,
         secondary,
         diagnostics,
@@ -88,14 +87,7 @@ pub(crate) fn render_captured_with_rendering(
     stdout: &mut Vec<u8>,
     stderr: &mut Vec<u8>,
 ) -> ExitCode {
-    match run_text_pipeline_with_rendering(
-        result,
-        secondary,
-        diagnostics,
-        rendering,
-        stdout,
-        stderr,
-    ) {
+    match run_pipeline_with_rendering(result, secondary, diagnostics, rendering, stdout, stderr) {
         Ok(code) => code,
         Err(_) => ExitCode::FAILURE,
     }

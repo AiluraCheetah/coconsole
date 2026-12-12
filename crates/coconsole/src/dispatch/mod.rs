@@ -30,6 +30,14 @@ use crate::{
     parser::Invocation,
 };
 
+/// Primary dispatch outcome with secondary failures in execution order:
+/// after-hook failures first, then finally-hook failures. Secondaries
+/// never replace the primary outcome.
+pub(crate) type DispatchOutcome = (
+    Result<crate::execution::SyncOutcome, crate::core_contracts::error::CommandError>,
+    Vec<crate::core_contracts::outcome::SecondaryFailure>,
+);
+
 /// Inputs for invoking the selected leaf on the synchronous path.
 ///
 /// Each execution path receives only the inputs it uses: the sync

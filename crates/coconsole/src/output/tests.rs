@@ -149,7 +149,7 @@ fn secondary_message_ending_in_newline_is_not_doubled() {
 fn pipeline_normalizes_display_returned_and_err_through_one_path() {
     // Display text is already formatted and passes verbatim.
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_text_pipeline_with_rendering(
+    let code = run_pipeline_with_rendering(
         Ok(SyncOutcome::Display("help\n".to_string())),
         &[],
         &[],
@@ -166,7 +166,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
     // same pipeline before any write.
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let returned = SyncOutcome::Returned(Box::new("value".to_string()) as Box<dyn Any>);
-    let code = run_text_pipeline_with_rendering(
+    let code = run_pipeline_with_rendering(
         Ok(returned),
         &[],
         &[],
@@ -183,7 +183,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
     // pipeline: nothing reaches stdout, the diagnostic uses stderr.
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let returned = SyncOutcome::Returned(Box::new(17_u16) as Box<dyn Any>);
-    let code = run_text_pipeline_with_rendering(
+    let code = run_pipeline_with_rendering(
         Ok(returned),
         &[],
         &[],
@@ -202,7 +202,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
 
     // A classified Err keeps its message and portable status.
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_text_pipeline_with_rendering(
+    let code = run_pipeline_with_rendering(
         Err(CommandError::invalid_usage("bad argument")),
         &[],
         &[],
@@ -296,7 +296,7 @@ fn no_secondary_keeps_the_existing_rendering() {
 fn machine_pipeline_truth_table_through_the_one_path() {
     // Display text (help/version) stays verbatim under machine mode.
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run_text_pipeline_with_rendering(
+    let code = run_pipeline_with_rendering(
         Ok(SyncOutcome::Display("help\n".to_string())),
         &[],
         &[],
@@ -324,7 +324,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
         ),
     ] {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_text_pipeline_with_rendering(
+        let code = run_pipeline_with_rendering(
             Ok(SyncOutcome::Returned(value)),
             &[],
             &[],

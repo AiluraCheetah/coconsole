@@ -64,20 +64,8 @@ pub(crate) fn plain_result(outcome: ExecOutcome) -> Result<SyncOutcome, CommandE
 /// machine mode, or a resolved machine mode.
 pub(crate) fn execute_full(
     result: Result<ParseOutcome, CommandError>,
-    selected: impl FnOnce(
-        &Invocation,
-    ) -> (
-        Result<SyncOutcome, CommandError>,
-        Vec<SecondaryFailure>,
-        OutputMode,
-        Vec<MachineDiagnostic>,
-    ),
-) -> (
-    Result<SyncOutcome, CommandError>,
-    Vec<SecondaryFailure>,
-    OutputMode,
-    Vec<MachineDiagnostic>,
-) {
+    selected: impl FnOnce(&Invocation) -> ExecOutcome,
+) -> ExecOutcome {
     // Secondary failures.
     match result {
         Err(error) => error_outcome(error),

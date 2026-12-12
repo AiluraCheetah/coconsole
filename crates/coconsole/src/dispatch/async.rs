@@ -3,24 +3,21 @@
 use crate::core_contracts::{
     error::CommandError,
     lifecycle::{HookKind, LifecyclePhase},
-    outcome::SecondaryFailure,
 };
 use crate::execution::{AsyncAdapter, SyncAdapter, SyncOutcome};
 
-use super::AsyncDispatch;
 use super::hooks::{run_before_hooks_async, run_secondary_hooks_async};
 use super::lifecycle::{
     advance_phase, advance_secondary, check_not_cancelled, machine_feature_rejection,
 };
+use super::{AsyncDispatch, DispatchOutcome};
 
 /// Invokes the selected leaf on the asynchronous path.
 ///
 /// An async adapter is polled (through the caller's executor, never here);
 /// a sync-only leaf runs inline. A leaf with neither adapter is rejected
 /// rather than silently switching modes.
-pub(crate) async fn invoke_async(
-    dispatch: AsyncDispatch<'_>,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
+pub(crate) async fn invoke_async(dispatch: AsyncDispatch<'_>) -> DispatchOutcome {
     let AsyncDispatch {
         context,
         input,

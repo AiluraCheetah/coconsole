@@ -3,19 +3,16 @@
 use crate::core_contracts::{
     error::CommandError,
     lifecycle::{HookKind, LifecyclePhase},
-    outcome::SecondaryFailure,
 };
 use crate::execution::SyncOutcome;
 
-use super::SyncDispatch;
 use super::hooks::{run_before_hooks_sync, run_secondary_hooks_sync};
 use super::lifecycle::{
     advance_phase, advance_secondary, check_not_cancelled, machine_feature_rejection,
 };
+use super::{DispatchOutcome, SyncDispatch};
 
-pub(crate) fn invoke(
-    dispatch: SyncDispatch<'_>,
-) -> (Result<SyncOutcome, CommandError>, Vec<SecondaryFailure>) {
+pub(crate) fn invoke(dispatch: SyncDispatch<'_>) -> DispatchOutcome {
     // Secondary failures.
     let SyncDispatch {
         context,
