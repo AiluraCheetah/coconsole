@@ -50,7 +50,7 @@ reviews:
   # normative contracts stay reviewed under `docs/specifications/` and
   # `docs/decisions/`. `orca.yaml` is local Orca worktree tooling config and
   # `.vscode/` is local editor state. Local quality tooling (the Husky shims,
-  # `.commitlintrc.yml` and `crates/coconsole-internal-tools/`) is likewise
+  # `.commitlintrc.yml` and `tools/internal-tools/`) is likewise
   # excluded; the workflows that consume its pinned tools stay reviewed.
   path_filters:
     - "!.atl/**"
@@ -67,7 +67,7 @@ reviews:
     - "!plan/**"
     - "!.commitlintrc.yml"
     - "!.husky/**"
-    - "!crates/coconsole-internal-tools/**"
+    - "!tools/internal-tools/**"
 
   path_instructions:
     - path: "crates/coconsole-core/**"

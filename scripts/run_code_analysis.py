@@ -60,7 +60,7 @@ def main():
     if binary is None:
         print(
             "rust-code-analysis-cli is not on PATH. Install the version "
-            "pinned by crates/coconsole-internal-tools with: "
+            "pinned by tools/internal-tools with: "
             "cargo install --locked rust-code-analysis-cli "
             "--version <pinned version>",
             file=sys.stderr,

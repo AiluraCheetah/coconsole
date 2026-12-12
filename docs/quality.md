@@ -34,7 +34,7 @@ pass it explicitly, for example `make verify PYTHON=python`.
 ## Optional code metrics
 
 Code metrics require `rust-code-analysis-cli` at the version pinned by
-`crates/coconsole-internal-tools`; install it with
+`tools/internal-tools`; install it with
 `cargo install --locked rust-code-analysis-cli --version <pinned version>`:
 
 ```sh
@@ -54,7 +54,7 @@ with per-file thresholds.
 ## Mutation testing
 
 Mutation testing uses `cargo-mutants` at the version pinned by
-`crates/coconsole-internal-tools`; install it with
+`tools/internal-tools`; install it with
 `cargo install --locked cargo-mutants --version <pinned version>`:
 
 ```sh

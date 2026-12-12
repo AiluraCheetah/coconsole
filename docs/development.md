@@ -29,12 +29,12 @@ does not automatically change the MSRV.
 
 ## Git hooks
 
-`crates/coconsole-internal-tools` is an independent development package,
+`tools/internal-tools` is an independent development package,
 excluded from the application workspace. On a fresh clone, install the hooks
 via `husky-rs` and run their tests with:
 
 ```sh
-cargo test --locked --manifest-path crates/coconsole-internal-tools/Cargo.toml
+cargo test --locked --manifest-path tools/internal-tools/Cargo.toml
 ```
 
 The pre-commit hook checks only staged Rust file contents, without rewriting

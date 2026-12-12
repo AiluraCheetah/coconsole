@@ -77,7 +77,7 @@ fixtures:
 	$(PYTHON) crates/coconsole-macros/tests/run-fixtures.py
 
 test-tools:
-	cargo test --locked --manifest-path crates/coconsole-internal-tools/Cargo.toml
+	cargo test --locked --manifest-path tools/internal-tools/Cargo.toml
 
 # Flags and thresholds come from rust-code-analysis.toml.
 code-analysis:

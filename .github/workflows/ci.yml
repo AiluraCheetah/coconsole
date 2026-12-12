@@ -191,7 +191,7 @@ jobs:
           persist-credentials: false
       - name: Install rust-code-analysis-cli (pinned, checksum-verified)
         run: |
-          version=$(cargo tree --locked --quiet --manifest-path crates/coconsole-internal-tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
+          version=$(cargo tree --locked --quiet --manifest-path tools/internal-tools/Cargo.toml -i rust-code-analysis-cli --prefix none | awk 'NR==1 {sub(/^v/, "", $2); print $2}')
           case "$version" in
             0.0.25) expected=9ec2a217b8ff191e02dab5d5f2eee6158b63fd975c532b2c5d67c2e6c7249894 ;;
             *) echo "no pinned sha256 for rust-code-analysis-cli $version; update ci.yml" >&2; exit 1 ;;
