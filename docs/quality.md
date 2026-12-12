@@ -100,6 +100,46 @@ python3 crates/coconsole-macros/tests/run-fixtures.py
 The CI quality job runs formatting, linting, the architecture checks,
 and the macro fixture harness; build/test jobs run across platforms. See the [CI contract](ci.md) for triggers, expected jobs and required-check behavior.
 
+## Test organization
+
+Normative standard (Stage 00.08; design:
+[standardizing tests](../docs/designs/standardizing-tests-and-stage-08-testing-tools.md);
+catalog: [docs/testing/README.md](testing/README.md)). Categories and
+canonical forms:
+
+| Category | Location | Canonical form |
+| --- | --- | --- |
+| Inline unit tests | `crates/<crate>/src/` (`#[cfg(test)]`) | Colocated with the implementation; shared helpers only in the crate's `src/test_support.rs` inline home |
+| Integration tests | `crates/<crate>/tests/` | One binary per cohesive file (or `tests/<area>/main.rs` with modules); shared helpers in `tests/common/mod.rs`, imported with `mod common;` |
+| Macro UI fixtures | `crates/coconsole-macros/tests/fixtures/` | trybuild pass/fail snapshots in `tests/ui.rs`; per-case-feature specials stay in `run-fixtures.py` |
+| Property/concurrency | Own integration files (`graph_properties.rs`, concurrency suites) | By-construction oracles; bounded waits via `coconsole-test-support` |
+| Downstream/experiment fixtures | `crates/coconsole/tests/fixtures/`, `experiments/` | Driven packages, never scanned by the organization checker |
+
+Support homes (one per compilation context): `tests/common/**` for
+integration tests and `src/test_support.rs` for inline tests. The
+dev-only leaf `coconsole-test-support` (ADR-22 amendment) is the
+sanctioned cross-crate home for bounded waits, gates, stream buffers,
+and call recording; per-crate homes hold crate-shaped helpers only.
+No framework crate dev-depends on `coconsole-testing`.
+
+Banned outside support homes (enforced by
+`scripts/check_test_organization.py --current-substage 00.08`):
+redeclarations of `TEST_LOCK` (at most one per crate),
+module-level static counters/locks, `Gate`/`run_bounded`/reset helper
+definitions (TO-LCK-01/TO-CNT-01/TO-HLP-01), identical helpers in both
+homes of one crate (TO-DUP-01), and direct `coconsole::__internal`
+imports in facade tests (TO-INT-01 — confined to
+`crates/coconsole/tests/common/mod.rs`, with the ABI pin file
+`internal_contract.rs` as the one seeded exception). Counter
+classification is normative: per-test counters are function-local
+statics; per-binary counters and locks live once in the support
+module. The runner assumption is one process per test binary
+(`cargo test` and nextest both isolate per binary); in-process tests
+sharing process-wide state serialize on the support lock, and
+process-global classes otherwise follow ADR-30. The checker is a
+stdlib line/brace scan (not an AST): it is deterministic and its
+limits are documented in `references/qa-toolchain.md`.
+
 ## Architecture and exceptions
 
 The checker enforces the [crate allowlist](architecture/crate-boundaries.md)

@@ -99,6 +99,7 @@ cargo test --workspace --locked
 cargo check -p coconsole --no-default-features --locked
 python -m unittest discover -s scripts -p "test_*.py"
 python scripts/check_architecture.py
+python3 scripts/check_test_organization.py --current-substage 00.08
 git diff --check
 ```
 

@@ -107,6 +107,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p "test_*.py"
           python3 scripts/check_architecture.py
+          python3 scripts/check_test_organization.py --current-substage 00.08
       - name: Downstream macro diagnostic fixtures
         run: |
           cargo fetch --locked

@@ -1,0 +1,9 @@
+# Test-organization migration exceptions.
+# Format: RULE path expires_at_substage reason...
+# Seeded from the checker's first run (see
+# docs/designs/standardizing-tests-and-stage-08-testing-tools.md,
+# Unit 1): every entry expires when the current substage moves past
+# 00.08, and Layer A completion requires this file to be empty with
+# raw counts at zero.
+TO-HLP-01 crates/coconsole/src/input/signals.rs 00.08 reset() resets this module's own bridge statics; moving it would widen production visibility
+TO-INT-01 crates/coconsole/tests/internal_contract.rs 00.08 ABI pin file intentionally names __internal items; confinement exception until the Layer B public-surface decision
