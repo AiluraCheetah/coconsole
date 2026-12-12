@@ -121,6 +121,11 @@ impl CommandError {
     /// let clash = CommandError::custom(1, "clashes with general failure").unwrap_err();
     /// assert_eq!(clash.code(), 1);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidCustomCode`] when `code` is outside the
+    /// permitted custom range for this platform (see module docs).
     pub fn custom(code: u16, message: impl Into<String>) -> Result<Self, InvalidCustomCode> {
         if !is_valid_custom_code(code, cfg!(windows)) {
             return Err(InvalidCustomCode { code });

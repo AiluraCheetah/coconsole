@@ -139,6 +139,12 @@ pub fn confirmation_declined() -> CommandError {
 /// that requires confirmation either needs interaction
 /// ([`PlannedDecision::ConfirmationRequired`]) or, non-interactively,
 /// fails with [`confirmation_required`]; everything else applies.
+///
+/// # Errors
+///
+/// Returns the plan's protection error unchanged, or
+/// [`confirmation_required`] for an unconfirmed plan in
+/// non-interactive mode.
 pub fn planned_decision<P: Plan + ?Sized>(
     plan: &P,
     authorization: Authorization,

@@ -62,6 +62,11 @@ pub const JSON_FLAG_INPUT: PublicInput<'static> = PublicInput::new(
 ///
 /// Separate scopes can reuse names. Earlier inferred or annotated names that
 /// have been overridden are not reserved unless explicitly retained as aliases.
+///
+/// # Errors
+///
+/// Returns the first [`CommandSpellingCollision`] found in declaration
+/// order.
 pub fn validate_command_spellings<'a>(
     commands: &[CommandMetadata<'a>],
 ) -> Result<(), CommandSpellingCollision<'a>> {
@@ -69,6 +74,11 @@ pub fn validate_command_spellings<'a>(
 }
 
 /// Validates identities that share a scope, including nodes without CLI inputs.
+///
+/// # Errors
+///
+/// Returns the first [`CommandSpellingCollision`] found in declaration
+/// order.
 pub fn validate_command_identities<'a, 'm>(
     identities: impl Iterator<Item = &'m CommandIdentity<'a>> + Clone,
 ) -> Result<(), CommandSpellingCollision<'a>>

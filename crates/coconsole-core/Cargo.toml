@@ -10,5 +10,13 @@ publish.workspace = true
 [dependencies]
 thiserror = "2"
 
-[lints]
-workspace = true
+# Explicit restatement of the workspace lints (Cargo forbids partial
+# overrides of workspace-inherited lints) plus missing_errors_doc,
+# enabled here first because core is already compliant.
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "deny"
+missing_errors_doc = "deny"
