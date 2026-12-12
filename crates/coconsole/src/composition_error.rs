@@ -41,3 +41,43 @@ impl CompositionError {
         self.exit_code()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use crate::{
+        CompositionError, HookKind, HookRegistrationError, RegistrationError,
+        ServiceRegistrationError,
+    };
+
+    #[test]
+    fn composition_error_keeps_debug_display_and_source() {
+        let command = CompositionError::from(RegistrationError::DuplicateGlobalGroup);
+        assert_eq!(
+            command.to_string(),
+            format!(
+                "command registration failed: {:?}",
+                RegistrationError::DuplicateGlobalGroup
+            )
+        );
+        assert!(command.source().is_some());
+
+        let hook = CompositionError::from(HookRegistrationError::DuplicateRegistration {
+            kind: HookKind::Before,
+            name: "h",
+        });
+        assert!(hook.to_string().starts_with("hook registration failed: "));
+        assert!(hook.source().is_some());
+
+        let service = CompositionError::from(ServiceRegistrationError::Duplicate { name: "s" });
+        assert_eq!(
+            service.to_string(),
+            format!(
+                "service registration failed: {:?}",
+                ServiceRegistrationError::Duplicate { name: "s" }
+            )
+        );
+        assert!(service.source().is_some());
+    }
+}
