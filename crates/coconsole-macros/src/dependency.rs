@@ -64,7 +64,10 @@ pub(crate) fn dependency_call(
 /// One `let` binding resolving a dependency into `local`, propagating
 /// failures with `?` (trait failures erased first). Required rejects a
 /// missing registry; optional yields `None` without one.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "signature mirrors the generated call-site shape"
+)]
 pub(crate) fn resolve_binding(
     facade: &Path,
     services: &Ident,

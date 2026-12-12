@@ -33,7 +33,10 @@ pub(super) fn constructor_body(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "generation-site parameter bundle stays explicit"
+)]
 pub(super) fn typed_wrapper(
     gates: &[TokenStream],
     wrapper: &Ident,
@@ -176,12 +179,13 @@ fn async_result_ty(output: &TokenStream, error: &TokenStream) -> TokenStream {
 
 /// Selects the invocation triple for this constructor's mode and
 /// dependency shape, generating the typed wrapper and erased helpers.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "generation-site parameter bundle stays explicit"
+)]
 pub(super) fn select_invocation(
     asynchronous: bool,
     name: &Ident,
-    dep_arg_names: &[Ident],
-    dep_types: &[Type],
     deps: &[Dep],
     facade: &Path,
     gates: &[TokenStream],
@@ -193,6 +197,8 @@ pub(super) fn select_invocation(
     registry: &Ident,
     await_suffix: &TokenStream,
 ) -> (TokenStream, TokenStream, TokenStream, TokenStream) {
+    let dep_arg_names: Vec<Ident> = deps.iter().map(|dep| dep.arg_name.clone()).collect();
+    let dep_types: Vec<Type> = deps.iter().map(|dep| dep.full_ty.clone()).collect();
     if asynchronous {
         let typed = typed_wrapper(
             gates,
@@ -202,14 +208,14 @@ pub(super) fn select_invocation(
             asynchronous,
             service_identity_ty,
             error_ty,
-            &dep_resolves(deps, dep_arg_names, facade, registry, false, asynchronous),
-            &constructor_body(name, dep_arg_names, await_suffix, output, facade),
+            &dep_resolves(deps, facade, registry, false, asynchronous),
+            &constructor_body(name, &dep_arg_names, await_suffix, output, facade),
         );
         let call = quote!(#name(#(#dep_arg_names),*) #await_suffix);
         let erased = erased_invoker(
             erased_wrapper,
             call,
-            &dep_resolves(deps, dep_arg_names, facade, registry, true, asynchronous),
+            &dep_resolves(deps, facade, registry, true, asynchronous),
             output,
             facade,
             gates,
@@ -242,14 +248,14 @@ pub(super) fn select_invocation(
             asynchronous,
             service_identity_ty,
             error_ty,
-            &dep_resolves(deps, dep_arg_names, facade, registry, false, asynchronous),
-            &constructor_body(name, dep_arg_names, await_suffix, output, facade),
+            &dep_resolves(deps, facade, registry, false, asynchronous),
+            &constructor_body(name, &dep_arg_names, await_suffix, output, facade),
         );
         let call = quote!(#name(#(#dep_arg_names),*) #await_suffix);
         let erased = erased_invoker(
             erased_wrapper,
             call.clone(),
-            &dep_resolves(deps, dep_arg_names, facade, registry, true, asynchronous),
+            &dep_resolves(deps, facade, registry, true, asynchronous),
             output,
             facade,
             gates,
@@ -270,7 +276,7 @@ pub(super) fn select_invocation(
         // holding it across an await would make the future !Send. Other
         // non-Send dep types are this heuristic's documented boundary; the
         // sync path is unchanged.
-        let attach_async = !any_type_mentions_rc(dep_types);
+        let attach_async = !any_type_mentions_rc(&dep_types);
         let erased_async_wrapper = format_ident!(
             "__coconsole_service_erased_async_{}",
             name.to_string().trim_start_matches("r#"),
@@ -280,7 +286,7 @@ pub(super) fn select_invocation(
             erased_invoker(
                 &erased_async_wrapper,
                 call.clone(),
-                &dep_resolves(deps, dep_arg_names, facade, registry, true, true),
+                &dep_resolves(deps, facade, registry, true, true),
                 output,
                 facade,
                 gates,

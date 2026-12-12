@@ -38,15 +38,14 @@ pub(super) fn carried_of(dep: &Dep, facade: &Path) -> TokenStream {
 
 pub(super) fn dep_resolves(
     deps: &[Dep],
-    dep_arg_names: &[Ident],
     facade: &Path,
     registry: &Ident,
     erased: bool,
     async_mode: bool,
 ) -> Vec<TokenStream> {
     deps.iter()
-        .zip(dep_arg_names.iter())
-        .map(|(dep, arg_name)| {
+        .map(|dep| {
+            let arg_name = &dep.arg_name;
             let call = resolve_call(dep, async_mode, facade, registry);
             let carried = carried_of(dep, facade);
             let dep_name = &dep.name;

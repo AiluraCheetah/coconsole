@@ -11,14 +11,13 @@ pub(super) struct Dep {
     pub(super) kind: DepKind,
     pub(super) ownership: DepOwnership,
     pub(super) full_ty: Type,
+    pub(super) arg_name: Ident,
 }
 
-/// Collects constructor parameters into dependency descriptors, their
-/// declared types, and argument identifiers (index-aligned).
-pub(super) fn collect_deps(sig: &Signature) -> Result<(Vec<Dep>, Vec<Type>, Vec<Ident>)> {
+/// Collects constructor parameters into dependency descriptors carrying
+/// their declared types and argument identifiers.
+pub(super) fn collect_deps(sig: &Signature) -> Result<Vec<Dep>> {
     let mut deps = Vec::new();
-    let mut dep_types = Vec::new();
-    let mut dep_arg_names = Vec::new();
     for input in &sig.inputs {
         let (input, binding) = crate::signature::named_typed_param(
             input,
@@ -47,11 +46,10 @@ pub(super) fn collect_deps(sig: &Signature) -> Result<(Vec<Dep>, Vec<Type>, Vec<
             kind,
             ownership,
             full_ty: (*input.ty).clone(),
+            arg_name: binding.ident.clone(),
         });
-        dep_types.push((*input.ty).clone());
-        dep_arg_names.push(binding.ident.clone());
     }
-    Ok((deps, dep_types, dep_arg_names))
+    Ok(deps)
 }
 
 pub(super) fn is_input_marker(path: &syn::Path) -> bool {
@@ -131,7 +129,7 @@ mod tests {
             "fn make(#[inject(key = \"cfg\")] renamed: Config, other: std::sync::Arc<Db>) {}",
         )
         .expect("fixture fn");
-        let (deps, _types, _names) = collect_deps(&function.sig).expect("collect deps");
+        let deps = collect_deps(&function.sig).expect("collect deps");
         let names: Vec<String> = deps.iter().map(|dep| dep.name.value()).collect();
         assert_eq!(names, ["cfg", "other"]);
     }

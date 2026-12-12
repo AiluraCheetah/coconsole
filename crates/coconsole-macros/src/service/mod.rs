@@ -59,7 +59,7 @@ pub(crate) fn expand(
         },
     )?;
 
-    let (deps, dep_types, dep_arg_names) = collect_deps(sig)?;
+    let deps = collect_deps(sig)?;
 
     let output = match &sig.output {
         ReturnType::Default => syn::parse_quote!(()),
@@ -111,8 +111,6 @@ pub(crate) fn expand(
     let (invocation_ty, invocation_value, helper, erased_attach) = select_invocation(
         asynchronous,
         &name,
-        &dep_arg_names,
-        &dep_types,
         &deps,
         &facade,
         &gates,
