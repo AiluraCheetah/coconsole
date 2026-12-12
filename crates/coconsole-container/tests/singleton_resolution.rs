@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod common;
+use common::{BUILDS, NEXT_ID, reset_singleton_counters};
 
 use coconsole_container::{
     ConstructorMode, ResolveError, ServiceDescriptor, ServiceIdentity, ServiceLifetime, Services,
@@ -19,9 +20,6 @@ struct Cache {
     id: usize,
 }
 
-static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
-static BUILDS: AtomicUsize = AtomicUsize::new(0);
-
 fn build_cache() -> Cache {
     BUILDS.fetch_add(1, Ordering::SeqCst);
     Cache {
@@ -29,15 +27,10 @@ fn build_cache() -> Cache {
     }
 }
 
-fn reset() {
-    NEXT_ID.store(0, Ordering::SeqCst);
-    BUILDS.store(0, Ordering::SeqCst);
-}
-
 #[test]
 fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
     let _guard = common::lock_tests();
-    reset();
+    reset_singleton_counters();
 
     const CACHE_ID: ServiceIdentity<Cache> = ServiceIdentity::new("cache");
 
@@ -100,7 +93,7 @@ fn resolves_singleton_as_shared_arc_lazily_and_rejects_owned_request() {
 #[test]
 fn resolving_transient_as_singleton_fails_clearly() {
     let _guard = common::lock_tests();
-    reset();
+    reset_singleton_counters();
 
     const LOCAL_ID: ServiceIdentity<Cache> = ServiceIdentity::new("local");
     let descriptor = ServiceDescriptor::generated(

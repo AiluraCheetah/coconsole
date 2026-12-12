@@ -115,6 +115,57 @@ pub fn build_impl() -> Impl {
     Impl(7)
 }
 
+/// Build counters for the lazy-initialization cases (per binary).
+#[allow(dead_code)]
+pub static LEFT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static RIGHT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static ROOT_BUILDS: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static UNUSED_BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+#[allow(dead_code)]
+pub fn reset_lazy_builds() {
+    LEFT_BUILDS.store(0, Ordering::SeqCst);
+    RIGHT_BUILDS.store(0, Ordering::SeqCst);
+    ROOT_BUILDS.store(0, Ordering::SeqCst);
+    UNUSED_BUILDS.store(0, Ordering::SeqCst);
+}
+
+/// Build counters for the singleton-resolution cases (per binary).
+#[allow(dead_code)]
+pub static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static BUILDS: AtomicUsize = AtomicUsize::new(0);
+
+#[allow(dead_code)]
+pub fn reset_singleton_counters() {
+    NEXT_ID.store(0, Ordering::SeqCst);
+    BUILDS.store(0, Ordering::SeqCst);
+}
+
+/// Failure/retry state for the singleton-failure-retry cases.
+#[allow(dead_code)]
+pub static RETRY_BUILDS: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static FAIL_BUDGET: AtomicUsize = AtomicUsize::new(0);
+#[allow(dead_code)]
+pub static PANIC_ONCE: AtomicBool = AtomicBool::new(false);
+#[allow(dead_code)]
+pub static ARM_GATE: AtomicBool = AtomicBool::new(false);
+#[allow(dead_code)]
+pub static RETRY_GATE: Gate = Gate::new();
+
+#[allow(dead_code)]
+pub fn reset_retry_state(fail_budget: usize) {
+    RETRY_BUILDS.store(0, Ordering::SeqCst);
+    FAIL_BUDGET.store(fail_budget, Ordering::SeqCst);
+    PANIC_ONCE.store(false, Ordering::SeqCst);
+    ARM_GATE.store(false, Ordering::SeqCst);
+    RETRY_GATE.reset();
+}
+
 /// Async erased invoker fixture returning `Impl(9)`.
 #[allow(dead_code)]
 pub fn invoke_impl_async<'a>(

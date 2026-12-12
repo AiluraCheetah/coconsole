@@ -6,7 +6,10 @@
 //! untouched.
 
 mod common;
-use common::{required_dep, shared_dep};
+use common::{
+    LEFT_BUILDS, RIGHT_BUILDS, ROOT_BUILDS, UNUSED_BUILDS, required_dep, reset_lazy_builds,
+    shared_dep,
+};
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,11 +27,6 @@ struct Root {
 }
 struct Unused;
 struct OptionalDep;
-
-static LEFT_BUILDS: AtomicUsize = AtomicUsize::new(0);
-static RIGHT_BUILDS: AtomicUsize = AtomicUsize::new(0);
-static ROOT_BUILDS: AtomicUsize = AtomicUsize::new(0);
-static UNUSED_BUILDS: AtomicUsize = AtomicUsize::new(0);
 
 fn build_left() -> Left {
     LEFT_BUILDS.fetch_add(1, Ordering::SeqCst);
@@ -61,13 +59,6 @@ fn build_root_entry(services: &coconsole_container::FrozenServices) -> Root {
         .resolve_singleton::<Right, fn() -> Right>(RIGHT_ID)
         .expect("right resolves");
     build_root(left, right)
-}
-
-fn reset() {
-    LEFT_BUILDS.store(0, Ordering::SeqCst);
-    RIGHT_BUILDS.store(0, Ordering::SeqCst);
-    ROOT_BUILDS.store(0, Ordering::SeqCst);
-    UNUSED_BUILDS.store(0, Ordering::SeqCst);
 }
 
 const LEFT_ID: ServiceIdentity<Left> = ServiceIdentity::new("left");
@@ -137,7 +128,7 @@ fn lazy_services() -> FrozenServices {
 #[test]
 fn resolving_reachable_dependencies_constructs_only_them() {
     let _guard = common::lock_tests();
-    reset();
+    reset_lazy_builds();
 
     let registry = lazy_services();
     registry.validate().unwrap();
