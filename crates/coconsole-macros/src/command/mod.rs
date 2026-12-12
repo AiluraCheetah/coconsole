@@ -113,11 +113,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
         signature::Return::Declared(ty) => quote!(#ty),
     };
     let typed = descriptor::emit(
-        descriptor::Site {
-            name: &method,
-            visibility: &syn::parse_quote!(pub),
-            receiver: true,
-        },
+        &method,
         &facade,
         &descriptor::DescriptorSpec {
             kind: descriptor::DescriptorKind::Command,

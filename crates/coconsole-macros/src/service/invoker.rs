@@ -45,18 +45,13 @@ pub(super) fn typed_wrapper(
     resolves: &[TokenStream],
     body: &TokenStream,
 ) -> TokenStream {
+    let pin_ty = async_result_ty(
+        &quote!(#service_identity_ty),
+        &quote!(#facade::__internal::TypedInvokeError<#error_ty>),
+    );
     let (return_ty, wrapped_body) = if asynchronous {
         (
-            quote! {
-                -> ::core::pin::Pin<
-                    ::std::boxed::Box<dyn ::core::future::Future<
-                        Output = ::core::result::Result<
-                            #service_identity_ty,
-                            #facade::__internal::TypedInvokeError<#error_ty>,
-                        >,
-                    > + ::core::marker::Send + '_>,
-                >
-            },
+            quote!(-> #pin_ty),
             quote! {
                 ::std::boxed::Box::pin(async move {
                     #(#resolves)*
@@ -128,16 +123,10 @@ pub(super) fn erased_invoker(
     let registry = format_ident!("__coconsole_services", span = wrapper.span());
     let (return_ty, invocation) = if asynchronous {
         (
-            quote! {
-                ::core::pin::Pin<
-                    ::std::boxed::Box<dyn ::core::future::Future<
-                        Output = ::core::result::Result<
-                            ::std::boxed::Box<dyn ::core::any::Any>,
-                            #facade::__internal::ErasedInvokeError,
-                        >,
-                    > + ::core::marker::Send + '_>,
-                >
-            },
+            async_result_ty(
+                &quote!(::std::boxed::Box<dyn ::core::any::Any>),
+                &quote!(#facade::__internal::ErasedInvokeError),
+            ),
             quote! {
                 ::std::boxed::Box::pin(async move {
                     #(#dep_resolves)*
@@ -170,6 +159,18 @@ pub(super) fn erased_invoker(
             use #facade::__internal::EraseErrorPayload as _;
             #invocation
         }
+    }
+}
+
+/// The boxed-future return shape shared by the async typed and erased
+/// invokers; only the result payload and error types differ.
+fn async_result_ty(output: &TokenStream, error: &TokenStream) -> TokenStream {
+    quote! {
+        ::core::pin::Pin<
+            ::std::boxed::Box<dyn ::core::future::Future<
+                Output = ::core::result::Result<#output, #error>,
+            > + ::core::marker::Send + '_>,
+        >
     }
 }
 

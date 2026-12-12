@@ -111,11 +111,7 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
         quote!(#name)
     };
     let typed = descriptor::emit(
-        descriptor::Site {
-            name: &method,
-            visibility: &syn::parse_quote!(pub),
-            receiver: true,
-        },
+        &method,
         &facade,
         &descriptor::DescriptorSpec {
             kind: descriptor::DescriptorKind::Hook,

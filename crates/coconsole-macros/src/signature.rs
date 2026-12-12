@@ -160,25 +160,23 @@ pub(crate) fn analyze(signature: &Signature) -> Result<Analysis<'_>> {
         .iter()
         .map(parameter)
         .collect::<Result<_>>()?;
-    if let Some(repeated) = parameters
-        .iter()
-        .filter(|parameter| parameter.source == Source::Globals)
-        .nth(1)
-    {
-        return Err(unsupported(
-            repeated.marker.expect("globals marker"),
-            "declare only one #[globals] parameter",
-        ));
-    }
-    if let Some(repeated) = parameters
-        .iter()
-        .filter(|parameter| parameter.source == Source::Cancellation)
-        .nth(1)
-    {
-        return Err(unsupported(
-            repeated.marker.expect("cancellation marker"),
+    for (source, message) in [
+        (Source::Globals, "declare only one #[globals] parameter"),
+        (
+            Source::Cancellation,
             "declare only one #[cancellation] parameter",
-        ));
+        ),
+    ] {
+        if let Some(repeated) = parameters
+            .iter()
+            .filter(|parameter| parameter.source == source)
+            .nth(1)
+        {
+            return Err(unsupported(
+                repeated.marker.expect("repeated marker"),
+                message,
+            ));
+        }
     }
     let output = match &signature.output {
         ReturnType::Default => Return::ImplicitUnit,

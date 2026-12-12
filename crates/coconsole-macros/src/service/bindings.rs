@@ -113,6 +113,13 @@ pub(super) fn bind_entries(
         };
         let capture_sync = capture_for(false);
         let capture_async = capture_for(true);
+        let async_resolver = quote! {
+            || #facade::__internal::erase_binding_async::<#object>(|services| {
+                ::std::boxed::Box::pin(async move {
+                    #capture_async
+                })
+            })
+        };
         let (sync_resolver, async_resolver) = if asynchronous {
             (
                 quote! {
@@ -123,13 +130,7 @@ pub(super) fn bind_entries(
                         })
                     })
                 },
-                quote! {
-                    || #facade::__internal::erase_binding_async::<#object>(|services| {
-                        ::std::boxed::Box::pin(async move {
-                            #capture_async
-                        })
-                    })
-                },
+                async_resolver.clone(),
             )
         } else if trait_object_is_thread_safe(object) {
             (
@@ -138,13 +139,7 @@ pub(super) fn bind_entries(
                         #capture_sync
                     })
                 },
-                quote! {
-                    || #facade::__internal::erase_binding_async::<#object>(|services| {
-                        ::std::boxed::Box::pin(async move {
-                            #capture_async
-                        })
-                    })
-                },
+                async_resolver,
             )
         } else {
             (

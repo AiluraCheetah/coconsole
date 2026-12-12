@@ -2,13 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
-use syn::{Expr, Ident, Path, Type, Visibility};
-
-pub(crate) struct Site<'a> {
-    pub(crate) name: &'a Ident,
-    pub(crate) visibility: &'a Visibility,
-    pub(crate) receiver: bool,
-}
+use syn::{Expr, Ident, Path, Type};
 
 /// Which declaration family a typed descriptor belongs to.
 #[derive(Clone, Copy)]
@@ -33,16 +27,11 @@ pub(crate) struct DescriptorSpec<'a> {
 /// The caller supplies the name and already resolved metadata. This helper
 /// does not select public names, interpret marker options or define registration.
 pub(crate) fn emit(
-    site: Site<'_>,
+    name: &Ident,
     facade: &Path,
     spec: &DescriptorSpec<'_>,
     asynchronous: bool,
 ) -> TokenStream {
-    let Site {
-        name,
-        visibility,
-        receiver,
-    } = site;
     let DescriptorSpec {
         kind,
         metadata_type,
@@ -51,7 +40,6 @@ pub(crate) fn emit(
         output,
         invoker_arg,
     } = spec;
-    let receiver = receiver.then(|| quote!(&self));
     let (descriptor, invoker, callable, declaration) = match (*kind, asynchronous) {
         (DescriptorKind::Command, false) => (
             quote!(SyncCommand),
@@ -83,7 +71,7 @@ pub(crate) fn emit(
     // duplicate-name diagnostic. The output and argument tokens keep their
     // original spans.
     quote_spanned! {name.span()=>
-        #visibility const fn #name(#receiver) -> #facade::__internal::#descriptor<
+        pub const fn #name(&self) -> #facade::__internal::#descriptor<
             #metadata_type,
             impl #callable(#(#param_types),*) -> #output + ::core::marker::Copy,
         > {
