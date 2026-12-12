@@ -6,7 +6,7 @@
 //! requested as an owned transient.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 mod common;
 use common::{BUILDS, NEXT_ID, reset_singleton_counters};

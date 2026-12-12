@@ -12,7 +12,7 @@ use common::{
 };
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 use coconsole_container::{
     ConstructorMode, DependencyOwnership, DependencyRequest, FrozenServices, ServiceDescriptor,

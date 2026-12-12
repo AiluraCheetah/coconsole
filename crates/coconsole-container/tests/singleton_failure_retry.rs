@@ -23,7 +23,7 @@
 
 use std::any::Any;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 use coconsole_container::{
     ConstructorMode, ErasedInvokeError, FrozenServices, ResolveError, ServiceDescriptor,
