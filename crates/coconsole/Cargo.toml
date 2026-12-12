@@ -48,6 +48,7 @@ serde_core = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "time"] }
 ctrlc = { version = "3", optional = true, default-features = false, features = ["termination"] }
+thiserror = "2"
 
 [dev-dependencies]
 # Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for

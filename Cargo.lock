@@ -72,6 +72,7 @@ dependencies = [
  "ctrlc",
  "serde_core",
  "serde_json",
+ "thiserror",
  "tokio",
  "windows-sys",
 ]
@@ -95,6 +96,9 @@ dependencies = [
 [[package]]
 name = "coconsole-core"
 version = "0.0.0"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "coconsole-macros"

@@ -14,8 +14,9 @@
 //!   rejected, as are the signal reserves (`128+n` on Unix — already
 //!   above the maximum — and `141` on Windows).
 
-use core::fmt;
 use std::error::Error;
+
+use thiserror::Error;
 
 /// Caller-visible category for a command failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -41,7 +42,8 @@ impl CommandErrorKind {
 
 /// A custom exit code rejected at construction, carrying the
 /// rejected code so the caller can report or remap it.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Error, Hash, PartialEq)]
+#[error("invalid custom exit code: {code}")]
 pub struct InvalidCustomCode {
     /// The rejected custom exit code.
     code: u16,
@@ -53,14 +55,6 @@ impl InvalidCustomCode {
         self.code
     }
 }
-
-impl fmt::Display for InvalidCustomCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid custom exit code: {}", self.code)
-    }
-}
-
-impl Error for InvalidCustomCode {}
 
 /// Whether `code` is a permitted custom exit code on a platform
 /// with the given Windows-ness. Parameterized so both
@@ -78,13 +72,15 @@ fn is_valid_custom_code(code: u16, windows: bool) -> bool {
 ///
 /// The error retains an optional source for diagnostics without fixing machine
 /// fields or output framing.
-#[derive(Debug)]
+#[derive(Debug, Error)]
+#[error("{message}")]
 pub struct CommandError {
     /// The classified failure category.
     kind: CommandErrorKind,
     /// The human-readable failure message.
     message: String,
     /// The optional underlying cause, when the error type supports one.
+    #[source]
     source: Option<Box<dyn Error + Send + Sync + 'static>>,
 }
 
@@ -155,20 +151,6 @@ impl CommandError {
     /// Returns the human-readable message.
     pub fn message(&self) -> &str {
         &self.message
-    }
-}
-
-impl fmt::Display for CommandError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl Error for CommandError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.source
-            .as_ref()
-            .map(|source| source.as_ref() as &(dyn Error + 'static))
     }
 }
 

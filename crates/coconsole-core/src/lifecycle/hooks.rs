@@ -20,6 +20,16 @@ pub enum HookKind {
     Finally,
 }
 
+impl core::fmt::Display for HookKind {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.write_str(match self {
+            Self::Before => "before",
+            Self::After => "after",
+            Self::Finally => "finally",
+        })
+    }
+}
+
 impl HookKind {
     /// The dispatch phase this hook kind belongs to.
     pub const fn phase(self) -> LifecyclePhase {
