@@ -1,6 +1,6 @@
 [global]
 
-exclude = ["./.github", "./.ailura", "./.agents/skills"]
+exclude = ["./.github", "./.ailura", "./.agents/skills", "./crates/*/CHANGELOG.md"]
 
 # MD013 enforced at 80 columns. Prose wraps via reflow
 # (`rumdl fmt`); code blocks keep their authored lines because
