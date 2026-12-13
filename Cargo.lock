@@ -242,6 +242,7 @@ dependencies = [
  "coconsole-macros",
  "coconsole-test-support",
  "ctrlc",
+ "serde",
  "serde_core",
  "serde_json",
  "thiserror",

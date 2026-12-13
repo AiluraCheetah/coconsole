@@ -59,5 +59,15 @@ thiserror = "2"
 # Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for
 # in-repo tests; never part of the facade's normal dependency graph.
 coconsole-test-support = { path = "../coconsole-test-support" }
+# Derive support for the getting-started example's `Serialize` impl
+# (#65); dev-only, so the facade's normal graph keeps no serializer
+# unless the `json` feature is enabled.
+serde = { version = "1", features = ["derive"] }
+
+# The consumer-facing example (#65) demonstrates the JSON-capable
+# derive, whose serializer exists only under the `json` feature.
+[[example]]
+name = "getting_started"
+required-features = ["json"]
 [lints]
 workspace = true

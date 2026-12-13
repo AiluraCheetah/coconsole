@@ -121,7 +121,10 @@ clippy:
 clippy-signals:
 	cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
 
-lint-rs: clippy clippy-signals check-architecture check-test-organization
+clippy-json:
+	cargo clippy -p coconsole --all-targets --features json --locked -- -D warnings
+
+lint-rs: clippy clippy-signals clippy-json check-architecture check-test-organization
 
 # --- Markdown checks ---
 

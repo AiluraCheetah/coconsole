@@ -100,6 +100,7 @@ From the workspace root, after the documented toolchain setup:
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p coconsole --all-targets --features json --locked -- -D warnings
 cargo check --workspace --locked
 cargo test --workspace --locked
 cargo check -p coconsole --no-default-features --locked
