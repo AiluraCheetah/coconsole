@@ -114,6 +114,28 @@ fn main() -> std::process::ExitCode {
                 .unwrap()
                 .run()
         }
+        Ok("machine-handler-ok-finally-fails") => {
+            let hooks = Hooks::compose(|hooks| {
+                hooks.register(finally_fail::HOOK);
+            })
+            .unwrap();
+            Application::new("ordering-probe")
+                .hooks(hooks)
+                .root(ok_handler::COMMAND)
+                .unwrap()
+                .run()
+        }
+        Ok("machine-handler-fails-finally-fails") => {
+            let hooks = Hooks::compose(|hooks| {
+                hooks.register(finally_fail::HOOK);
+            })
+            .unwrap();
+            Application::new("ordering-probe")
+                .hooks(hooks)
+                .root(failing_handler::COMMAND)
+                .unwrap()
+                .run()
+        }
         _ => {
             eprintln!("unknown COCONSOLE_ORDERING_PROBE mode");
             std::process::ExitCode::from(2)

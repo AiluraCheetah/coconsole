@@ -5,8 +5,10 @@
 //! and finally hooks to completion before the primary outcome is
 //! rendered, secondaries follow on stderr, and the exit status is
 //! decided last. They are characterization pins, not a new contract:
-//! the SPEC-15 amendment proposal in `docs/specifications/
-//! runtime-and-io.md` records whether this order stands.
+//! the SPEC-15 amendment (decided, #28) in `docs/specifications/
+//! runtime-and-io.md` records this order as the retained contract,
+//! in text mode and in the machine cell (one folded error document)
+//! alike.
 //!
 //! Ordering (commit vs. hooks) is only observable across one shared
 //! stream, so the pin suite drives the `tests/fixtures/ordering-probe`
@@ -19,8 +21,11 @@ mod common;
 use crate::common::{record, take_calls};
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use coconsole::{Application, CommandError, Commands, Hooks, after, command, finally};
+use coconsole::{
+    Application, CommandError, Commands, Console, Hooks, Services, after, command, finally,
+};
 
 #[after]
 pub fn after_fail() -> Result<(), CommandError> {
@@ -180,6 +185,70 @@ fn pin_after_failure_interplay() {
     assert_eq!(take_calls(), ["handler", "after_fail", "finally_fail"]);
 }
 
+/// Noninteractive cell (#28): the handler reads through an injected
+/// noninteractive `Console`; the classified refusal is the primary
+/// failure, the finally failure stays secondary, and the primary
+/// commits only after finalization (primary line first, then the
+/// secondary line, primary exit code stands).
+#[test]
+fn pin_noninteractive_read_refusal_commits_after_finally() {
+    let _serial = crate::common::lock_serial();
+
+    mod noninteractive_console {
+        use std::io::Cursor;
+
+        use coconsole::{Console, Streams, singleton};
+
+        #[singleton]
+        pub fn console() -> Console {
+            Console::with_streams(Streams::new(
+                Cursor::new(b"data\n".to_vec()),
+                std::io::sink(),
+                std::io::sink(),
+            ))
+            .with_interactive(false)
+        }
+    }
+
+    #[command]
+    fn read_cmd(console: Arc<Console>) -> Result<String, CommandError> {
+        record("handler");
+        let mut line = String::new();
+        console
+            .read_line(&mut line)
+            .map(|_| line)
+            .map_err(|error| CommandError::general(error.to_string()))
+    }
+
+    let mut services = Services::new();
+    services
+        .register(noninteractive_console::console::SERVICE)
+        .unwrap();
+    let commands = Commands::compose(|commands| {
+        commands.register(read_cmd::COMMAND);
+    })
+    .unwrap();
+    let hooks = Hooks::compose(|hooks| {
+        hooks.register(finally_fail::HOOK);
+    })
+    .unwrap();
+    let app = Application::new("tool")
+        .services(services.freeze())
+        .hooks(hooks)
+        .commands(commands)
+        .unwrap();
+
+    let outcome = app.try_run_with_args(["tool", "read-cmd"]);
+
+    assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(
+        outcome.stderr,
+        "input unavailable: noninteractive mode\nfinally hook failure: finally failed\n"
+    );
+    assert_eq!(take_calls(), ["handler", "finally_fail"]);
+}
+
 // ---------------------------------------------------------------------------
 // Merged-stream traces (child probe; ordering made observable)
 // ---------------------------------------------------------------------------
@@ -221,6 +290,10 @@ mod merged_traces {
     /// same file, so framework renders and hook/handler markers
     /// interleave in true write order. Returns (merged trace, exit).
     fn run_mode(mode: &str) -> (String, i32) {
+        run_mode_with_args(mode, &[])
+    }
+
+    fn run_mode_with_args(mode: &str, args: &[&str]) -> (String, i32) {
         let trace_path = probe_path()
             .parent()
             .unwrap()
@@ -233,6 +306,7 @@ mod merged_traces {
             .expect("open merged trace file");
         let stderr_file = file.try_clone().expect("clone trace file handle");
         let status = Command::new(probe_path())
+            .args(args)
             .env("COCONSOLE_ORDERING_PROBE", mode)
             .stdout(Stdio::from(file))
             .stderr(Stdio::from(stderr_file))
@@ -303,8 +377,35 @@ mod merged_traces {
         );
         assert_eq!(exit, 7);
     }
-}
 
-// ---------------------------------------------------------------------------
-// Isolated policy model probe (disposable; candidate orders live here only)
-// ---------------------------------------------------------------------------
+    /// Machine cell (#28, post-#48): with `--json`, the success
+    /// payload and the single folded error document both commit
+    /// only after the finally marker — the document cannot fold the
+    /// secondary before finalization has produced it.
+    #[test]
+    fn merged_trace_machine_handler_success_then_finally_failure() {
+        let (trace, exit) = run_mode_with_args("machine-handler-ok-finally-fails", &["--json"]);
+        assert_eq!(
+            trace,
+            "TRACE handler\nTRACE finally\nprimary-out\n\
+             {\"version\":\"1.0.0\",\"error\":null,\"secondary_failures\":[\
+             {\"phase\":\"finally\",\"kind\":\"custom\",\"message\":\"finally failed\",\
+             \"exit_code\":7}],\"diagnostics\":[]}\n"
+        );
+        assert_eq!(exit, 7);
+    }
+
+    #[test]
+    fn merged_trace_machine_handler_failure_then_finally_failure() {
+        let (trace, exit) = run_mode_with_args("machine-handler-fails-finally-fails", &["--json"]);
+        assert_eq!(
+            trace,
+            "TRACE handler\nTRACE finally\n\
+             {\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\
+             \"message\":\"handler failed\",\"exit_code\":1},\"secondary_failures\":[\
+             {\"phase\":\"finally\",\"kind\":\"custom\",\"message\":\"finally failed\",\
+             \"exit_code\":7}],\"diagnostics\":[]}\n"
+        );
+        assert_eq!(exit, 1);
+    }
+}
