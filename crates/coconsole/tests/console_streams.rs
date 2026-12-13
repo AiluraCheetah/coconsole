@@ -7,13 +7,15 @@
 
 use std::{
     collections::VecDeque,
-    io::{self, BufReader, Cursor, Write},
-    sync::{Arc, Condvar, Mutex},
-    time::{Duration, Instant},
+    io::{self, BufReader, Cursor},
+    sync::Arc,
+    time::Duration,
 };
 
 use coconsole::{Console, ConsoleInput, MessageLevel, Streams};
-use coconsole_test_support::{BlockingReader, SharedBuffer, complete_within};
+use coconsole_test_support::{
+    BlockingReader, Gate, ScriptStep, ScriptedWriter, SharedBuffer, complete_within,
+};
 
 /// A source that is not a `std::io::BufRead`: it proves the input
 /// interface stands on its own instead of merely aliasing std streams.
@@ -243,20 +245,13 @@ fn process_terminal_capabilities_are_computed_without_touching_the_streams() {
     );
 }
 
-/// Always fails, to pin that injected output errors reach the caller.
-struct FailingWriter;
-
-impl Write for FailingWriter {
-    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
-        Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "injected write failure",
-        ))
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+/// A sink that always fails, to pin that injected output errors
+/// reach the caller (the shared scripted double, issue #84).
+fn failing_writer() -> ScriptedWriter {
+    ScriptedWriter::new(
+        vec![ScriptStep::Err(io::ErrorKind::PermissionDenied)],
+        vec![],
+    )
 }
 
 #[test]
@@ -286,13 +281,13 @@ fn injected_streams_keep_the_three_roles_separate() {
 fn injected_stdout_write_failures_propagate_the_io_error_unchanged() {
     let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
-        FailingWriter,
+        failing_writer(),
         Vec::new(),
     ));
 
     let error = console.write_stdout(b"out\n").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-    assert!(error.to_string().contains("injected write failure"));
+    assert!(error.to_string().contains("permission denied"));
 }
 
 #[test]
@@ -300,12 +295,12 @@ fn injected_stderr_write_failures_propagate_the_io_error_unchanged() {
     let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
         Vec::new(),
-        FailingWriter,
+        failing_writer(),
     ));
 
     let error = console.write_stderr(b"err\n").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-    assert!(error.to_string().contains("injected write failure"));
+    assert!(error.to_string().contains("permission denied"));
 }
 
 #[test]
@@ -436,42 +431,26 @@ fn message_write_failures_propagate_the_io_error_unchanged() {
     let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
         Vec::new(),
-        FailingWriter,
+        failing_writer(),
     ));
 
     let error = console.error("boom").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-    assert!(error.to_string().contains("injected write failure"));
-}
-
-/// Sink that hands out partial writes and yields between them, so
-/// two writers sharing one stream would interleave their bytes if
-/// the facade did not serialize whole calls.
-struct SlowWriter {
-    buffer: Arc<Mutex<Vec<u8>>>,
-}
-
-impl Write for SlowWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let end = buf.len().min(8);
-        self.buffer.lock().unwrap().extend_from_slice(&buf[..end]);
-        std::thread::yield_now();
-        Ok(end)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    assert!(error.to_string().contains("permission denied"));
 }
 
 #[test]
 fn interleaved_stdout_writes_stay_contiguous_under_the_per_stream_lock() {
-    let buffer = Arc::new(Mutex::new(Vec::new()));
+    // Slow sink (shared scripted double): partial 8-byte writes
+    // with a yield between them, so two writers sharing one stream
+    // would interleave their bytes if the facade did not serialize
+    // whole calls. Every call is scripted: 20 `write_stdout`
+    // calls of 64 bytes, each looping over 8-byte accepts under
+    // `write_all` — 160 steps, never reaching the accept-all tail.
+    let writer = ScriptedWriter::new(vec![ScriptStep::AcceptYield(8); 160], vec![]);
     let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
-        SlowWriter {
-            buffer: Arc::clone(&buffer),
-        },
+        writer.clone(),
         Vec::new(),
     ));
 
@@ -487,7 +466,12 @@ fn interleaved_stdout_writes_stay_contiguous_under_the_per_stream_lock() {
         }
     });
 
-    let bytes = buffer.lock().unwrap();
+    let bytes = writer.received();
+    assert_eq!(
+        writer.write_calls(),
+        160,
+        "every partial write consumed a scripted slow step"
+    );
     assert_eq!(bytes.len(), 20 * 64);
     for block in bytes.chunks(64) {
         assert!(
@@ -499,57 +483,18 @@ fn interleaved_stdout_writes_stay_contiguous_under_the_per_stream_lock() {
     assert_eq!(bytes.iter().filter(|byte| **byte == b'B').count(), 640);
 }
 
-#[derive(Default)]
-struct GateState {
-    entered: bool,
-    released: bool,
-}
-
-/// Sink whose first write parks until the test releases the gate,
-/// holding the facade's stdout lock while parked.
-struct GatedWriter {
-    buffer: Arc<Mutex<Vec<u8>>>,
-    gate: Arc<(Mutex<GateState>, Condvar)>,
-}
-
-impl Write for GatedWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        {
-            let (lock, notify) = &*self.gate;
-            let mut state = lock.lock().unwrap();
-            state.entered = true;
-            notify.notify_all();
-            // Bounded: if the test driver dies before releasing, this
-            // write proceeds after the deadline so `thread::scope`
-            // can join and the suite fails instead of hanging.
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while !state.released {
-                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                    break;
-                };
-                state = notify.wait_timeout(state, remaining).unwrap().0;
-            }
-        }
-        self.buffer.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn blocked_stdout_write_does_not_block_stderr() {
-    let stdout = Arc::new(Mutex::new(Vec::new()));
+    // Gated sink (shared scripted double): the first write parks
+    // until the test releases the gate, holding the facade's
+    // stdout lock while parked. The park is bounded inside the
+    // double, so `thread::scope` can always join.
+    let gate = Arc::new(Gate::new());
+    let writer = ScriptedWriter::new(vec![ScriptStep::Gate(Arc::clone(&gate))], vec![]);
     let stderr = SharedBuffer::new();
-    let gate = Arc::new((Mutex::new(GateState::default()), Condvar::new()));
     let console = Console::with_streams(Streams::new(
         Cursor::new(Vec::new()),
-        GatedWriter {
-            buffer: Arc::clone(&stdout),
-            gate: Arc::clone(&gate),
-        },
+        writer.clone(),
         stderr.clone(),
     ));
 
@@ -559,22 +504,10 @@ fn blocked_stdout_write_does_not_block_stderr() {
 
         // Bounded wait: a writer that never parks must fail the test,
         // not park the suite.
-        {
-            let (lock, notify) = &*gate;
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let mut state = lock.lock().unwrap();
-            while !state.entered {
-                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                    panic!("gated stdout writer never entered its write");
-                };
-                let (next, timeout) = notify.wait_timeout(state, remaining).unwrap();
-                state = next;
-                assert!(
-                    !timeout.timed_out() || state.entered,
-                    "gated stdout writer never entered its write"
-                );
-            }
-        }
+        assert!(
+            gate.wait_owner_blocked_bounded(Duration::from_secs(5)),
+            "gated stdout writer never entered its write"
+        );
 
         // stdout holds its role lock and stays parked; the stderr
         // role is independent, so this completes well within bound.
@@ -586,19 +519,12 @@ fn blocked_stdout_write_does_not_block_stderr() {
         // Release and join BEFORE asserting: if the stderr write timed
         // out, the assertion below must fail the test, not leave the
         // scoped writer parked forever.
-        {
-            let (lock, notify) = &*gate;
-            lock.lock().unwrap().released = true;
-            notify.notify_all();
-        }
+        gate.release();
         handle.join().unwrap();
         assert_eq!(completed, Some(()));
     });
 
-    assert_eq!(
-        String::from_utf8(stdout.lock().unwrap().clone()).unwrap(),
-        "blocked-out"
-    );
+    assert_eq!(writer.received(), b"blocked-out");
     assert_eq!(stderr.text(), "free-err\n");
 }
 

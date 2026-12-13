@@ -129,12 +129,35 @@ impl Write for SharedBuffer {
 pub enum ScriptStep {
     /// Accept at most this many bytes of the offered buffer.
     Accept(usize),
+    /// Accept at most this many bytes, then yield the thread: a
+    /// slow sink. Handing out partial writes with a yield between
+    /// them is what lets a missing per-call stream lock interleave
+    /// whole calls in a concurrency test; repeat the step per
+    /// expected `write` call (past the end of the script every
+    /// write accepts all).
+    AcceptYield(usize),
     /// Accept the whole offered buffer.
     All,
+    /// Park until this gate is released, then accept the whole
+    /// offered buffer. The park is bounded (10 seconds): a test
+    /// driver that dies before releasing fails the joined thread
+    /// instead of parking it forever.
+    Gate(Arc<Gate>),
     /// Fail with an `io::Error` of this kind; the error message
     /// names the kind (`broken pipe`, `permission denied`,
     /// `interrupted`, or `scripted sink failure`).
     Err(io::ErrorKind),
+}
+
+/// Interior scripted-sink state, shared by every clone of a
+/// [`ScriptedWriter`] so a writer moved behind a stream role lock
+/// stays observable through a retained handle.
+struct ScriptedState {
+    write_steps: Vec<ScriptStep>,
+    flush_steps: Vec<ScriptStep>,
+    received: Vec<u8>,
+    write_calls: usize,
+    flush_calls: usize,
 }
 
 /// A sink whose `write` and `flush` calls consume per-call step
@@ -143,23 +166,26 @@ pub enum ScriptStep {
 /// attempt, so failure-class and no-retry behavior is assertable
 /// per call. This is the one scripted failing-sink double for
 /// in-repo tests; suites must not define local copies.
+///
+/// Clones share one state: hand a clone to the code under test
+/// (for example into `Streams::new`, where the writer sits behind
+/// the facade's role lock) and assert through the retained handle.
+#[derive(Clone)]
 pub struct ScriptedWriter {
-    write_steps: Vec<ScriptStep>,
-    flush_steps: Vec<ScriptStep>,
-    received: Vec<u8>,
-    write_calls: usize,
-    flush_calls: usize,
+    state: Arc<Mutex<ScriptedState>>,
 }
 
 impl ScriptedWriter {
     /// A sink failing per the given per-call scripts.
     pub fn new(write_steps: Vec<ScriptStep>, flush_steps: Vec<ScriptStep>) -> Self {
         Self {
-            write_steps,
-            flush_steps,
-            received: Vec::new(),
-            write_calls: 0,
-            flush_calls: 0,
+            state: Arc::new(Mutex::new(ScriptedState {
+                write_steps,
+                flush_steps,
+                received: Vec::new(),
+                write_calls: 0,
+                flush_calls: 0,
+            })),
         }
     }
 
@@ -168,19 +194,44 @@ impl ScriptedWriter {
         Self::new(Vec::new(), Vec::new())
     }
 
-    /// Returns the bytes accepted so far, in order.
-    pub fn received(&self) -> &[u8] {
-        &self.received
+    /// Returns a snapshot of the bytes accepted so far, in order.
+    pub fn received(&self) -> Vec<u8> {
+        self.lock_state().received.clone()
     }
 
     /// Returns how many `write` calls were attempted.
     pub fn write_calls(&self) -> usize {
-        self.write_calls
+        self.lock_state().write_calls
     }
 
     /// Returns how many `flush` calls were attempted.
     pub fn flush_calls(&self) -> usize {
-        self.flush_calls
+        self.lock_state().flush_calls
+    }
+
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, ScriptedState> {
+        self.state
+            .lock()
+            .expect("scripted writer mutex poisoned by a panicked writer")
+    }
+
+    /// The step for this `write` call; the counter advances under
+    /// the lock, the step itself is acted on after releasing it.
+    fn next_write_step(&self) -> ScriptStep {
+        let mut state = self.lock_state();
+        state.write_calls += 1;
+        state
+            .write_steps
+            .get(state.write_calls - 1)
+            .cloned()
+            .unwrap_or(ScriptStep::All)
+    }
+
+    /// Records the first `accepted` bytes of `buf` as received.
+    fn record_accepted(&self, buf: &[u8], accepted: usize) {
+        self.lock_state()
+            .received
+            .extend_from_slice(&buf[..accepted]);
     }
 }
 
@@ -196,28 +247,37 @@ fn scripted_error(kind: io::ErrorKind) -> io::Error {
 
 impl Write for ScriptedWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.write_calls += 1;
-        let step = match self.write_steps.get(self.write_calls - 1) {
-            Some(step) => step.clone(),
-            None => ScriptStep::All,
-        };
-        match step {
+        match self.next_write_step() {
             ScriptStep::All => {
-                self.received.extend_from_slice(buf);
+                self.record_accepted(buf, buf.len());
                 Ok(buf.len())
             }
             ScriptStep::Accept(limit) => {
                 let accepted = limit.min(buf.len());
-                self.received.extend_from_slice(&buf[..accepted]);
+                self.record_accepted(buf, accepted);
                 Ok(accepted)
+            }
+            ScriptStep::AcceptYield(limit) => {
+                let accepted = limit.min(buf.len());
+                self.record_accepted(buf, accepted);
+                std::thread::yield_now();
+                Ok(accepted)
+            }
+            // Park without holding the state lock, so observers can
+            // still read received bytes and counters mid-write.
+            ScriptStep::Gate(gate) => {
+                gate.owner_block_bounded(Duration::from_secs(10));
+                self.record_accepted(buf, buf.len());
+                Ok(buf.len())
             }
             ScriptStep::Err(kind) => Err(scripted_error(kind)),
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.flush_calls += 1;
-        match self.flush_steps.get(self.flush_calls - 1) {
+        let mut state = self.lock_state();
+        state.flush_calls += 1;
+        match state.flush_steps.get(state.flush_calls - 1) {
             Some(ScriptStep::Err(kind)) => Err(scripted_error(*kind)),
             _ => Ok(()),
         }
@@ -301,12 +361,13 @@ pub fn run_bounded<R: Send + 'static>(scenario: impl FnOnce() -> R + Send + 'sta
 /// Deterministic owner/waiter rendezvous: one attempt blocks until the
 /// test releases it, so competing callers queue while it runs. No sleeps:
 /// every wait is a condvar wait on explicit state.
+#[derive(Debug)]
 pub struct Gate {
     state: Mutex<GateState>,
     changed: Condvar,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct GateState {
     owner_blocked: bool,
     waiters_ready: usize,
@@ -358,6 +419,55 @@ impl Gate {
                 .wait(state)
                 .unwrap_or_else(|poison| poison.into_inner());
         }
+    }
+
+    /// Marks the owner blocked, then waits until [`release`](Self::release)
+    /// or `timeout` passes. Returns `true` when released, `false`
+    /// on timeout: the bounded form of [`owner_block`](Self::owner_block)
+    /// for writers a test driver must never park forever.
+    pub fn owner_block_bounded(&self, timeout: Duration) -> bool {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        state.owner_blocked = true;
+        self.changed.notify_all();
+        let deadline = Instant::now() + timeout;
+        while !state.released {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return false;
+            };
+            state = self
+                .changed
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(|poison| poison.into_inner())
+                .0;
+        }
+        true
+    }
+
+    /// Waits until an owner has blocked on this gate or `timeout`
+    /// passes. Returns `true` when an owner blocked, `false` on
+    /// timeout: the bounded form of
+    /// [`wait_owner_blocked`](Self::wait_owner_blocked), so a writer
+    /// that never parks fails the test instead of parking the suite.
+    pub fn wait_owner_blocked_bounded(&self, timeout: Duration) -> bool {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let deadline = Instant::now() + timeout;
+        while !state.owner_blocked {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return false;
+            };
+            state = self
+                .changed
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(|poison| poison.into_inner())
+                .0;
+        }
+        true
     }
 
     /// Waits until an owner has blocked on this gate.
@@ -582,5 +692,63 @@ mod tests {
             }
         });
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn scripted_writer_clones_share_received_bytes_and_counters() {
+        // A clone handed to the code under test stays observable
+        // through the retained handle after the move (issue #84:
+        // streams moved into `Console` are behind its role lock).
+        let mut writer = ScriptedWriter::new(vec![ScriptStep::Accept(2)], vec![]);
+        let observed = writer.clone();
+
+        assert_eq!(writer.write(b"abcd").unwrap(), 2);
+        assert_eq!(observed.received(), b"ab");
+        assert_eq!(observed.write_calls(), 1);
+        assert_eq!(observed.flush_calls(), 0);
+    }
+
+    #[test]
+    fn accept_yield_hands_out_partial_writes() {
+        let mut writer = ScriptedWriter::new(
+            vec![ScriptStep::AcceptYield(3), ScriptStep::AcceptYield(3)],
+            vec![],
+        );
+
+        assert_eq!(writer.write(b"abcdef").unwrap(), 3);
+        assert_eq!(writer.write(b"abcdef").unwrap(), 3);
+        assert_eq!(writer.received(), b"abcabc");
+        assert_eq!(writer.write_calls(), 2);
+    }
+
+    #[test]
+    fn gated_step_parks_until_released_then_accepts_all() {
+        let gate = Arc::new(Gate::new());
+        let writer = ScriptedWriter::new(vec![ScriptStep::Gate(Arc::clone(&gate))], vec![]);
+        let observed = writer.clone();
+
+        let handle = std::thread::spawn(move || {
+            let mut writer = writer;
+            writer.write(b"held").unwrap()
+        });
+
+        assert!(
+            gate.wait_owner_blocked_bounded(Duration::from_secs(5)),
+            "gated writer never entered its write"
+        );
+        // Nothing is accepted while parked, and the writer state is
+        // not locked across the park (this read would deadlock).
+        assert!(observed.received().is_empty());
+
+        gate.release();
+        assert_eq!(handle.join().unwrap(), 4);
+        assert_eq!(observed.received(), b"held");
+        assert_eq!(observed.write_calls(), 1);
+    }
+
+    #[test]
+    fn bounded_gate_waits_report_timeout_instead_of_parking() {
+        assert!(!Gate::new().wait_owner_blocked_bounded(Duration::from_millis(10)));
+        assert!(!Gate::new().owner_block_bounded(Duration::from_millis(10)));
     }
 }

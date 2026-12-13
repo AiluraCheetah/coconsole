@@ -226,7 +226,8 @@ fn text_secondary_line_failure_midway_stops_later_lines_and_keeps_first_code() {
     );
     assert_eq!(stderr.write_calls(), 6);
     assert_eq!(stderr.flush_calls(), 1, "only the first line was flushed");
-    let received = String::from_utf8_lossy(stderr.received());
+    let received_bytes = stderr.received();
+    let received = String::from_utf8_lossy(&received_bytes);
     assert!(
         received.starts_with("after hook failure: first boom\nbef"),
         "{received}"
