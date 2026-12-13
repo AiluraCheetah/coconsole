@@ -1,6 +1,6 @@
 //! Parser build vs parse vs end-to-end invocation cost.
 //!
-//! Run with `cargo bench -p coconsole --bench parser_cost`.
+//! Run with `cargo bench -p coconsole-testing --bench parser_cost --locked`.
 //! Each scenario reports mean nanoseconds per operation in one
 //! process on one host, so the split comparable is the build share
 //! of a full invocation (memo: the Tier B parser-caching question).

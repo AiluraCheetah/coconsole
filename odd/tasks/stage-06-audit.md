@@ -111,6 +111,31 @@ path only — full-pipeline coverage gap → #87; no limits invented):
 - `build_render_long_message_8k`: 15941 ns/op over 2000 iterations
 - `render_prebuilt_10s_10d`: 2811 ns/op over 20000 iterations
 
+Full-pipeline addendum (#87, 2026-12-12): the same bench now also
+prices the pipeline end to end — parse, dispatch (handler/hooks),
+normalize, render, and write into the captured in-memory sinks —
+through the public captured entry
+(`try_run_with_args[_and_output_mode]`), with the same
+primary/secondary/message shapes as the owned-document cases.
+Handler and hook bodies are trivial; the long-message handler
+builds its 8 KiB error per invocation. Single run,
+`cargo bench -p coconsole-testing --bench machine_render --locked`,
+2026-12-12, this host (WSL2 Linux 6.18.58.1, AMD Ryzen 5 7535HS,
+rustc 1.100.1; reruns on this host varied materially — local signal
+only, no limits):
+
+- Owned-document cases, same run: `render_prebuilt_10s_10d` 1639,
+  `build_render_0s_0d` 289, `build_render_1s_0d` 399,
+  `build_render_10s_0d` 2035, `build_render_100s_0d` 12619 (2000
+  iterations), `build_render_long_message_8k` 12863 (2000)
+- `pipeline_machine_0s_0d`: 2062 ns/op over 20000 iterations
+- `pipeline_machine_1s_0d`: 2463 ns/op over 20000 iterations
+- `pipeline_machine_10s_0d`: 4240 ns/op over 20000 iterations
+- `pipeline_machine_0s_10d`: 4267 ns/op over 20000 iterations
+- `pipeline_machine_long_message_8k`: 24004 ns/op over 2000 iterations
+- `pipeline_text_fail_0s`: 2049 ns/op over 20000 iterations
+- `pipeline_text_ok`: 2118 ns/op over 20000 iterations
+
 Findings filed (one bounded issue each, `status:needs-review`):
 
 - #84 `test:` local sink doubles in `console_streams` vs the shared
@@ -163,3 +188,13 @@ substage evidence before tracking (see Log).
   corrected in the same change. Stage 06 completion NOT claimed: #84–#89
   remain unresolved. Next step: maintainer triage of #84–#89, then PR for
   this audit branch (draft, per org conventions).
+- L4 (2026-12-12): #87 implemented on branch
+  `AiluraCheetah/test-measure-the-full-output-pipeline-in-the-per`:
+  bench header corrected to `coconsole-testing` (the same wrong-package
+  header in the other four benches fixed too; all five documented
+  commands run verbatim), `pipeline_*` cases added to `machine_render`
+  through the captured entry against in-memory sinks, and the
+  `coconsole-testing` dev-dependency enables the facade `json` feature
+  (dev-only) so machine cases price the real machine pipeline instead
+  of the feature-disabled error document. Numbers recorded in the
+  full-pipeline addendum above; no numeric limits introduced.
