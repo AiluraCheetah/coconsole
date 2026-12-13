@@ -35,7 +35,12 @@ mod type_check;
 /// type must also implement `serde::Serialize` (typically via a
 /// serde derive beside this one); which fields serialize, and how
 /// they are named or skipped, stay serde's grammar -- this derive
-/// declares no field attributes.
+/// declares no field attributes. The derive also generates the
+/// internal preservation implementation a handler return requires,
+/// so a derived type is directly returnable from a handler with
+/// no hand-written glue; a hand-written preservation
+/// implementation beside this derive duplicates the generated one
+/// and fails to compile.
 ///
 /// The implementation references the facade trait by its resolved
 /// `coconsole` path, so Cargo renames of the facade keep working.

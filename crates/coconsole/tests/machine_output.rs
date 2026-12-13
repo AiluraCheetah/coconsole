@@ -268,6 +268,25 @@ fn public_note_cmd() -> PublicNote {
     PublicNote("hello".to_string())
 }
 
+/// Derived text-only custom output (#63): the derive alone makes it
+/// a handler return — no hand-written preservation glue.
+#[derive(CommandOutput)]
+struct DerivedWords(u32);
+
+impl fmt::Display for DerivedWords {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "derived: {}", self.0)
+    }
+}
+
+static DERIVED_TEXT_ONLY_RUNS: AtomicUsize = AtomicUsize::new(0);
+
+#[command]
+fn derived_text_cmd() -> DerivedWords {
+    DERIVED_TEXT_ONLY_RUNS.fetch_add(1, Ordering::SeqCst);
+    DerivedWords(3)
+}
+
 #[command]
 fn secret_source_cmd() -> Result<String, CommandError> {
     Err(CommandError::general("auth failed").with_source(Secret::new(SECRET_VALUE.to_string())))
@@ -302,6 +321,7 @@ fn app() -> coconsole::CommandApplication {
         commands.register(secret_result_err_cmd::COMMAND);
         commands.register(secret_note_cmd::COMMAND);
         commands.register(public_note_cmd::COMMAND);
+        commands.register(derived_text_cmd::COMMAND);
         commands.register(secret_source_cmd::COMMAND);
     })
     .unwrap();
@@ -1411,4 +1431,41 @@ fn secret_result_handler_error_keeps_its_machine_document() {
          \"secondary_failures\":[],\"diagnostics\":[]}\n"
     );
     assert_secret_absent(&outcome);
+}
+
+// ---------------------------------------------------------------------
+// Derived custom output as handler return (#63 / 06.10): the derive
+// alone supplies preservation; text runs, machine rejects pre-handler.
+// ---------------------------------------------------------------------
+
+// One test owns the shared run counter across both phases, in
+// sequence, so parallel test execution cannot race the reset.
+#[test]
+fn derived_text_only_output_runs_in_text_and_is_rejected_in_machine_mode() {
+    DERIVED_TEXT_ONLY_RUNS.store(0, Ordering::SeqCst);
+
+    let outcome = app().try_run_with_args(["tool", "derived-text-cmd"]);
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "derived: 3\n");
+    assert_eq!(outcome.stderr, "");
+    assert_eq!(DERIVED_TEXT_ONLY_RUNS.load(Ordering::SeqCst), 1);
+
+    #[cfg(feature = "json")]
+    {
+        let outcome = app().try_run_with_args(["tool", "--json", "derived-text-cmd"]);
+        assert_eq!(outcome.exit_code, ExitCode::FAILURE);
+        assert_eq!(outcome.stdout, "");
+        assert!(
+            outcome
+                .stderr
+                .contains("custom output has no JSON capability for machine mode"),
+            "{}",
+            outcome.stderr
+        );
+        assert_eq!(
+            DERIVED_TEXT_ONLY_RUNS.load(Ordering::SeqCst),
+            1,
+            "handler must not run again"
+        );
+    }
 }

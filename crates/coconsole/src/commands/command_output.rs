@@ -32,6 +32,13 @@
 /// assert_eq!(Count(3).render_text().as_deref(), Some("count: 3"));
 /// assert_eq!(Count(3).render_json(), None);
 /// ```
+///
+/// Returning a custom type from a handler additionally requires
+/// preservation at the pipeline boundary. The `CommandOutput`
+/// derive generates it, so a derived type needs no further code
+/// in any return shape; a hand-written implementation of this
+/// trait keeps its manual preservation implementation through
+/// the internal seam.
 pub trait CommandOutput {
     /// Whether this type can render a JSON payload.
     ///

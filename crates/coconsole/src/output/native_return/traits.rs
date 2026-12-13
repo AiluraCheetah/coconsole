@@ -49,7 +49,10 @@ impl<V: MachineCapable> MachineCapable for Result<V, CommandError> {
 /// doc-hidden internal seam also lets a text-only custom type render
 /// through preservation (see the `command_output` target); custom
 /// values using the public `CommandOutput` trait normalize
-/// through [`normalize_command_output`] instead.
+/// through [`normalize_command_output`] instead. The `CommandOutput`
+/// derive generates this preservation implementation for derived
+/// types, delegating to the preserved normalization, so a derived
+/// type is a handler return with no hand-written glue.
 #[doc(hidden)]
 pub trait NativeValue {
     /// Whether this value carries a typed secret: the internal

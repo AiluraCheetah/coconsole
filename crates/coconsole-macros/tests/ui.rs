@@ -40,4 +40,5 @@ fn fail_cases() {
     t.compile_fail("tests/fixtures/handwritten-group.rs");
     t.compile_fail("tests/fixtures/invalid-returns.rs");
     t.compile_fail("tests/fixtures/invalid-machine-mode.rs");
+    t.compile_fail("tests/fixtures/duplicate-preservation.rs");
 }

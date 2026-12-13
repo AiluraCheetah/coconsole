@@ -1,0 +1,8 @@
+error[E0119]: conflicting implementations of trait `coconsole::__internal::NativeValue` for type `Duplicated`
+  --> tests/fixtures/duplicate-preservation.rs:9:8
+   |
+ 9 | struct Duplicated;
+   |        ^^^^^^^^^^ conflicting implementation for `Duplicated`
+...
+17 | impl NativeValue for Duplicated {
+   | ------------------------------- first implementation here

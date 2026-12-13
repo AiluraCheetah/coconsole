@@ -14,6 +14,14 @@
 //! `serde::Serialize` implementation (typically a serde derive beside
 //! this one); field selection, renaming and skipping stay serde's
 //! grammar, and this derive adds no field attributes of its own.
+//!
+//! Beside `CommandOutput`, the derive also generates the internal
+//! preservation implementation a handler return requires (#63), so a
+//! derived type is directly returnable from a handler — plain,
+//! `Result`, sync or async — with no hand-written glue. A hand-written
+//! preservation implementation beside this derive is a duplicate
+//! implementation error; hand-written `CommandOutput` implementations
+//! keep their manual preservation implementation unchanged.
 
 use proc_macro2::TokenStream;
 use quote::quote_spanned;
@@ -36,6 +44,13 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
     // Spanning the expansion at the type name keeps trait-bound
     // diagnostics (a missing `Display` or `Serialize`) on the type the
     // user wrote instead of on generated tokens.
+    //
+    // The second implementation is the handler-return preservation
+    // seam (#63): a derived type is directly returnable from a
+    // handler in plain, `Result` and async shapes, with no
+    // hand-written glue. It delegates to the same normalization the
+    // manual implementations call, mode-aware so a text selection
+    // never captures a JSON payload it will not emit.
     Ok(quote_spanned!(name.span() =>
         impl #impl_generics #facade::CommandOutput for #name #ty_generics #where_clause {
             const JSON_CAPABLE: bool = #json;
@@ -45,6 +60,16 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
             }
 
             #render_json
+        }
+
+        impl #impl_generics #facade::__internal::NativeValue for #name #ty_generics #where_clause {
+            fn preserved_value(self) -> #facade::__internal::PreservedNative {
+                #facade::__internal::normalize_command_output_preserved(self)
+            }
+
+            fn preserved_value_for(self, want_json: bool) -> #facade::__internal::PreservedNative {
+                #facade::__internal::normalize_command_output_preserved_for(self, want_json)
+            }
         }
     ))
 }

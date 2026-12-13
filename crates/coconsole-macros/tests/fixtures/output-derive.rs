@@ -1,5 +1,5 @@
-use ::renamed_facade::CommandOutput;
 use ::renamed_facade::__internal::{normalize_command_output, render_text};
+use ::renamed_facade::{Application, CommandError, CommandOutput, Commands, command};
 
 #[derive(CommandOutput)]
 struct Count(u32);
@@ -22,6 +22,19 @@ impl std::fmt::Display for ExplicitText {
     }
 }
 
+// A derived type is directly a handler return (#63): the derive
+// generates the preservation implementation alongside
+// `CommandOutput`, in plain and `Result` return shapes alike.
+#[command]
+fn count_cmd() -> Count {
+    Count(3)
+}
+
+#[command]
+fn count_result_cmd() -> Result<Count, CommandError> {
+    Ok(Count(4))
+}
+
 fn main() {
     // Bare derive: text-only, capability queryable on the type.
     assert!(!<Count as CommandOutput>::JSON_CAPABLE);
@@ -36,4 +49,23 @@ fn main() {
     assert_eq!(status, std::process::ExitCode::SUCCESS);
     assert_eq!(out, b"count: 3\n");
     assert!(err.is_empty());
+
+    // Derived returns run end to end as handlers, with no
+    // hand-written preservation glue in this consumer crate.
+    let commands = Commands::compose(|commands| {
+        commands.register(count_cmd::COMMAND);
+        commands.register(count_result_cmd::COMMAND);
+    })
+    .unwrap();
+    let app = Application::new("tool").commands(commands).unwrap();
+
+    let outcome = app.try_run_with_args(["tool", "count-cmd"]);
+    assert_eq!(outcome.exit_code, std::process::ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "count: 3\n");
+    assert_eq!(outcome.stderr, "");
+
+    let outcome = app.try_run_with_args(["tool", "count-result-cmd"]);
+    assert_eq!(outcome.exit_code, std::process::ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, "count: 4\n");
+    assert_eq!(outcome.stderr, "");
 }

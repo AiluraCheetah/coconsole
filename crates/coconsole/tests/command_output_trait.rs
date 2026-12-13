@@ -9,7 +9,7 @@ mod common;
 use std::{fmt, process::ExitCode};
 
 use crate::common::{normalize_command_output, render_text};
-use coconsole::CommandOutput;
+use coconsole::{CommandError, CommandOutput, command};
 
 /// Text-only custom output: no serialization capability, no serde.
 struct Count(u32);
@@ -47,6 +47,25 @@ impl fmt::Display for DerivedCount {
     }
 }
 
+/// A derived type is directly a handler return (#63): the derive
+/// generates the preservation implementation alongside
+/// `CommandOutput`, so no hand-written glue is needed in any
+/// supported return shape.
+#[command]
+fn derived_count_cmd() -> DerivedCount {
+    DerivedCount(3)
+}
+
+#[command]
+fn derived_count_result_cmd() -> Result<DerivedCount, CommandError> {
+    Ok(DerivedCount(3))
+}
+
+#[command]
+async fn derived_count_async_cmd() -> DerivedCount {
+    DerivedCount(3)
+}
+
 /// Silent custom output: renders no text payload.
 struct Quiet;
 
@@ -60,6 +79,15 @@ fn render_through_pipeline<T: CommandOutput>(value: T) -> (ExitCode, Vec<u8>, Ve
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let status = render_text(normalize_command_output(value), &mut out, &mut err);
     (status, out, err)
+}
+
+#[test]
+fn derived_type_is_a_handler_return_in_every_shape() {
+    // The handlers above compile against the adapter bounds and
+    // remain callable, as every generated handler does.
+    assert_eq!(derived_count_cmd().0, 3);
+    assert_eq!(derived_count_result_cmd().unwrap().0, 3);
+    let _async_handler = derived_count_async_cmd;
 }
 
 #[test]

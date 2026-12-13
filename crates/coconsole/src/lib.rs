@@ -62,6 +62,18 @@ pub use commands::command_output::CommandOutput;
 /// `serde::Serialize` implementation, and serde's grammar decides
 /// which fields serialize. Malformed helper use is a spanned
 /// compile error.
+///
+/// The derive also generates the preservation implementation a
+/// handler return requires, so a derived type is directly
+/// returnable from a `#[command]` handler — plain, `Result`, sync
+/// or async — with no hand-written glue. Do not hand-write that
+/// implementation beside the derive (it would duplicate the
+/// generated one); a hand-written `CommandOutput` implementation
+/// keeps its manual preservation implementation. A derived type
+/// that renders a [`Secret`] gets no secret detection from the
+/// derive: do not derive on such a type; write its rendering and
+/// preservation implementations by hand and declare the secret
+/// on the latter, as documented on the internal seam.
 pub use coconsole_macros::CommandOutput;
 pub use composition_error::CompositionError;
 pub use console::{
