@@ -1,6 +1,14 @@
 //! Public declarative facade for Coconsole.
 //!
 //! Requires stable Rust 1.91 or newer (the declared MSRV).
+//!
+//! ## Example
+//!
+//! `examples/getting_started.rs` in this crate is a consumer-facing
+//! synchronous application built only on the public API: composed
+//! subcommands, a JSON-capable output behind the `json` feature,
+//! and an error path exiting with code 2. Run it with
+//! `cargo run -p coconsole --features json --example getting_started`.
 
 pub use coconsole_macros::{
     Args, after, app, before, cli, command, commands, compose_hooks, compose_services, finally,

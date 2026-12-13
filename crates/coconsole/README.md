@@ -48,6 +48,21 @@ let root = Application::new("greet").root(greet::COMMAND).unwrap();
 assert_eq!(root.name(), "greet");
 ```
 
+For a complete runnable application — composed subcommands, a
+JSON machine output, and an error path with its exit code — see
+`examples/getting_started.rs`, built only on the public API (CI
+builds it under the `json` feature so it cannot rot):
+
+```sh
+cargo run -p coconsole --features json --example getting_started -- greet world
+cargo run -p coconsole --features json --example getting_started -- --json status
+cargo run -p coconsole --features json --example getting_started -- task add ""
+```
+
+Copy it into your own crate with the consumption form above,
+enabling the facade `json` feature plus `serde` with its
+`derive` feature, as shown in the example header.
+
 ## Registering commands from a parent module
 
 With one module per command, keep the handler in its own module and
