@@ -2,7 +2,7 @@
 //! Build-only sampling profile: where does `Parser::nested` spend
 //! its time (validation vs flatten/clones vs clap projection)?
 //!
-//! Run with `cargo bench -p coconsole --bench profile_build`.
+//! Run with `cargo bench -p coconsole-testing --bench profile_build --locked`.
 //! Uses `pprof` (perf_event, per-process) over a pure build loop on
 //! the complex example tree, writes collapsed stacks to the
 //! system temp directory, and prints the top

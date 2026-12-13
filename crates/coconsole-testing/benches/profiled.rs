@@ -1,7 +1,7 @@
 #![cfg(unix)]
 //! Sampling profile of the parity workloads (both sides).
 //!
-//! Run with `cargo bench -p coconsole --bench profiled`.
+//! Run with `cargo bench -p coconsole-testing --bench profiled --locked`.
 //! Uses `pprof` (perf_event, per-process; no `perf` binary needed)
 //! at 999 Hz while each side runs its hot loops, then writes
 //! collapsed stacks per side in the system temp directory and prints the

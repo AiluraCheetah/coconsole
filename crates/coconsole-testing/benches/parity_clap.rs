@@ -1,6 +1,6 @@
 //! Parity bench: coconsole complex example vs handwritten clap equivalent.
 //!
-//! Run with `cargo bench -p coconsole --bench parity_clap`.
+//! Run with `cargo bench -p coconsole-testing --bench parity_clap --locked`.
 //! Both sides are the `complex_cli` / `complex_cli_clap` examples
 //! included as modules, driven through the same argv surface; the
 //! bench asserts identical stdout once before measuring. Stdlib

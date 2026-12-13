@@ -11,8 +11,11 @@ publish.workspace = true
 [dev-dependencies]
 # Benches and examples measure the facade from downstream, like a
 # consumer would (plus its __internal seam for parse-only splits).
+# The `json` feature is enabled dev-only so the machine-output
+# benches price the real machine pipeline instead of the
+# feature-disabled error document.
 # Dev-only edges, per docs/architecture/crate-boundaries.md.
-coconsole = { path = "../coconsole" }
+coconsole = { path = "../coconsole", features = ["json"] }
 # Parity example/bench equivalent: same clap version and feature set the
 # facade itself builds on, so the comparison is against the same clap.
 clap = { version = "=4.6.10", default-features = false, features = ["std", "string", "help", "usage", "error-context"] }
