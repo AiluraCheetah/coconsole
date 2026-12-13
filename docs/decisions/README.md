@@ -49,13 +49,13 @@ assertion of implementation, compilation, test, or benchmark results.
 | [ADR-25](ADR-25.md) | Evidence-based performance budgets | Accepted | [SPEC-25](../specifications/quality-and-packaging.md#spec-25) |
 | [ADR-26](ADR-26.md) | Platform, release, licensing and MSRV | Accepted | [SPEC-26](../specifications/quality-and-packaging.md#spec-26) |
 | [ADR-27](ADR-27.md) | Root-bound immutable prompt provider | Accepted | [SPEC-27](../specifications/runtime-and-io.md#spec-27) |
+| [ADR-28](ADR-28.md) | Structured machine error document | Accepted | [SPEC-17](../specifications/runtime-and-io.md#spec-17) |
 | [ADR-29](ADR-29.md) | Noninteractive Console reads | Accepted | [SPEC-16](../specifications/runtime-and-io.md#spec-16) |
 
 ## Proposed
 
 | ID | Decision | Status | Requirement |
 | --- | --- | --- | --- |
-| [ADR-28](ADR-28.md) | Structured machine error document | Proposed | [SPEC-17](../specifications/runtime-and-io.md#spec-17) |
 | [ADR-30](ADR-30.md) | Test global-state isolation inventory | Proposed | [SPEC-24](../specifications/quality-and-packaging.md#spec-24) |
 | [ADR-31](ADR-31.md) | Clap parity for `--json` repeats and styled help | Proposed | [SPEC-16](../specifications/runtime-and-io.md#spec-16) |
 | [ADR-32](ADR-32.md) | Output failure handling per stream and platform | Proposed | [SPEC-17](../specifications/runtime-and-io.md#spec-17) |

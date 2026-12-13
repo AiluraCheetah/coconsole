@@ -1,14 +1,14 @@
 //! Slice C machine output: mixed-mode activation and the success
 //! truth table (#20 / 06.11, SPEC-16), plus the structured machine
 //! error document (#22 / 06.12, decision package P3, ADR-28
-//! proposal): one versioned JSON document (`1.0.0`) as the whole
+//! Accepted, #86): one versioned JSON document (`1.0.0`) as the whole
 //! stderr payload in machine mode, no document on success, and
 //! `error: null` when only secondary failures exist.
 //!
 //! Success payloads are terminated exactly once (added only if
 //! missing) — the final framing ratified by the maintainer via the
-//! stage coordinator on 2026-12-11 (06.13, #23; ADR-28 remains
-//! Proposed, acceptance a maintainer merge-time act); the error
+//! stage coordinator on 2026-12-11 (06.13, #23; ADR-28 Accepted,
+//! #86); the error
 //! document's framing is the P3 decision (one document, terminated
 //! once by the pipeline). Handler `Console` diagnostics capture
 //! per invocation in machine mode (suppressed on success, folded
@@ -978,7 +978,7 @@ fn machine_failure_plus_failing_finally_folds_into_one_document() {
 fn machine_payloads_are_terminated_exactly_once_when_already_terminated() {
     // Native String verbatim under the SPEC-17 terminator rule: an
     // existing terminator is unchanged, never doubled (ratified
-    // final framing, 06.13; ADR-28 remains Proposed).
+    // final framing, 06.13; ADR-28 Accepted, #86).
     let outcome = app().try_run_with_args(["tool", "--json", "terminated-text-cmd"]);
     assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
     assert_eq!(outcome.stdout, "hello\n");

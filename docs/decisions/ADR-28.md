@@ -2,11 +2,15 @@
 
 ## Status
 
-Proposed. Under consideration through the
-[change process](change-process.md); merging the change that
-records this proposal only files it and is not its acceptance. This
-proposal governs nothing until it is Accepted and the normative
-text is revised in that same change.
+Accepted. The framing and schema below were decided by the
+maintainer via the stage coordinator on 2026-12-11 (decision
+package P3 for substages 06.12–06.14); acceptance of this record
+as written is recorded for issue #86 on 2026-12-12, through the
+[change process](change-process.md). The normative text
+([SPEC-17](../specifications/runtime-and-io.md#spec-17)) is
+revised in that same change. This record supersedes nothing;
+plan 06's earlier "ADR-15 machine protocol" name was only a plan
+label, and ADR-15 remains in force.
 
 Provenance: the framing and schema below were decided by the
 maintainer via the stage coordinator on 2026-12-11 (decision
@@ -162,17 +166,16 @@ secondary failures that text mode reports as separate lines
 - Machine-mode success payloads per return shape remain package
   P2/06.11 (#20); this decision covers only the error document
   and its folding.
-- Until this ADR is Accepted, SPEC-17's open shape is recorded
-  as proposed by the paragraph that cites this record; the
-  implemented facade types are the evidence for review, not a
-  normative contract.
+- SPEC-17 records this shape normatively under this Accepted
+  ADR, revised in the acceptance change (#86); the implemented
+  facade types implement that contract.
 
 ## References
 
 - Issue #22 (06.12 structured errors); plan 06 substages
   06.12–06.13 and decision package P3.
 - [SPEC-17](../specifications/runtime-and-io.md#spec-17)
-  (structured errors on stderr; shape proposed here),
+  (structured errors on stderr; shape decided here),
   [SPEC-16](../specifications/runtime-and-io.md#spec-16) routing
   table (D5), [SPEC-15](../specifications/runtime-and-io.md#spec-15)
   secondary-failure precedence (#209).
@@ -194,9 +197,10 @@ secondary failures that text mode reports as separate lines
   `machine_success_without_failures_emits_no_document`): machine failure writes
   the document once to stderr with stdout untouched, success payload still
   reaches stdout, and status precedence is preserved.
-- Pending: maintainer acceptance of this proposal (explicit
-  review, per the change process), and the #20 activation wiring
-  that selects machine rendering for a resolved invocation.
+- Acceptance recorded for issue #86 on 2026-12-12 (explicit
+  maintainer review, per the change process); the #20 activation
+  wiring that selects machine rendering for a resolved invocation
+  landed with #22/#23 at ordered-merge integration.
 
 ## Addendum — ratification record (2026-12-11, #23 / 06.13)
 
@@ -213,4 +217,6 @@ failure). This addendum records that ratification alongside
 this proposal; it changes nothing in the Status above. ADR-28
 remains Proposed; its acceptance (explicit maintainer review,
 per the change process) is a merge-time act, not effected by
-recording the ratification here or by merging #23.
+recording the ratification here or by merging #23. Acceptance
+was later recorded for issue #86 on 2026-12-12 (see Status
+above).

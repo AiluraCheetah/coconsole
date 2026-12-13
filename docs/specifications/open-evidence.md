@@ -141,13 +141,13 @@ ADR-15 revisit trigger.
 
 **Result normalization and stderr framing.**
 
-**Status:** evidence collected (experiment 01-09, consolidated in 01.16; no
-framing or new error fields are approved).
+**Status:** evidence collected (experiment 01-09, consolidated in 01.16;
+framing decided under ADR-28, Accepted #86).
 
-- stderr framing (strict machine mode vs framed diagnostics protocol) — proposal
-  recorded, decision pending acceptance: ADR-28 (Proposed, maintainer decision
-  via coordinator 2026-12-11) chooses one versioned JSON document as the whole
-  stderr payload; trigger: ADR-28 acceptance
+- stderr framing (strict machine mode vs framed diagnostics protocol) —
+  decision recorded: ADR-28 (Accepted, #86; maintainer decision via
+  coordinator 2026-12-11) chooses one versioned JSON document as the whole
+  stderr payload; the ADR-28 acceptance trigger is met
 
 [Plan 01.09 and 01.15](../../plan/01-research-and-proofs-of-concept.md#substages);
 [implementation 06.12–06.17](../../plan/06-console-results-and-errors.md#substages).
@@ -161,8 +161,10 @@ errors without assuming an unapproved field or delimiter.
 **Open conflict:** stderr is both the diagnostics channel and the
 structured-error channel. Plain diagnostics plus JSON can make whole-stream
 parsing ambiguous. Strict framing, diagnostic suppression and any permitted
-interleaving must be decided from the captured cases. Neither newline-delimited
-JSON nor a single stderr document is approved.
+interleaving had to be decided from the captured cases. ADR-28
+(Accepted, #86) approves the single versioned stderr document and
+rejects newline-delimited JSON records (see Alternatives in
+ADR-28).
 
 ### POC-06
 
