@@ -114,6 +114,7 @@ fn expand(args: TokenStream, mut function: ItemFn, attribute: &str) -> syn::Resu
         &method,
         &facade,
         &descriptor::DescriptorSpec {
+            vis: &vis,
             kind: descriptor::DescriptorKind::Hook,
             metadata_type: &syn::parse_quote!(#facade::__internal::HookMetadata<'static>),
             metadata: &metadata,

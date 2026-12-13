@@ -116,6 +116,7 @@ pub(crate) fn expand(args: TokenStream, mut function: ItemFn) -> Result<TokenStr
         &method,
         &facade,
         &descriptor::DescriptorSpec {
+            vis,
             kind: descriptor::DescriptorKind::Command,
             metadata_type: &metadata_type,
             metadata: &metadata,

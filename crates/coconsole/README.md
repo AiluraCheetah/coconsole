@@ -44,6 +44,46 @@ let root = Application::new("greet").root(greet::COMMAND).unwrap();
 assert_eq!(root.name(), "greet");
 ```
 
+## Registering commands from a parent module
+
+With one module per command, keep the handler in its own module and
+re-export its generated descriptor there, then register the re-export
+from the parent module that composes the application:
+
+```rust
+// src/commands/info.rs
+use coconsole::{Args, command};
+
+#[derive(Args)]
+struct InfoFlags {
+    #[flag(help = "show details")]
+    verbose: bool,
+}
+
+pub use self::info::COMMAND;
+
+#[command]
+fn info(#[args] flags: InfoFlags) -> String {
+    if flags.verbose { "info: on".to_owned() } else { "info: off".to_owned() }
+}
+```
+
+```rust
+// src/commands/mod.rs
+pub mod info;
+
+use coconsole::{CommandSet, Commands, RegistrationError};
+
+pub fn compose() -> Result<CommandSet, RegistrationError> {
+    Commands::compose(|commands| commands.register(info::COMMAND))
+}
+```
+
+The handler and its flag/output types keep their natural visibility —
+typically private to the command module. Generated items follow the
+handler's visibility, so registering from the parent module does not
+require widening those types (for example to `pub(crate)`).
+
 ## Features
 
 The default feature set is empty (text-only, no Tokio):
