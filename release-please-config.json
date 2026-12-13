@@ -6,39 +6,94 @@
   "bump-minor-pre-major": true,
   "separate-pull-requests": true,
   "sequential-calls": true,
-  "plugins": ["cargo-workspace"],
   "packages": {
     "crates/coconsole": {
       "component": "coconsole",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole')].version"
+        }
+      ]
     },
     "crates/coconsole-cli": {
       "component": "coconsole-cli",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole-cli')].version"
+        }
+      ]
     },
     "crates/coconsole-config": {
       "component": "coconsole-config",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole-config')].version"
+        }
+      ]
     },
     "crates/coconsole-container": {
       "component": "coconsole-container",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole-container')].version"
+        }
+      ]
     },
     "crates/coconsole-core": {
       "component": "coconsole-core",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole-core')].version"
+        }
+      ]
     },
     "crates/coconsole-macros": {
       "component": "coconsole-macros",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole-macros')].version"
+        }
+      ]
     },
     "crates/coconsole-test-support": {
       "component": "coconsole-test-support",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole-test-support')].version"
+        }
+      ]
     },
     "crates/coconsole-testing": {
       "component": "coconsole-testing",
-      "release-type": "rust"
+      "release-type": "rust",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='coconsole-testing')].version"
+        }
+      ]
     }
   }
 }
