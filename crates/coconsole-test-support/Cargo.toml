@@ -3,6 +3,7 @@ name = "coconsole-test-support"
 description = "Shared harness helpers for in-repo tests (bounded waits, stream fixtures; dev-only leaf)."
 version = "0.0.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false

@@ -16,8 +16,9 @@ distribution and community use. Build console applications, not infrastructure.
   architecture.
 - Public source, English documentation, Rustdoc/docs.rs, crates.io, MIT OR
   Apache-2.0.
-- Rust 2024, Linux/Windows/macOS, MSRV determined by actual dependencies (at
-  least 1.85), coordinated crate versions initially, documented breaking changes
+- Rust 2024, Linux/Windows/macOS, MSRV determined by actual dependencies
+  (currently 1.91, above the 1.85 language floor), coordinated crate
+  versions initially, documented breaking changes
   in alpha, independently versioned machine schemas.
 
 ## Scope

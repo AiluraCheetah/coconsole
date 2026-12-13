@@ -11,6 +11,10 @@ composes, parses, and executes them. Dependency resolution lives in
 generation in `coconsole-macros`; the facade wires them together
 behind the declarative surface — there is no parallel manual API.
 
+## Requirements
+
+Stable Rust 1.91 or newer (the declared MSRV, proven by CI).
+
 ## What's inside
 
 | Module | Responsibility |

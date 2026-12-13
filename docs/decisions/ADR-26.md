@@ -11,7 +11,11 @@ consumers.
 
 ## Decision
 
-Rust 2024, stable Rust, MSRV determined by needs/dependencies (at least 1.85).
+Rust 2024, stable Rust, MSRV determined by needs/dependencies
+(at least 1.85). The measured minimum is 1.91 — let-chains (1.88) and
+`const TypeId::of` (1.91) are demonstrated needs — declared as
+`rust-version` in every crate manifest and proven by the MSRV CI
+job (issue #66).
 Linux/Windows/macOS. Coordinated crate versions initially, documented breaking
 changes in alpha. Public GitHub/crates.io distribution, English documentation
 and Rustdoc. MIT OR Apache-2.0 target.
@@ -28,7 +32,8 @@ dual-licensed before Stage 00.06 are not warranted.
 
 ## Consequences
 
-Validate Linux, Windows and macOS, and the actual minimum toolchain. Apply dual
+Validate Linux, Windows and macOS. The actual minimum toolchain is
+validated (1.91, issue #66); platform validation remains open. Apply dual
 licensing separately under Stage 00.06.
 
 ## References
@@ -38,5 +43,7 @@ licensing separately under Stage 00.06.
 
 ## Evidence
 
-- Implementation evidence: pending; see
+- MSRV evidence: 1.91 verified — 1.90 fails on `const TypeId::of`, 1.91
+  checks all features and passes the library-target tests (the MSRV CI
+  job, issue #66). Remaining implementation evidence: pending; see
   [POC-11: features and portability](../specifications/open-evidence.md#poc-11).

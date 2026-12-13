@@ -41,6 +41,7 @@ revert.
 | --- | --- |
 | Rust quality | Formatting, strict Clippy, architecture fixtures, and exact downstream macro diagnostics on Linux |
 | Rust build and test (linux/macos/windows) | Pinned stable toolchain, locked workspace test with defaults, separate minimal facade test on each platform |
+| MSRV (1.91) | Locked all-features check of library/bin targets and library-target tests with Rust 1.91 on Linux, for Rust/manifest changes |
 | Rust code analysis | Per-file code-metrics ratchet on Linux, for Rust source/manifest changes; thresholds live in `rust-code-analysis.toml`, mirrored as job inputs in `ci.yml` and enforced locally by `make code-analysis` |
 | Semgrep | OSS scan with `.semgrep.yml` local rules plus the `p/rust` registry ruleset at WARNING/ERROR severities on Linux, for Rust/manifest/Semgrep-config changes; enforced locally by `make semgrep` |
 | Markdown (rumdl) | `rumdl check` over all Markdown on Linux, for Markdown/config changes; MD013 enforces 80 columns via reflow (code blocks exempt in `.rumdl.toml`) |
@@ -55,6 +56,8 @@ GitHub's permission to run must still receive that permission; GitHub's
 authorization gate is not a path-filter outcome.
 
 The workflow uses the [development toolchain file](../rust-toolchain.toml).
+The MSRV job is the exception: it installs 1.91 explicitly and selects
+it with `cargo +1.91`, overriding the toolchain file.
 Default versus minimal checks distinguish feature sets (the JSON serializer
 feature, optional Tokio integration) and the dependency graph; the parser, DI,
 macro diagnostics, and async execution paths are exercised by the workspace test

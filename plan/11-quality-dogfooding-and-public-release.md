@@ -42,7 +42,8 @@ GitHub issue links.
 
 ## Traceability
 
-Release-stage substages are gating substages; every substage is pending.
+Release-stage substages are gating substages; every substage is pending
+except 11.14 (MSRV 1.91 declared and CI-verified, issue #66).
 Baseline measurements tracked under POC-10/POC-11 do not by themselves implement
 any substage below.
 
@@ -61,7 +62,7 @@ any substage below.
 | 11.11 | — | pending | Budgets undecided (ADR-25) |
 | 11.12 | — | pending | — |
 | 11.13 | — | pending | POC-11 matrix evidence |
-| 11.14 | — | pending | MSRV undecided (ADR-26) |
+| 11.14 | #66 | done | MSRV 1.91 measured (1.90 fails on `const TypeId::of`), declared in manifests, proven by the MSRV CI job (ADR-26) |
 | 11.15 | — | pending | — |
 | 11.16 | — | pending | — |
 | 11.17 | — | pending | — |

@@ -51,8 +51,10 @@ See [POC-10](open-evidence.md#poc-10).
 ### SPEC-26
 
 **Platform and distribution.** Use Rust 2024 on stable Rust, supporting Linux,
-Windows and macOS. Choose MSRV from demonstrated needs and dependencies, with
-1.85 as the minimum possible version, not a promise to support 1.85. Coordinate
+Windows and macOS. Declare the MSRV from demonstrated needs and dependencies
+and prove it in CI: the current consumer MSRV is 1.91, above the 1.85 Rust
+2024 language floor because let-chains (1.88) and `const TypeId::of` (1.91)
+are demonstrated needs. Coordinate
 crate versions initially and document breaking changes during alpha. Public
 distribution targets GitHub and crates.io; documentation and Rustdoc are in
 English. The license is MIT OR Apache-2.0; see the

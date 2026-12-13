@@ -1,4 +1,4 @@
-"""Contract checks for the Semgrep, SonarQube, and Codecov integration."""
+"""Contract checks for Semgrep, SonarQube, Codecov, QA tiers, and the MSRV."""
 
 import json
 import shutil
@@ -208,6 +208,47 @@ class QaTierTests(unittest.TestCase):
         self.assertEqual(1, len(installs))
         self.assertIn(
             "steps.ucache-tools.outputs.cache-hit", installs[0].get("if", "")
+        )
+
+
+class MsrvTests(unittest.TestCase):
+    @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
+    def test_msrv_declared_in_every_crate_and_proven_in_ci(self):
+        # The declared consumer MSRV must ride in every crate manifest
+        # and be proven by the CI job that shares its value: a manifest
+        # bump without the matching job change (or vice versa) would
+        # silently drop the guarantee issue #66 established.
+        if tomllib is None:
+            self.skipTest("tomllib/tomli is not installed")
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        msrv = workspace["workspace"]["package"]["rust-version"]
+        self.assertRegex(msrv, r"^\d+\.\d+$")
+        for manifest in sorted((ROOT / "crates").glob("*/Cargo.toml")):
+            package = tomllib.loads(manifest.read_text())["package"]
+            self.assertEqual(
+                {"workspace": True},
+                package["rust-version"],
+                f"{manifest} must inherit rust-version.workspace",
+            )
+        ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+        job = ci["jobs"]["msrv"]
+        self.assertEqual({"contents": "read"}, job["permissions"])
+        self.assertIn("timeout-minutes", job)
+        self.assertIn("msrv", ci["jobs"]["gate"]["needs"])
+        steps = "\n".join(step.get("run", "") for step in job["steps"])
+        self.assertIn(f"rustup toolchain install {msrv}", steps)
+        self.assertIn(
+            f"cargo +{msrv} check --workspace --all-features --locked"
+            " --lib --bins",
+            steps,
+        )
+        self.assertIn(
+            f"cargo +{msrv} check -p coconsole --no-default-features"
+            " --locked --lib",
+            steps,
+        )
+        self.assertIn(
+            f"cargo +{msrv} test --workspace --locked --lib", steps
         )
 
 
