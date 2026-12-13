@@ -189,10 +189,15 @@ reserved names only after collision tests.
 
 **Configuration engine and dotenv precedence.**
 
-**Status:** evidence collected (experiment 01-11, consolidated in 01.16; neither
+**Status:** evidence collected (experiment 01-11, consolidated in 01.16; a
+timeboxed `config`-rs provenance spike for 07.01 phase 1 and a SPEC-19
+fixture + real-file benchmark verification for phase 2 are recorded in
+[07-01](../../experiments/07-01-config-provenance-spike/README.md); neither
 engine nor dotenv precedence is selected).
 
-- configuration engine selection — pending; trigger: ADR-18
+- configuration engine selection — evidence collected for ADR-18;
+  selection proposed in [ADR-33](../../docs/decisions/ADR-33.md)
+  (Proposed), pending maintainer approval in review
 - dotenv precedence — pending; trigger: ADR-18
 
 [Plan 01.11](../../plan/01-research-and-proofs-of-concept.md#substages).

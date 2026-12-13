@@ -1,0 +1,97 @@
+# Probe output — experiments/07-01-config-provenance-spike
+# Command (from this directory): cargo run --locked
+# Toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) / cargo 1.100.1 (3acc79c0c 2026-11-05)
+# Platform: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+
+== A stamped Map layers
+  server <- None
+  server.host <- Some("environment")
+  server.port <- Some("overrides")
+  server.token <- Some("environment")
+  server.workers <- Some("project")
+  tags <- Some("project")
+  kind server.host = String("env.example")
+  kind server.port = I64(9000)
+  kind server.token = String("[REDACTED]")
+  kind server.workers = I64(4)
+  kind tags = Array([Value { origin: Some("project"), kind: String("project") }])
+  typed port = Some(9000)
+== B built-in sources (no environment layer)
+  server <- None
+  server.host <- None
+  server.port <- None
+  server.token <- None
+  server.workers <- None
+  tags <- None
+  kind server.host = String("user.example")
+  kind server.port = I64(9000)
+  kind server.token = String("[REDACTED]")
+  kind server.workers = I64(4)
+  kind tags = Array([Value { origin: None, kind: String("project") }])
+== C built-in Environment source
+  server <- None
+  server.host <- Some("the environment")
+  server.port <- Some("the environment")
+  kind server.host = String("env.example")
+  kind server.port = I64(9000)
+== C2 built-in Environment, empty host
+  server <- None
+  server.host <- Some("the environment")
+  server.port <- Some("the environment")
+  kind server.host = String("")
+  kind server.port = I64(9000)
+== D Config::try_from control
+  server <- None
+  server.host <- None
+  server.port <- None
+  kind server.host = String("typed.example")
+  kind server.port = U64(1234)
+== E snapshot-diff origins
+  server.host <- environment
+  server.port <- overrides
+  server.token <- environment
+  server.workers <- project
+  tags <- project
+== E2 snapshot-diff, override repeats project value (port=8100)
+  server.host <- environment
+  server.port <- project
+  server.token <- environment
+  server.workers <- project
+  tags <- project
+  stamped server.port <- Some("overrides")
+== F1 scalar replaces table
+  server <- Some("user")
+  kind server = String("scalar")
+== F2 table replaces scalar
+  server <- None
+  server.host <- Some("user")
+  kind server.host = String("h")
+== G flat dotted/cased Map key
+  Server <- None
+  Server.Host <- Some("defaults")
+  kind Server.Host = String("flat.example")
+  get server.host = None
+  get Server.Host = Some("flat.example")
+== H1 datetime via File source
+  n <- None
+  when <- None
+  kind n = I64(1)
+  kind when = String("2026-01-01T00:00:00Z")
+== H2 datetime via stamped conversion
+  n <- Some("defaults")
+  when <- Some("defaults")
+  kind n = I64(1)
+  kind when = String("2026-01-01T00:00:00Z")
+== I File::with_name real file
+  server <- None
+  server.host <- Some("../../../../../../../../tmp/coconsole-spike-07-01/user.toml")
+  kind server.host = String("file.example")
+== J layers: ["defaults", "user", "project", "environment", "overrides"]
+
+# K extension-trait shadowing probe (temporary tests/shadow_probe.rs, removed after capture)
+# Expectation: inherent Config::get wins over trait get; annotating MineError fails to compile.
+error[E0308]: mismatched types
+   |                ----------------------   ^^^^^^^^^^^^^^^ expected `Result<i64, MineError>`, found `Result<_, ConfigError>`
+   |                expected due to this
+   = note: expected enum `Result<i64, MineError>`
+              found enum `Result<_, ConfigError>`

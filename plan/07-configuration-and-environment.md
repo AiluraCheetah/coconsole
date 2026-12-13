@@ -396,7 +396,7 @@ this stage (07.15) and carries no pending precedence decision here.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
-| 07.01 | — | pending | [POC-07](../docs/specifications/open-evidence.md#poc-07) decision pending (ADR-18) |
+| 07.01 | — | evidence recorded; selection proposed | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection proposed in [ADR-33](../docs/decisions/ADR-33.md) (Proposed), pending maintainer approval; lightweight fallback retained |
 | 07.02 | — | pending | Engine-neutral; not blocked by ADR-18 |
 | 07.03 | — | pending | ADR-18 pending |
 | 07.04 | — | pending | ADR-18 pending |

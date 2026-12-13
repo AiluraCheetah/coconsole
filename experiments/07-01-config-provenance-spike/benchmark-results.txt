@@ -1,0 +1,10 @@
+# 07.01 phase 2 benchmark — method adapted from 01-11
+# Command (from this directory): python3 benchmark.py
+# Toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) / cargo 1.100.1 (3acc79c0c 2026-11-05)
+# Platform: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64
+
+fixture_bytes={'defaults.toml': 33425, 'user.toml': 53, 'project.toml': 95, 'environment.toml': 47, 'overrides.toml': 19}
+name stripped_B one_load_median_ms loop_median_ms peak_rss_kib_max_of_five
+lightweight 651256 3.111 531.784 4220
+config-stamped 811696 4.036 855.731 4980
+config-builtin 811696 3.683 769.514 4644

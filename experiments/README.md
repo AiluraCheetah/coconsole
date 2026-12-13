@@ -33,6 +33,7 @@ Stage 01 consolidation lives in
 | [01-16 Evidence index and Stage 01 consolidation](01-16-evidence-index/README.md) | #38 | register-wide |
 | [01-17 Cross-crate Coco composition](01-17-cross-crate-coco-composition/README.md) | #170 | POC-12 |
 | [03-18 Macro compilation cost](03-18-macro-build-cost/README.md) | Stage 03 | POC-13 |
+| [07-01 Config provenance spike](07-01-config-provenance-spike/README.md) | Stage 07.01 (phases 1–2) | POC-07 |
 
 ## Adding and closing an experiment
 
