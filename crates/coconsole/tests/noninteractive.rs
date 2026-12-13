@@ -7,17 +7,27 @@
 //! closed with the classified unavailable-input outcome before any
 //! read is attempted; an interactive `Console` reads may block and
 //! only the harness enforces timeouts; EOF stays the std `Ok(0)`
-//! success on the interactive path. The machine-mode cell lands
-//! behind the #20 seam after that issue merges; this slice stages
-//! the caller-flag cell only.
+//! success on the interactive path. The machine-mode cell (#85)
+//! lands behind the #20 seam: an invocation whose resolved mode
+//! is machine refuses reads with the same outcome, without any
+//! caller flag, on the sync and async paths.
 
 use std::{
     io::{self, BufReader, Cursor},
+    process::ExitCode,
+    sync::Arc,
     time::Duration,
 };
 
-use coconsole::{Console, Streams, TerminalCapabilities, TerminalEnvironment};
+use coconsole::{
+    Application, Console, OutputMode, Services, Streams, TerminalCapabilities, TerminalEnvironment,
+    command,
+};
+#[cfg(feature = "json")]
+use coconsole_test_support::complete;
 use coconsole_test_support::{BlockingReader, SharedBuffer, complete_within};
+
+mod common;
 
 /// The fixed classified message for a read attempted without
 /// available input (pinned literally, per the 2026-12-11 decision).
@@ -175,4 +185,201 @@ fn consoles_are_interactive_by_default_until_the_caller_says_otherwise() {
     let mut line = String::new();
     assert_eq!(console.read_line(&mut line).unwrap(), 3);
     assert_eq!(line, "hi\n");
+}
+
+/// Composition-root facades for the invocation-level cases below:
+/// the input each facade starts with is queued by the test under
+/// the shared serial lock, and the built facade is stashed so a
+/// test can read through it after the invocation ends.
+mod declarations {
+    use std::io::Cursor;
+    use std::sync::Mutex;
+
+    use coconsole::{Console, Streams, singleton};
+    use coconsole_test_support::SharedBuffer;
+
+    // Function-local statics (TO-CNT-01): per-test state behind
+    // accessors, serialized by the common serial lock in the
+    // invocation-level cases below.
+    fn pending_input() -> &'static Mutex<Option<Vec<u8>>> {
+        static PENDING_INPUT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+        &PENDING_INPUT
+    }
+
+    fn built_slot() -> &'static Mutex<Option<Console>> {
+        static LAST_BUILT: Mutex<Option<Console>> = Mutex::new(None);
+        &LAST_BUILT
+    }
+
+    pub fn queue_input(bytes: &[u8]) {
+        *pending_input().lock().unwrap() = Some(bytes.to_vec());
+    }
+
+    #[cfg(feature = "json")]
+    pub fn last_built() -> Option<Console> {
+        built_slot().lock().unwrap().clone()
+    }
+
+    pub fn build_with(interactive: bool) -> Console {
+        let input = pending_input().lock().unwrap().take().unwrap_or_default();
+        let console = Console::with_streams(Streams::new(
+            Cursor::new(input),
+            SharedBuffer::new(),
+            SharedBuffer::new(),
+        ));
+        let console = if interactive {
+            console
+        } else {
+            console.with_interactive(false)
+        };
+        *built_slot().lock().unwrap() = Some(console.clone());
+        console
+    }
+
+    #[singleton]
+    pub fn console() -> Console {
+        build_with(true)
+    }
+}
+
+/// The noninteractive composition root: service identity follows
+/// the factory name, so this also publishes as `console`.
+mod noninteractive_declarations {
+    use coconsole::{Console, singleton};
+
+    #[singleton]
+    pub fn console() -> Console {
+        super::declarations::build_with(false)
+    }
+}
+
+/// One read attempt encoded with its buffer afterwards, so a
+/// handler can report the outcome through its return value.
+fn describe_read(console: &Console, derive_interactive: bool) -> String {
+    let console = if derive_interactive {
+        console.clone().with_interactive(true)
+    } else {
+        console.clone()
+    };
+    let mut buf = String::from("keep");
+    let outcome = match console.read_line(&mut buf) {
+        Ok(read) => format!("ok:{read}"),
+        Err(error) => format!("err:{:?}:{}", error.kind(), error),
+    };
+    format!("{outcome}|{buf}")
+}
+
+#[command]
+fn read_probe(console: Arc<Console>) -> String {
+    format!(
+        "{}|{}",
+        describe_read(&console, false),
+        describe_read(&console, true)
+    )
+}
+
+#[cfg(feature = "json")]
+#[command]
+async fn read_probe_async(console: Arc<Console>) -> String {
+    format!(
+        "{}|{}",
+        describe_read(&console, false),
+        describe_read(&console, true)
+    )
+}
+
+/// Both probe reads refused with the classified outcome and
+/// nothing appended (D44), for the injected facade and for an
+/// explicitly interactive derivation of it.
+#[cfg(feature = "json")]
+const REFUSED_PROBE: &str = "err:Unsupported:input unavailable: noninteractive mode|keep\
+    |err:Unsupported:input unavailable: noninteractive mode|keep";
+
+#[test]
+fn text_invocation_reads_through_the_injected_console() {
+    let _guard = common::lock_serial();
+    declarations::queue_input(b"ready\n");
+    let mut services = Services::new();
+    services.register(declarations::console::SERVICE).unwrap();
+    let app = Application::new("tool")
+        .services(services.freeze())
+        .root(read_probe::COMMAND)
+        .unwrap();
+
+    let outcome = app.try_run_with_args_and_output_mode(["tool"], OutputMode::Text);
+
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    // The first read consumes the line; the derived second read
+    // reaches EOF on the interactive path (Ok(0)).
+    assert_eq!(outcome.stdout, "ok:6|keepready\n|ok:0|keep\n");
+    assert_eq!(outcome.stderr, "");
+}
+
+#[test]
+fn caller_noninteractive_console_still_refuses_under_a_text_invocation() {
+    let _guard = common::lock_serial();
+    declarations::queue_input(b"ready\n");
+    let mut services = Services::new();
+    services
+        .register(noninteractive_declarations::console::SERVICE)
+        .unwrap();
+    let app = Application::new("tool")
+        .services(services.freeze())
+        .root(read_probe::COMMAND)
+        .unwrap();
+
+    let outcome = app.try_run_with_args_and_output_mode(["tool"], OutputMode::Text);
+
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    // Caller composition decides here: the direct read refuses,
+    // and an explicitly interactive derivation reads again. (The
+    // machine-mode cases below refuse both.)
+    assert_eq!(
+        outcome.stdout,
+        "err:Unsupported:input unavailable: noninteractive mode|keep|ok:6|keepready\n"
+    );
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_mode_read_refuses_with_the_classified_outcome() {
+    let _guard = common::lock_serial();
+    declarations::queue_input(b"ready\n");
+    let mut services = Services::new();
+    services.register(declarations::console::SERVICE).unwrap();
+    let app = Application::new("tool")
+        .services(services.freeze())
+        .root(read_probe::COMMAND)
+        .unwrap();
+
+    let outcome = app.try_run_with_args_and_output_mode(["tool"], OutputMode::Machine);
+
+    assert_eq!(outcome.exit_code, ExitCode::SUCCESS);
+    assert_eq!(outcome.stdout, format!("{REFUSED_PROBE}\n"));
+    assert_eq!(outcome.stderr, "");
+
+    // The refusals touched nothing: after the invocation, the
+    // same facade (interactive by composition) still reads the
+    // queued line.
+    let built = declarations::last_built().expect("the factory built the facade");
+    let mut line = String::new();
+    assert_eq!(built.read_line(&mut line).unwrap(), 6);
+    assert_eq!(line, "ready\n");
+}
+
+#[cfg(feature = "json")]
+#[test]
+fn machine_mode_read_refuses_on_the_async_path() {
+    let _guard = common::lock_serial();
+    declarations::queue_input(b"ready\n");
+    let mut services = Services::new();
+    services.register(declarations::console::SERVICE).unwrap();
+    let app = Application::new("tool")
+        .services(services.freeze())
+        .root(read_probe_async::COMMAND)
+        .unwrap();
+
+    let outcome = complete(common::execute_root_async(&app, None, ["tool", "--json"])).unwrap();
+
+    assert_eq!(common::returned(outcome), REFUSED_PROBE);
 }

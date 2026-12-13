@@ -102,6 +102,22 @@ thread_local! {
     static CAPTURE_STACK: RefCell<Vec<DiagnosticCapture>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Whether a machine-mode invocation is active on this thread.
+///
+/// A capture is entered for the whole synchronous dispatch span
+/// or around each poll segment of the asynchronous dispatch, so a
+/// non-empty stack is exactly "this thread is executing inside a
+/// machine-mode invocation", with the same boundaries as
+/// diagnostic capture itself: work a handler spawns itself runs
+/// outside those segments and is not covered.
+/// [`Console::read_line`](super::Console::read_line) consults
+/// this so active machine mode makes reads noninteractive
+/// without mutating the composed singleton — the same
+/// per-invocation isolation messages already rely on.
+pub(crate) fn machine_invocation_active() -> bool {
+    CAPTURE_STACK.with(|stack| !stack.borrow().is_empty())
+}
+
 /// Records one framed diagnostic into the innermost capture entered
 /// on this thread, when any. Returns
 /// whether the message was captured (and therefore must not also
