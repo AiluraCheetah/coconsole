@@ -59,9 +59,9 @@ cargo run -p coconsole --features json --example getting_started -- --json statu
 cargo run -p coconsole --features json --example getting_started -- task add ""
 ```
 
-Copy it into your own crate with the consumption form above,
-enabling the facade `json` feature plus `serde` with its
-`derive` feature, as shown in the example header.
+Copy it into your own crate with the dependency form in
+`## Consumption` below, enabling the facade `json` feature plus
+`serde` with its `derive` feature, as shown in the example header.
 
 ## Registering commands from a parent module
 
