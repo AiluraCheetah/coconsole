@@ -4,10 +4,11 @@
 > Coconsole is under active development; APIs, configuration, and
 > documentation are subject to change without notice.
 
-Configuration support for Coconsole applications: typed
+Planned configuration support for Coconsole applications: typed
 configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
-`coconsole-core`.
+`coconsole-core`. None of it is implemented yet; see the status
+below before depending on this crate for configuration.
 
 ## Status
 
