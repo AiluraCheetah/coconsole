@@ -198,20 +198,30 @@ mod declarations {
     use coconsole::{Console, Streams, singleton};
     use coconsole_test_support::SharedBuffer;
 
-    static PENDING_INPUT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
-    static LAST_BUILT: Mutex<Option<Console>> = Mutex::new(None);
+    // Function-local statics (TO-CNT-01): per-test state behind
+    // accessors, serialized by the common serial lock in the
+    // invocation-level cases below.
+    fn pending_input() -> &'static Mutex<Option<Vec<u8>>> {
+        static PENDING_INPUT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+        &PENDING_INPUT
+    }
+
+    fn built_slot() -> &'static Mutex<Option<Console>> {
+        static LAST_BUILT: Mutex<Option<Console>> = Mutex::new(None);
+        &LAST_BUILT
+    }
 
     pub fn queue_input(bytes: &[u8]) {
-        *PENDING_INPUT.lock().unwrap() = Some(bytes.to_vec());
+        *pending_input().lock().unwrap() = Some(bytes.to_vec());
     }
 
     #[cfg(feature = "json")]
     pub fn last_built() -> Option<Console> {
-        LAST_BUILT.lock().unwrap().clone()
+        built_slot().lock().unwrap().clone()
     }
 
     pub fn build_with(interactive: bool) -> Console {
-        let input = PENDING_INPUT.lock().unwrap().take().unwrap_or_default();
+        let input = pending_input().lock().unwrap().take().unwrap_or_default();
         let console = Console::with_streams(Streams::new(
             Cursor::new(input),
             SharedBuffer::new(),
@@ -222,7 +232,7 @@ mod declarations {
         } else {
             console.with_interactive(false)
         };
-        *LAST_BUILT.lock().unwrap() = Some(console.clone());
+        *built_slot().lock().unwrap() = Some(console.clone());
         console
     }
 
