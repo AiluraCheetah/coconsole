@@ -5,6 +5,7 @@
   "release-label": "release:tagged",
   "bump-minor-pre-major": true,
   "separate-pull-requests": true,
+  "always-update": true,
   "sequential-calls": true,
   "packages": {
     "crates/coconsole": {
