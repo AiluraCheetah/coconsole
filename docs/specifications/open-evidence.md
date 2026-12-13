@@ -267,10 +267,10 @@ numbers.
 including the hosted eight-configuration portability matrix; the matrix settles
 none of the clauses below).
 
-- exact MSRV — resolved: 1.91, declared in the manifests and proven by the
-  MSRV CI job (issue #66); production feature catalog — pending; trigger:
-  ADR-26 (Stage 11 substages 11.01–11.03 and 11.13 own the remaining
-  evidence)
+- exact MSRV — recorded (ADR-26): 1.91, declared in the manifests and
+  proven by the MSRV CI job (issue #66); production feature catalog —
+  pending; trigger: ADR-26 (Stage 11 substages 11.01–11.03 and 11.13 own
+  the remaining evidence)
 - Windows console interrupt delivery + network filesystems — pending; trigger:
   ADR-22
 
