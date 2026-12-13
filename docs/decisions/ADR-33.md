@@ -2,15 +2,18 @@
 
 ## Status
 
-Proposed. Under consideration through the
-[change process](change-process.md); recording this proposal is not
-its acceptance, and it changes no approved behavior until the
-maintainer explicitly approves it in review. If accepted, this
-record supersedes only the pending loader determination inside
-[ADR-18](ADR-18.md) ("Figment vs lightweight own loader determined
-by equivalent POC/benchmarks"); ADR-18's TOML-only persistent-format
-boundary carries forward unchanged. The reverse link on ADR-18 is
-added at acceptance, per the change process.
+Accepted. The selection below was proposed from the 07.01 evidence
+in [experiment 07-01](../../experiments/07-01-config-provenance-spike/README.md)
+(issue #97, [PR #98](https://github.com/ailuracollective/coconsole/pull/98))
+and explicitly approved by the maintainer in review on 2026-12-13,
+recorded through the [change process](change-process.md). The
+normative text
+([SPEC-18](../specifications/configuration.md#spec-18)) is revised in
+this same change. This record supersedes only the pending loader
+determination inside [ADR-18](ADR-18.md) ("Figment vs lightweight own
+loader determined by equivalent POC/benchmarks"); ADR-18's TOML-only
+persistent-format boundary carries forward unchanged, and ADR-18
+remains Accepted for that boundary.
 
 ## Context
 
@@ -34,7 +37,7 @@ repeated-run median benchmark method of experiment 01-11 extended
 to real files. Both phases are recorded in experiment
 [07-01](../../experiments/07-01-config-provenance-spike/README.md).
 
-## Decision (proposed)
+## Decision
 
 Select `config` 0.15.27 (`default-features = false`, `toml` feature
 only; declared `rust-version` 1.88.0, MIT OR Apache-2.0) as the

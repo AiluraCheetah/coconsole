@@ -59,4 +59,4 @@ assertion of implementation, compilation, test, or benchmark results.
 | [ADR-30](ADR-30.md) | Test global-state isolation inventory | Proposed | [SPEC-24](../specifications/quality-and-packaging.md#spec-24) |
 | [ADR-31](ADR-31.md) | Clap parity for `--json` repeats and styled help | Proposed | [SPEC-16](../specifications/runtime-and-io.md#spec-16) |
 | [ADR-32](ADR-32.md) | Output failure handling per stream and platform | Proposed | [SPEC-17](../specifications/runtime-and-io.md#spec-17) |
-| [ADR-33](ADR-33.md) | Configuration engine behind a stamped-source wrapper | Proposed | [SPEC-18](../specifications/configuration.md#spec-18), [SPEC-19](../specifications/configuration.md#spec-19) |
+| [ADR-33](ADR-33.md) | Configuration engine behind a stamped-source wrapper | Accepted | [SPEC-18](../specifications/configuration.md#spec-18), [SPEC-19](../specifications/configuration.md#spec-19) |

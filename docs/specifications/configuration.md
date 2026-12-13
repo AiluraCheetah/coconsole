@@ -8,8 +8,11 @@ See the [traceability index](README.md#adr-coverage) and
 
 **Format and responsibility.** TOML is the sole official persistent config
 format. Keep loading/merging, editing persisted sources, environment access
-and path resolution separate. No engine is selected: decide between Figment
-and a lightweight loader with equivalent behavioral and performance evidence.
+and path resolution separate. The loading/merging engine is `config`
+0.15.27 behind a stamped-source wrapper owned by the configuration
+crate ([ADR-33](../decisions/ADR-33.md), Accepted). Figment was
+excluded by the maturity filter; a lightweight own merger remains
+only as fallback if the ADR-33 verification fails.
 
 ### SPEC-19
 

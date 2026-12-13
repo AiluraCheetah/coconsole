@@ -3,6 +3,10 @@
 ## Status
 
 Accepted. See [Accepted baseline](README.md#accepted-baseline).
+The pending loader determination in the Decision below is superseded
+by [ADR-33](ADR-33.md) (Accepted) — Superseded by: ADR-33, for that
+determination only. The TOML-only persistent-format boundary remains
+in force unchanged.
 
 ## Context
 

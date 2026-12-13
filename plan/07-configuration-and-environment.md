@@ -321,7 +321,8 @@ depend on the loader contract explicitly, in that execution order.
 
 Blocked-by gates:
 
-- ADR-18 (engine), produced by 07.01: first a timeboxed provenance
+- ADR-33 (Accepted), superseding the pending loader determination
+  inside ADR-18; produced by 07.01: first a timeboxed provenance
   spike in `config` (does its public surface expose origin by path,
   and what wrapper does it need?), then verify `config` against
   SPEC-19 conformance fixtures — real files at stated sizes, larger and
@@ -332,7 +333,7 @@ Blocked-by gates:
   correctness-burden ownership) are recorded and weighted in the ADR;
   numeric budgets are deferred to their ADR-25 owning substages in
   Stage 11. The candidate set is closed at 07.01 start: `config` as
-  selected direction, lightweight own merger as fallback. ADR-18 blocks
+  selected direction, lightweight own merger as fallback. ADR-33 blocks
   implementation issues for the substages that consume engine merge or
   provenance semantics (07.04, 07.11, 07.13); engine-neutral work
   (07.02 types, 07.08 environment interface, 07.14 paths) is not
@@ -361,7 +362,7 @@ existing GitHub issue links.
 
 | ID | Substage | Deliverable / responsibility |
 | --- | --- | --- |
-| 07.01 | Configuration engine selection | Timeboxed provenance spike in `config` first, then ADR-18 verification record against SPEC-19 fixtures; lightweight fallback decision if verification fails |
+| 07.01 | Configuration engine selection | Timeboxed provenance spike in `config` first, then ADR-33 verification record against SPEC-19 fixtures; lightweight fallback decision if verification fails |
 | 07.02 | Typed configuration | Typed structs and Serde contract tests; unknown-field split (load ignores by default with opt-in strict mode, store always preserves) |
 | 07.03 | Configuration declarations | `#[derive(Config)]` processing `#[config(...)]` plus orthogonal `#[secret]`; flat preferred with `path`, nested equivalent; facade `Secret<T>` unchanged; exact signatures and compile-pass/compile-fail cases in the substage issue |
 | 07.04 | TOML loading | Source adapter contract over the crate's own neutral `Value` enum, default TOML adapter, and external-adapter conformance kit; synchronous `load`; redaction and no-persist constraints apply |
@@ -389,29 +390,31 @@ existing GitHub issue links.
 ## Traceability
 
 Configuration substages are pending; the config crate contains scaffold
-scope only. Engine selection is pending under ADR-18 in the
-[open-evidence register](../docs/specifications/open-evidence.md),
-starting with the 07.01 provenance spike. Dotenv is out of scope for
-this stage (07.15) and carries no pending precedence decision here.
+scope only. Engine selection is recorded in
+[ADR-33](../docs/decisions/ADR-33.md) (Accepted) from the 07.01
+evidence in the
+[open-evidence register](../docs/specifications/open-evidence.md).
+Dotenv is out of scope for this stage (07.15) and carries no pending
+precedence decision here.
 
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
-| 07.01 | — | evidence recorded; selection proposed | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection proposed in [ADR-33](../docs/decisions/ADR-33.md) (Proposed), pending maintainer approval; lightweight fallback retained |
-| 07.02 | — | pending | Engine-neutral; not blocked by ADR-18 |
-| 07.03 | — | pending | ADR-18 pending |
-| 07.04 | — | pending | ADR-18 pending |
-| 07.05 | — | pending | ADR-18 pending |
-| 07.06 | — | pending | ADR-18 pending |
-| 07.07 | — | pending | ADR-18 pending |
-| 07.08 | — | pending | Engine-neutral; not blocked by ADR-18 |
-| 07.09 | — | pending | ADR-18 pending |
-| 07.10 | — | pending | ADR-18 pending |
-| 07.11 | — | pending | ADR-18 pending |
-| 07.12 | — | pending | ADR-18 pending |
-| 07.13 | — | pending | ADR-18 pending |
-| 07.14 | — | pending | Engine-neutral; not blocked by ADR-18 |
+| 07.01 | — | evidence recorded; selection accepted | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection accepted in [ADR-33](../docs/decisions/ADR-33.md) (Accepted); lightweight fallback retained |
+| 07.02 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.03 | — | pending | ADR-33 (Accepted) |
+| 07.04 | — | pending | ADR-33 (Accepted) |
+| 07.05 | — | pending | ADR-33 (Accepted) |
+| 07.06 | — | pending | ADR-33 (Accepted) |
+| 07.07 | — | pending | ADR-33 (Accepted) |
+| 07.08 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.09 | — | pending | ADR-33 (Accepted) |
+| 07.10 | — | pending | ADR-33 (Accepted) |
+| 07.11 | — | pending | ADR-33 (Accepted) |
+| 07.12 | — | pending | ADR-33 (Accepted) |
+| 07.13 | — | pending | ADR-33 (Accepted) |
+| 07.14 | — | pending | Engine-neutral; not blocked by ADR-33 |
 | 07.15 | — | out of scope | Removed from Stage 07 by maintainer decision; any future dotenv source is an external adapter under the 07.04 contract |
-| 07.16 | — | pending | ADR-18 pending |
+| 07.16 | — | pending | ADR-33 (Accepted) |
 | 07.17 | — | pending | [POC-08](../docs/specifications/open-evidence.md#poc-08) persistence evidence (Linux only); ADR-20 pending |
 | 07.18 | — | pending | POC-08 durability clause pending (ADR-20) |
 | 07.19 | — | pending | POC-08 durability clause pending (ADR-20) |
