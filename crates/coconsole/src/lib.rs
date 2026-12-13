@@ -1,4 +1,6 @@
 //! Public declarative facade for Coconsole.
+//!
+//! Requires stable Rust 1.91 or newer (the declared MSRV).
 
 pub use coconsole_macros::{
     Args, after, app, before, cli, command, commands, compose_hooks, compose_services, finally,

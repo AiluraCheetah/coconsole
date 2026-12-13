@@ -267,20 +267,23 @@ numbers.
 including the hosted eight-configuration portability matrix; the matrix settles
 none of the clauses below).
 
-- exact MSRV + production feature catalog — pending; trigger: ADR-26 (Stage 11
-  substages 11.01–11.03, 11.13–11.14 own the remaining evidence)
+- exact MSRV — recorded (ADR-26): 1.91, declared in the manifests and
+  proven by the MSRV CI job (issue #66); production feature catalog —
+  pending; trigger: ADR-26 (Stage 11 substages 11.01–11.03 and 11.13 own
+  the remaining evidence)
 - Windows console interrupt delivery + network filesystems — pending; trigger:
   ADR-22
 
 [Plan 01.15–01.16](../../plan/01-research-and-proofs-of-concept.md#substages)
 and
-[11.01–11.03, 11.13–11.14](../../plan/11-quality-dogfooding-and-public-release.md#substages).
+[11.01–11.03, 11.13](../../plan/11-quality-dogfooding-and-public-release.md#substages).
 Show dependency and compile results for minimal sync, default JSON, JSON
 disabled, optional async/current-thread and multithread, config, and full
 feature sets, including feature unification. Check signals, paths, locks,
 Unicode and non-UTF-8 inputs where supported, pipes and exit codes on Linux,
-Windows and macOS. Report the lowest verified stable Rust version for required
-dependencies and features before declaring an exact MSRV.
+Windows and macOS. The lowest verified stable Rust version has been
+reported and declared as the exact MSRV (1.91, issue #66); the production
+feature catalog remains pending.
 
 ### POC-12
 

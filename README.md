@@ -25,10 +25,12 @@ application remains usable without Tokio.
 
 ## Building
 
-Install the pinned toolchain as described in
-[Development](docs/development.md), and see
-[Local quality checks](docs/quality.md) for the full verification gate,
-including `cargo test --workspace --locked`.
+Consumers need stable Rust 1.91 or newer: that is the declared MSRV
+(`rust-version` in every crate manifest), proven by the MSRV CI job.
+To build this repository, install the newer pinned development
+toolchain as described in [Development](docs/development.md), and
+see [Local quality checks](docs/quality.md) for the full
+verification gate, including `cargo test --workspace --locked`.
 
 ## Documentation
 

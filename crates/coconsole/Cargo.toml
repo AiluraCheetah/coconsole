@@ -3,6 +3,7 @@ name = "coconsole"
 description = "Public declarative facade for synchronous command applications."
 version = "0.0.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

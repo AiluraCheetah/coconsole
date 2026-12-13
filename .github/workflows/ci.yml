@@ -163,6 +163,30 @@ jobs:
           cache: build
           version: v0.1.0
 
+  msrv:
+    name: MSRV (1.91)
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The consumer surface is the library (and bin) targets. Integration
+      # tests and macro UI fixtures pin the development toolchain's exact
+      # diagnostics and run in the quality/build jobs instead.
+      - name: Install MSRV toolchain
+        run: rustup toolchain install 1.91 --profile minimal --no-self-update
+      - name: Check all features at MSRV
+        run: cargo +1.91 check --workspace --all-features --locked --lib --bins
+      - name: Check minimal facade at MSRV
+        run: cargo +1.91 check -p coconsole --no-default-features --locked --lib
+      - name: Test library targets at MSRV
+        run: cargo +1.91 test --workspace --locked --lib
+
   analysis:
     name: Rust code analysis
     if: ${{ !cancelled() && needs.changes.outputs.analysis == 'true' }}
@@ -263,7 +287,7 @@ jobs:
   gate:
     name: CI gate
     if: ${{ always() }}
-    needs: [changes, quality, build, analysis, markdown, semgrep]
+    needs: [changes, quality, build, msrv, analysis, markdown, semgrep]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -273,6 +297,7 @@ jobs:
           ${{ (needs.changes.result != 'success' && needs.changes.result != 'skipped') ||
           (needs.quality.result != 'success' && needs.quality.result != 'skipped') ||
           (needs.build.result != 'success' && needs.build.result != 'skipped') ||
+          (needs.msrv.result != 'success' && needs.msrv.result != 'skipped') ||
           (needs.analysis.result != 'success' && needs.analysis.result != 'skipped') ||
           (needs.markdown.result != 'success' && needs.markdown.result != 'skipped') ||
           (needs.semgrep.result != 'success' && needs.semgrep.result != 'skipped') }}

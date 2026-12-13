@@ -3,6 +3,7 @@ name = "coconsole-macros"
 description = "Shared procedural macro infrastructure; no public macros yet."
 version = "0.0.0"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

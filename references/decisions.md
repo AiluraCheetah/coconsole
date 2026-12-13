@@ -103,8 +103,8 @@ documents for rationale and implementation constraints.
   output; declarative test-only overrides.
 - ADR-25: Relative and absolute performance budgets established after
   benchmarks; CI regression checks with measured tolerances.
-- ADR-26: Rust 2024, stable Rust, MSRV determined by needs/dependencies (at
-  least 1.85). Linux/Windows/macOS. Coordinated crate versions initially,
+- ADR-26: Rust 2024, stable Rust, MSRV determined by needs/dependencies
+  (measured: 1.91). Linux/Windows/macOS. Coordinated crate versions initially,
   documented breaking changes in alpha. Public GitHub/crates.io distribution,
   English documentation and Rustdoc. MIT OR Apache-2.0 target.
 
@@ -143,7 +143,7 @@ Descriptor representation; trait binding syntax; heterogeneous storage and
 Send/Sync/'static boundaries; concurrent cycle/cancellation algorithm; hook
 adapter inputs, pairing and edge cases; CommandOutput contract; machine stderr
 framing; Figment vs own loader; file locks and atomic-replace portability;
-metadata representation; MSRV; benchmark budgets; exact features/dependency
+metadata representation; benchmark budgets; exact features/dependency
 graph. Do not reopen approved behavior without concrete evidence.
 
 At the time of this design record, the repository had only an MIT license. The

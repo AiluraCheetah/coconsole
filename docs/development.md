@@ -21,11 +21,17 @@ cargo clippy --version
   Tools with Desktop development with C++ and a Windows SDK.
 - macOS: install the Xcode Command Line Tools with `xcode-select --install`.
 
-The Rust 2024 language floor is 1.85, not a promise that Coconsole supports
-1.85. Determine the real minimum required compiler from workspace/dependency
-requirements and the measured feature/platform matrix before declaring a
-consumer MSRV. A toolchain update should rerun local and hosted checks; it
-does not automatically change the MSRV.
+The consumer MSRV is 1.91. Every workspace crate declares it via
+`rust-version.workspace`, and the MSRV CI job proves it by checking
+all features and running the library-target tests with Rust 1.91.
+The floor sits above Rust 2024's 1.85 language minimum because
+current needs use let-chains (stable since 1.88) and
+`const TypeId::of` (stable since 1.91) in the container. The pinned
+development toolchain above is newer on purpose: a toolchain update
+should rerun local and hosted checks, but it does not by itself
+change the MSRV. Lowering the MSRV requires removing the
+post-1.85 language uses first and re-proving the older toolchain
+in CI.
 
 ## Git hooks
 
@@ -92,4 +98,4 @@ commands are exercised through the library API and the test suite.
 ## References
 
 - [POC-11](specifications/open-evidence.md#poc-11) — measured
-  feature/platform matrix for determining the consumer MSRV.
+  feature/platform matrix; consumer MSRV declared (1.91, issue #66).
