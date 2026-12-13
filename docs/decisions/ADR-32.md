@@ -94,8 +94,14 @@ already-decided status remains truthful. Keying detection on
   and the `output` unit/probe suites.
 - No new dependencies; `thiserror` (already a facade dependency)
   derives the internal `OutputFailure` error.
-- Follow-up: Windows real-pipe and macOS manual evidence remain
-  recorded as unavailable/pending per D41, not claimed.
+- Follow-up: Windows real-pipe evidence remains recorded as
+  unavailable per D41, not claimed. macOS evidence is recorded in
+  [experiments/06-17-macos-output-failure](../../experiments/06-17-macos-output-failure/README.md)
+  (#88): since #52 re-enabled the macOS CI leg, the matrix rows —
+  including the real closed-pipe row — are observed on a hosted
+  macOS runner, with real-pipe partial/other/stderr classes and
+  the `--features json` machine target named there as uncovered
+  on macOS, not claimed. No local manual macOS run is claimed.
 
 ## References
 
@@ -118,6 +124,9 @@ already-decided status remains truthful. Keying detection on
 - Independent verification over the feature document (S1–S6 met
   on Linux, baseline `34e8a0c`) and the native RDD review approval
   recorded in `odd/tasks/output-failure-handling.md` (L4).
-- Pending, recorded as such: Windows real-pipe behavior (Unix-gated
-  real-pipe test; synthetic `ErrorKind` rows run on Windows CI) and
-  macOS manual real-pipe evidence per D41.
+- Windows real-pipe behavior remains pending, recorded as such
+  (Unix-gated real-pipe test; synthetic `ErrorKind` rows run on
+  Windows CI). macOS: hosted-CI observation recorded in
+  [experiments/06-17-macos-output-failure](../../experiments/06-17-macos-output-failure/README.md)
+  (#88, D41) — per-class results and the classes still uncovered
+  on macOS are named there; no local manual macOS run is claimed.
