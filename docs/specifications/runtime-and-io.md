@@ -487,7 +487,8 @@ trait or provider exists in Stage 06 (Stage 12 owns prompts); the full
 composed facade is 06.04. Verify with
 `cargo test -p coconsole --features json --test console_streams --locked`.
 
-**Noninteractive reads (implemented, #25 / 06.15, caller-flag cell).**
+**Noninteractive reads (implemented, #25 / 06.15 caller-flag cell, #85
+machine-mode cell).**
 Caller-supplied interactivity wins (D30): a `Console` composed noninteractive
 through `Console::with_interactive(false)` is noninteractive regardless of the
 injected terminal snapshot — detection never decides this — and every facade is
@@ -502,10 +503,21 @@ an interactive derivation over the same streams still sees every byte. EOF is
 not this outcome: on the interactive path an at-EOF source still returns
 `Ok(0)`, exactly as 06.01 specified. Interactive reads may block (D31); only the
 shared `coconsole-test-support` harness bounds them in tests (D45), with no
-readiness polling in `Console`. Active machine mode making reads noninteractive
-(D44) is the remaining cell: it lands behind the #20 mode-API seam after #20
-merges, by coordinated rebase of this slice — this slice stages the caller-flag
-cell only and invents no parallel mode mechanism. Verify with
+readiness polling in `Console`. The machine-mode cell (implemented, #85
+behind the #20 mode-API seam) reuses the same outcome with no
+caller flag and no parallel mode mechanism: when resolution selects
+machine mode for an invocation, a read attempted while that invocation
+executes — handler and hook bodies, inside the synchronous dispatch span
+or each asynchronous poll segment — refuses before the source is touched
+exactly like the caller-flag cell. The refusal is invocation policy, not
+facade composition: the composed `Console` singleton is unchanged, an
+explicitly interactive derivation does not re-enable reads while the
+machine invocation is active, and reads from work a handler spawns
+outside its own dispatch segments keep only the composed policy — the
+same scoping boundary diagnostic capture documents for machine mode
+(06.13). Caller-flag behavior is unchanged: a facade composed
+noninteractive refuses in every mode, and detection still never decides
+interactivity. Verify with
 `cargo test -p coconsole --features json --test noninteractive --locked`.
 
 **Stream management (implemented, #12 / 06.03).** The facade exposes `Streams`,
