@@ -568,8 +568,8 @@ machine cells are recorded policy here and are implemented, with tests per
 level and mode, alongside that document (#22) and the mode API that selects
 it (#20): handler `Console` messages during a machine-mode invocation are
 captured per invocation (06.13, #23; maintainer decision via the stage
-coordinator, 2026-12-11 — ADR-28 remains Proposed, acceptance a
-maintainer merge-time act) and reach the pipeline as folded diagnostics,
+coordinator, 2026-12-11; ADR-28 Accepted, #86) and reach the
+pipeline as folded diagnostics,
 suppressed on success and folded into the error document on failure.
 Capture follows the invocation's own execution flow (per poll segment
 on asynchronous paths); messages issued outside that flow — from work
@@ -985,12 +985,10 @@ secondaries exist, and no document on success. Success payloads
 are terminated exactly once (added only when missing), consistent
 with the text path; that framing was ratified as final by the
 maintainer via the stage coordinator on 2026-12-11 (06.13, #23).
-ADR-28 remains Proposed in the register; its acceptance is the
-maintainer's merge-time act. The proposal caveat above is
-unchanged: this
-section governs nothing until a numbered ADR recording this
-activation API is Accepted and the normative text is revised in
-that same change. Verify with
+ADR-28 is Accepted in the register (#86). The proposal caveat
+above is unchanged: this section governs nothing until a
+numbered ADR recording this activation API is Accepted and the
+normative text is revised in that same change. Verify with
 `cargo test -p coconsole --features json --test machine_output --locked`,
 `cargo test -p coconsole --locked` (no `json`), and
 `python3 crates/coconsole-macros/tests/run-fixtures.py`.
@@ -1003,8 +1001,10 @@ optional derive, with JSON gated by its capability. Successful JSON MUST be
 the direct data, not a mandatory envelope. Structured errors are sent to
 stderr. Standard exit codes are 0 for success, 1 for general failure and 2
 for invalid usage; custom codes are permitted. Returning `()` or `ExitCode`
-does not by itself specify a JSON payload, and the error object shape remains
-open. See [POC-05](open-evidence.md#poc-05).
+does not by itself specify a JSON payload, and the error object
+shape is the versioned document recorded under ADR-28 (Accepted, #86;
+see Structured machine errors below and
+[POC-05](open-evidence.md#poc-05)).
 
 The minimum text boundary normalizes native results (including aliases) to
 the core outcome contract. It writes successful or display text unchanged
@@ -1062,9 +1062,8 @@ final framing by the maintainer via the stage coordinator on
 2026-12-11 (06.13, #23); no new framing, field, or schema is
 introduced by that ratification. Error cells emit the ADR-28
 structured document (#22, migrated at ordered-merge integration;
-see the SPEC-16 implementation note); ADR-28 remains Proposed in
-the register, and its acceptance is the maintainer's merge-time
-act, not effected by recording the ratification here. Verify with
+see the SPEC-16 implementation note); ADR-28 is Accepted in the
+register (#86). Verify with
 `cargo test -p coconsole --features json --test command_output --locked`,
 `cargo test -p coconsole --features json --test text_output --locked`,
 and `python3 crates/coconsole-macros/tests/run-fixtures.py`.
@@ -1240,16 +1239,14 @@ feature (#20). Verify with
 `python3 scripts/check_architecture.py` (the minimal facade tree resolves no
 serde package).
 
-**Structured machine errors (proposed amendment, #22 / package P3).**
-The error object shape above is proposed here, pending maintainer
-acceptance through the ADR change process
-(`docs/decisions/change-process.md`); merging the change that
-records it only files the proposal ([ADR-28](../decisions/ADR-28.md),
-Proposed) and is not its acceptance. It governs nothing until
-ADR-28 is Accepted and this text is revised in that same change;
-the facade types below are implemented in this change as the
-evidence for that review, under the maintainer decision recorded
-in ADR-28 (2026-12-11, via the stage coordinator).
+**Structured machine errors (#22 / package P3; ADR-28 Accepted, #86).**
+The error object shape above is the versioned document
+decided under [ADR-28](../decisions/ADR-28.md) (maintainer
+decision via the stage coordinator, 2026-12-11) and accepted for
+issue #86 through the ADR change process
+(`docs/decisions/change-process.md`); this text is revised in
+that same acceptance change. The facade types below implement
+that accepted decision.
 
 In machine rendering a failure emits exactly one JSON document
 as the whole stderr payload, terminated once by the pipeline:
@@ -1275,10 +1272,9 @@ selects machine rendering is #20; handler `Console` diagnostics
 capture into the folded set is implemented by 06.13 (#23) behind
 that activation: each machine-mode invocation captures only its
 own handler diagnostics (per-invocation isolation; maintainer
-decision via the stage coordinator, 2026-12-11; ADR-28 remains
-Proposed, acceptance a maintainer merge-time act) — suppressed on
-success, folded on failure — while text mode keeps the
-write-through routing above unchanged.
+decision via the stage coordinator, 2026-12-11; ADR-28 Accepted, #86)
+— suppressed on success, folded on failure — while text mode keeps
+the write-through routing above unchanged.
 Verify with
 `cargo test -p coconsole --features json --test machine_output --locked`.
 
