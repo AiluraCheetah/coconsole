@@ -194,7 +194,7 @@ impl<'a> TreeExec<'a> {
             |input| {
                 self.commands
                     .at_indices(input.leaf_indices())
-                    .map_or(false, |command| command.metadata.machine_disabled())
+                    .is_some_and(|command| command.metadata.machine_disabled())
             },
             |input| async move {
                 invoke_tree_async(

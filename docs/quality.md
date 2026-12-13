@@ -9,6 +9,7 @@ library only; it is not a runtime dependency.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy -p coconsole --all-targets --features json --locked -- -D warnings
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo check --workspace --locked
 cargo test --workspace --locked
 python -m unittest discover -s scripts -p "test_*.py"

@@ -8,17 +8,14 @@
 
 mod common;
 use crate::common::{
-    assert_help_inside_runtime, assert_nested_runtime_rejected, flavor, greet, outer_runtime,
-    plain, returned, show,
+    assert_help_inside_runtime, assert_nested_runtime_rejected, flavor, outer_runtime, plain_leaf,
+    returned, show,
 };
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::common::{
-    SyncOutcome, TokioFlavor, execute_nested_tokio, execute_root_async, execute_root_tokio,
-};
+use crate::common::{TokioFlavor, execute_nested_tokio, execute_root_async};
 use coconsole::{Application, Commands, command};
-use tokio::runtime::Handle;
 
 #[test]
 fn tokio_nested_creates_a_current_thread_runtime() {
@@ -44,7 +41,7 @@ fn tokio_nested_creates_a_current_thread_runtime() {
 #[test]
 fn tokio_nested_sync_leaf_keeps_the_synchronous_result() {
     let commands = Commands::compose(|commands| {
-        commands.register(plain::COMMAND);
+        commands.register(plain_leaf::COMMAND);
     })
     .unwrap();
 
