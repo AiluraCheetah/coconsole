@@ -25,7 +25,12 @@ jobs:
       # setting. See the standards repository's docs/releases.md: dedicated
       # release token, kept separate from the policy comment token.
       # Manifest-driven monorepo: one independent component per crate
-      # (release-type rust, cargo-workspace plugin, separate pull requests).
+      # (release-type rust, separate pull requests). No cargo-workspace
+      # plugin: with separate pull requests it writes the root
+      # Cargo.lock (carrying every candidate's version) onto only the
+      # first pull request, leaving the rest failing --locked. Each
+      # package instead carries an extra-files toml entry that bumps
+      # only its own lockfile version.
       - uses: googleapis/release-please-action@v5
         with:
           config-file: release-please-config.json

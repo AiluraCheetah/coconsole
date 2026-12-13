@@ -124,7 +124,9 @@ make check-md-full
 ```
 
 The [`.rumdl.toml`](../.rumdl.toml) config excludes `.github/`,
-`.ailura/`, and the vendored `.agents/skills/` tree. MD013
+`.ailura/`, the vendored `.agents/skills/` tree, and the
+release-please-generated `crates/*/CHANGELOG.md` files (regenerated
+on every release, never edited by hand). MD013
 line length (80 columns) is enforced like every other rule:
 prose wraps via reflow (`rumdl fmt`), and code blocks are
 exempt in the config because their lines cannot wrap without
