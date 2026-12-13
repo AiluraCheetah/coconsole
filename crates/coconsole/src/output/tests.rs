@@ -6,8 +6,12 @@ use crate::core_contracts::lifecycle::LifecyclePhase;
 use crate::core_contracts::outcome::{CommandOutcome, SecondaryFailure};
 use crate::execution::SyncOutcome;
 use crate::machine_error::MachineDiagnostic;
+use coconsole_test_support::{ScriptStep, ScriptedWriter};
 use std::any::Any;
+use std::io;
 use std::process::ExitCode;
+
+mod probes;
 
 #[test]
 fn write_process_result_full_reduces_nonzero_native_exit_code_to_failure() {
@@ -153,8 +157,7 @@ fn machine_secondary_failures_are_sanitized() {
         StyledStreams::default(),
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::FAILURE);
     let stderr = String::from_utf8(stderr).unwrap();
     assert!(stderr.contains("\"message\":\"cleanup\""), "{stderr}");
@@ -171,7 +174,7 @@ fn render(
     secondaries: &[SecondaryFailure],
 ) -> (ExitCode, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = render_text_with_secondary(outcome, secondaries, &mut out, &mut err).unwrap();
+    let code = render_text_with_secondary(outcome, secondaries, &mut out, &mut err);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -286,8 +289,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(out).unwrap(), "help\n");
     assert!(err.is_empty());
@@ -303,8 +305,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(out).unwrap(), "value\n");
     assert!(err.is_empty());
@@ -320,8 +321,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::FAILURE);
     assert!(out.is_empty());
     assert!(
@@ -339,8 +339,7 @@ fn pipeline_normalizes_display_returned_and_err_through_one_path() {
         PipelineRendering::Text,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::from(2));
     assert!(out.is_empty());
     assert_eq!(String::from_utf8(err).unwrap(), "bad argument\n");
@@ -433,8 +432,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
         PipelineRendering::Machine,
         &mut out,
         &mut err,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(out).unwrap(), "help\n");
     assert!(err.is_empty());
@@ -461,8 +459,7 @@ fn machine_pipeline_truth_table_through_the_one_path() {
             PipelineRendering::Machine,
             &mut out,
             &mut err,
-        )
-        .unwrap();
+        );
         assert_eq!(code, expected_code);
         assert_eq!(String::from_utf8(out).unwrap(), expected_out);
         assert!(err.is_empty());
@@ -649,8 +646,7 @@ fn machine_failure_writes_one_versioned_document_and_keeps_primary_code() {
         PipelineRendering::Machine,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::FAILURE);
     assert!(stdout.is_empty());
     assert_eq!(
@@ -678,8 +674,7 @@ fn machine_secondaries_without_primary_emit_null_error_and_first_secondary_code(
         PipelineRendering::Machine,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::from(3));
     assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
     assert_eq!(
@@ -707,8 +702,7 @@ fn machine_validated_custom_code_keeps_its_code_after_one_document() {
         PipelineRendering::Machine,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::from(7));
     assert!(stdout.is_empty());
     assert_eq!(
@@ -738,8 +732,7 @@ fn machine_success_suppresses_folded_diagnostics() {
         PipelineRendering::Machine,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
     assert!(stderr.is_empty());
@@ -756,9 +749,196 @@ fn machine_success_without_failures_emits_no_document() {
         PipelineRendering::Machine,
         &mut stdout,
         &mut stderr,
-    )
-    .unwrap();
+    );
     assert_eq!(code, ExitCode::SUCCESS);
     assert_eq!(String::from_utf8(stdout).unwrap(), "done\n");
     assert!(stderr.is_empty());
+}
+
+#[test]
+fn text_stdout_failure_reports_output_diagnostic_then_secondaries() {
+    // The output-failure line leads (it is the primary delivery
+    // failure), secondaries still follow on the working stderr,
+    // and the stdout class fixes the status.
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
+    let mut stderr: Vec<u8> = Vec::new();
+    let secondaries = [secondary(
+        LifecyclePhase::Finally,
+        CommandError::general("finally boom"),
+    )];
+    let code = render_text_with_secondary(
+        CommandOutcome::Success("done\n".to_string()),
+        &secondaries,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::from(141));
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "could not write command result to stdout: broken pipe\n\
+         finally hook failure: finally boom\n"
+    );
+}
+
+#[test]
+fn text_stderr_failure_skips_secondary_lines_without_retry() {
+    // Once stderr fails on the primary line, no secondary line
+    // is attempted and the primary code stands.
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
+    let secondaries = [secondary(
+        LifecyclePhase::Finally,
+        CommandError::general("finally boom"),
+    )];
+    let code = render_text_with_secondary(
+        CommandOutcome::Failure(CommandError::invalid_usage("handler failed")),
+        &secondaries,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::from(2));
+    assert_eq!(stderr.write_calls(), 1);
+}
+
+#[test]
+fn machine_stdout_broken_pipe_folds_output_diagnostic_and_maps_141() {
+    // The success payload never arrived, so the invocation failed
+    // to deliver — the document carries `error: null` plus the
+    // folded output diagnostic (handler diagnostics fold too, as
+    // on any failure), and the process status is the matrix
+    // mapping, not a document code.
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
+    let mut stderr: Vec<u8> = Vec::new();
+    let diagnostics = [MachineDiagnostic::new(MessageLevel::Warning, "heads up")];
+    let code = render_with_secondary_and_rendering(
+        CommandOutcome::Success("payload\n".to_string()),
+        &[],
+        &diagnostics,
+        PipelineRendering::Machine,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::from(141));
+    assert!(stdout.received().is_empty());
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "{\"version\":\"1.0.0\",\"error\":null,\
+         \"secondary_failures\":[],\
+         \"diagnostics\":[{\"level\":\"warning\",\"message\":\"heads up\"},{\"level\":\"error\",\"message\":\"could not write command result to stdout: broken pipe\"}]}\n"
+    );
+}
+
+#[test]
+fn machine_stdout_partial_write_folds_partial_diagnostic_and_maps_failure() {
+    let mut stdout = ScriptedWriter::new(
+        vec![
+            ScriptStep::Accept(3),
+            ScriptStep::Err(io::ErrorKind::BrokenPipe),
+        ],
+        vec![],
+    );
+    let mut stderr: Vec<u8> = Vec::new();
+    let code = render_with_secondary_and_rendering(
+        CommandOutcome::Success("payload\n".to_string()),
+        &[],
+        &[],
+        PipelineRendering::Machine,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::FAILURE);
+    assert_eq!(stdout.received(), b"pay");
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "{\"version\":\"1.0.0\",\"error\":null,\
+         \"secondary_failures\":[],\
+         \"diagnostics\":[{\"level\":\"error\",\"message\":\"could not write command result to stdout: partial write after 3 bytes: broken pipe\"}]}\n"
+    );
+}
+
+#[test]
+fn machine_stdout_failure_with_secondaries_folds_everything_and_maps_141() {
+    // Success payload plus a finally failure: the stdout class
+    // supersedes the secondary status (payload undelivered) while
+    // the secondary still folds into the one document.
+    let mut stdout = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
+    let mut stderr: Vec<u8> = Vec::new();
+    let secondaries = [secondary(
+        LifecyclePhase::Finally,
+        CommandError::custom(7, "cleanup failed").unwrap(),
+    )];
+    let code = render_with_secondary_and_rendering(
+        CommandOutcome::Success("payload\n".to_string()),
+        &secondaries,
+        &[],
+        PipelineRendering::Machine,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::from(141));
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "{\"version\":\"1.0.0\",\"error\":null,\
+         \"secondary_failures\":[{\"phase\":\"finally\",\"kind\":\"custom\",\"message\":\"cleanup failed\",\"exit_code\":7}],\
+         \"diagnostics\":[{\"level\":\"error\",\"message\":\"could not write command result to stdout: broken pipe\"}]}\n"
+    );
+}
+
+#[test]
+fn machine_stderr_failure_keeps_primary_code_without_retry() {
+    // The document write itself fails; the primary code stands
+    // and nothing is written twice.
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr = ScriptedWriter::new(vec![ScriptStep::Err(io::ErrorKind::BrokenPipe)], vec![]);
+    let code = render_with_secondary_and_rendering(
+        CommandOutcome::Failure(CommandError::custom(7, "handler failed").unwrap()),
+        &[],
+        &[],
+        PipelineRendering::Machine,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::from(7));
+    assert!(stdout.is_empty());
+    assert_eq!(stderr.write_calls(), 1, "one document attempt, no retry");
+}
+
+#[test]
+fn machine_stderr_flush_failure_keeps_primary_code() {
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr = ScriptedWriter::new(
+        vec![],
+        vec![ScriptStep::Err(io::ErrorKind::PermissionDenied)],
+    );
+    let code = render_with_secondary_and_rendering(
+        CommandOutcome::Failure(CommandError::general("handler failed")),
+        &[],
+        &[],
+        PipelineRendering::Machine,
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::FAILURE);
+    assert_eq!(stderr.flush_calls(), 1);
+    assert_eq!(
+        String::from_utf8(stderr.received().to_vec()).unwrap(),
+        "{\"version\":\"1.0.0\",\"error\":{\"kind\":\"general_failure\",\"message\":\"handler failed\",\"exit_code\":1},\"secondary_failures\":[],\"diagnostics\":[]}\n"
+    );
+}
+
+#[test]
+fn empty_primary_message_renders_one_blank_line() {
+    // Message termination policy: an empty diagnostic is exactly
+    // one blank line on stderr, with the primary code as status.
+    let mut stdout: Vec<u8> = Vec::new();
+    let mut stderr: Vec<u8> = Vec::new();
+    let code = render_text_with_secondary(
+        CommandOutcome::Failure(CommandError::general("")),
+        &[],
+        &mut stdout,
+        &mut stderr,
+    );
+    assert_eq!(code, ExitCode::FAILURE);
+    assert!(stdout.is_empty());
+    assert_eq!(String::from_utf8(stderr).unwrap(), "\n");
 }

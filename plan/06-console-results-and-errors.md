@@ -170,7 +170,7 @@ gate uses the single active combination for this stage: `json` enabled
 | A. Streams and text console | 06.01-06.07 | Injecting streams/capabilities in tests without process globals; existing text behavior preserved | `cargo test -p coconsole --features json --test console_streams --locked` and `cargo test -p coconsole --features json --test text_output --locked` |
 | B. Returns and custom output | 06.08-06.10 | Typed values reach the output layer; compile-pass/fail tests prove no overlapping impls and no mandatory serde for text-only types | `cargo test -p coconsole --features json --test command_output --locked` and `python3 crates/coconsole-macros/tests/run-fixtures.py` |
 | C. Machine output | 06.11-06.13 | ADR-28 proposal (P3 decision): error document framing/schema version `1.0.0`, JSON-mode truth table, whole-stream parseability tests; handler diagnostic capture per invocation (06.13, #23) | `cargo test -p coconsole --features json --test machine_output --locked` |
-| D. Hardening and integration | 06.14-06.19 | Exit-status and broken-pipe matrix tested on Linux and Windows in CI, macOS by recorded manual evidence; noninteractive tests that cannot hang | `cargo test -p coconsole --features json --test output_failures --locked` and `cargo test -p coconsole --features json --test noninteractive --locked` |
+| D. Hardening and integration | 06.14-06.19 | Exit-status and broken-pipe matrix tested on Linux and Windows in CI, macOS by recorded manual evidence; noninteractive tests that cannot hang | `cargo test -p coconsole --features json --test text_output --locked` and `cargo test -p coconsole --features json --test noninteractive --locked` |
 
 06.14 has exactly one home, Slice D. Slice C consumes the standard 0/1/2
 codes. The first issue of each slice creates its shared test target with
@@ -196,7 +196,7 @@ the new `console_streams` target, created by the first Slice A issue.
   stdout as the recorded exception; a typed secret reaching output fails
   the invocation instead of emitting the value; the `json`-enabled build
   passes without JSON in the default feature set.
-- `output_failures` (D): broken pipe, partial write, and flush failure per
+- `text_output` (D): broken pipe, partial write, and flush failure per
   stream on Linux and Windows in CI and macOS by recorded manual evidence,
   asserting 141 for stdout broken pipe, failure for other classes, and the
   distinct diagnostic or its absence; custom codes rejected at
@@ -285,10 +285,10 @@ output API is tracked here.
 | 06.11 | #20 | implemented | Mixed-mode activation per SPEC-16 proposal: reserved `--json` global (json feature only), per-call `OutputMode` siblings, `#[command(machine = false)]` command layer, precedence command > per-call > global > text; success truth table through the single pipeline (`()`/`ExitCode` silent, native `String` verbatim, JSON-capable custom renders JSON, text-only rejected pre-handler, help/version display exception). Error rows migrated to the ADR-28 document seam at ordered-merge integration (see 06.12); success termination once is the ratified final framing (maintainer decision via stage coordinator 2026-12-11, 06.13/#23; ADR-28 remains Proposed). Evidence: `machine_output` target (activation + truth-table + document cases, both feature configurations), `machine-mode`/`invalid-machine-mode` macro fixtures |
 | 06.12 | #22 | implemented | ADR-28 (Proposed, P3 maintainer decision 2026-12-11): facade `MachineErrorDocument` (version `1.0.0`) mapping + pipeline machine emission (#22), with activation plumbing wired by #20 at ordered-merge integration: one versioned document as the whole stderr payload, folded secondaries/diagnostics, `error: null` when only secondaries exist, no document on success |
 | 06.13 | #23 | implemented | Ratified final framing (maintainer decision via stage coordinator 2026-12-11; ADR-28 remains Proposed): one payload per invocation terminated exactly once, ADR-28 document as the whole stderr payload on failure; per-invocation handler diagnostic capture (suppressed on success, folded on failure, concurrent invocations never mix). Evidence: `machine_output` whole-stream cases (framing rows, capture fold/suppress/write-through, concurrent isolation, async capture under `tokio-multithread`) plus pipeline diagnostics-parameter pins in `machine_rendering_tests` |
-| 06.14 | #24 | implemented | Per-platform custom ranges validated at construction (`CommandError::custom` returns `Result<Self, InvalidCustomCode>`; Unix `3..=127`, Windows `3..=255` excluding `141`; `0`/`1`/`2` and signal reserves rejected); native `ExitCode` reduces to binary success/failure in both renderings (D25); validated custom codes keep their value and the machine document's reported status, with no post-document collapse. Evidence: `output_failures` Slice D target (construction pass/fail per host platform rule, standard/custom machine rows, text reduction row) plus both platform rules unit-proven in `coconsole-core`; broken-pipe/flush classes remain 06.17 (#27) |
+| 06.14 | #24 | implemented | Per-platform custom ranges validated at construction (`CommandError::custom` returns `Result<Self, InvalidCustomCode>`; Unix `3..=127`, Windows `3..=255` excluding `141`; `0`/`1`/`2` and signal reserves rejected); native `ExitCode` reduces to binary success/failure in both renderings (D25); validated custom codes keep their value and the machine document's reported status, with no post-document collapse. Evidence: `text_output` Slice D rows (construction pass/fail per host platform rule) plus standard/custom machine and text-reduction rows in the `output` unit tests, and both platform rules unit-proven in `coconsole-core`; broken-pipe/flush classes are 06.17 (#27) |
 | 06.15 | - | pending | Machine mode implies noninteractive for `Console` reads |
 | 06.16 | - | pending | Shared with 07.21; typed only; fails the invocation on a typed secret reaching output |
-| 06.17 | - | pending | 141 for stdout broken pipe; distinct diagnostics |
+| 06.17 | #27 | implemented | Stream x failure-class matrix at the single pipeline rendering stage (D36/D37): immediate stdout broken pipe (write/flush) -> 141, partial write and other stdout write/flush failures -> failure (1), distinct diagnostic per class (text line; folded `error` diagnostic in the machine document), stderr failure stops all further framework writes with the decided status standing and no retry; `Console` consumer writes keep propagating `io` errors to the handler (06.03). Evidence: `text_output` Slice D rows extended with per-class failing-sink rows (status, bytes accepted, diagnostic text, attempt counts) plus machine folding/no-retry pins in the `output` unit tests (`src/output/tests.rs`, `src/output/tests/probes.rs`); synthetic-sink matrix is platform-independent (`ErrorKind::BrokenPipe`) and runs in CI on Linux/Windows/macOS; real-pipe evidence is the Unix CI leg plus recorded manual evidence per D41, with Windows real-pipe coverage recorded as unavailable rather than claimed |
 | 06.18 | - | pending | SPEC-15 amendment package precedes implementation; delta from 05.19 stated there |
 | 06.19 | - | pending | Consolidation/audit; compiled examples and performance baseline verified here |
 
@@ -301,7 +301,7 @@ recorded as incomplete), structured machine errors on stderr with a
 versioned schema, and valid direct JSON when framework APIs are used -
 each asserted by the per-slice gate commands in the table above
 (`console_streams`, `text_output`, `command_output`, `machine_output`,
-`output_failures`, `noninteractive`). 06.19 verifies the slice gates
+`noninteractive`). 06.19 verifies the slice gates
 against integrated code, checks that compiled examples build, records
 the pipeline performance baseline without inventing numeric limits, and
 creates separate remediation issues for every actionable finding. The

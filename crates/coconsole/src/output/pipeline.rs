@@ -16,8 +16,11 @@ use super::render::render_with_secondary_and_styling;
 /// The single output pipeline: normalization first, then
 /// rendering and stream write (including secondary-failure reporting),
 /// yielding the process status those stages decide. Entry points differ
-/// only in sink binding and in how an `io` failure at this boundary is
-/// surfaced; no other code renders a native outcome. Mode activation
+/// only in sink binding; no other code renders a native outcome.
+/// Write and flush failures classify at the rendering stage (see
+/// `render`): stdout failures fix their mapped status and report
+/// on stderr where it accepts writes, and a stderr failure keeps
+/// the decided status without any retry. Mode activation
 /// selects machine rendering through `rendering` (with folded
 /// diagnostics passed through), without a second pipeline; the text
 /// entry points below delegate here with `PipelineRendering::Text`
@@ -29,7 +32,7 @@ pub(crate) fn run_pipeline_with_rendering(
     rendering: PipelineRendering,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> io::Result<ExitCode> {
+) -> ExitCode {
     run_pipeline_with_styling(
         result,
         secondary,
@@ -49,7 +52,7 @@ fn run_pipeline_with_styling(
     styled: StyledStreams,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> io::Result<ExitCode> {
+) -> ExitCode {
     render_with_secondary_and_styling(
         normalize_sync_outcome(result, rendering, styled),
         secondary,
@@ -84,10 +87,13 @@ pub(crate) fn write_process_result_full_with_rendering(
             stderr: env.allowed(io::stderr().is_terminal()),
         }
     };
-    // Secondary-failure precedence.
+    // Secondary-failure precedence. The pipeline flushes every
+    // framework write it performs and classifies failures itself;
+    // this boundary only binds the locked process streams — it
+    // never retries a failed stream.
     let mut stdout = io::stdout().lock();
     let mut stderr = io::stderr().lock();
-    match run_pipeline_with_styling(
+    run_pipeline_with_styling(
         result,
         secondary,
         diagnostics,
@@ -96,17 +102,6 @@ pub(crate) fn write_process_result_full_with_rendering(
         &mut stdout,
         &mut stderr,
     )
-    .and_then(|code| {
-        stdout.flush()?;
-        stderr.flush()?;
-        Ok(code)
-    }) {
-        Ok(code) => code,
-        Err(error) => {
-            let _ = writeln!(stderr, "could not write command result: {error}");
-            ExitCode::FAILURE
-        }
-    }
 }
 
 /// Renders a process result into captured buffers instead of process
@@ -120,10 +115,7 @@ pub(crate) fn render_captured_with_rendering(
     stdout: &mut Vec<u8>,
     stderr: &mut Vec<u8>,
 ) -> ExitCode {
-    match run_pipeline_with_rendering(result, secondary, diagnostics, rendering, stdout, stderr) {
-        Ok(code) => code,
-        Err(_) => ExitCode::FAILURE,
-    }
+    run_pipeline_with_rendering(result, secondary, diagnostics, rendering, stdout, stderr)
 }
 
 /// Environment styling inputs for one process invocation, read a

@@ -124,6 +124,106 @@ impl Write for SharedBuffer {
     }
 }
 
+/// One scripted step of a [`ScriptedWriter`] call.
+#[derive(Clone, Debug)]
+pub enum ScriptStep {
+    /// Accept at most this many bytes of the offered buffer.
+    Accept(usize),
+    /// Accept the whole offered buffer.
+    All,
+    /// Fail with an `io::Error` of this kind; the error message
+    /// names the kind (`broken pipe`, `permission denied`,
+    /// `interrupted`, or `scripted sink failure`).
+    Err(io::ErrorKind),
+}
+
+/// A sink whose `write` and `flush` calls consume per-call step
+/// scripts (past the end of a script: accept everything, flush
+/// succeeds), recording the bytes accepted and counting every
+/// attempt, so failure-class and no-retry behavior is assertable
+/// per call. This is the one scripted failing-sink double for
+/// in-repo tests; suites must not define local copies.
+pub struct ScriptedWriter {
+    write_steps: Vec<ScriptStep>,
+    flush_steps: Vec<ScriptStep>,
+    received: Vec<u8>,
+    write_calls: usize,
+    flush_calls: usize,
+}
+
+impl ScriptedWriter {
+    /// A sink failing per the given per-call scripts.
+    pub fn new(write_steps: Vec<ScriptStep>, flush_steps: Vec<ScriptStep>) -> Self {
+        Self {
+            write_steps,
+            flush_steps,
+            received: Vec::new(),
+            write_calls: 0,
+            flush_calls: 0,
+        }
+    }
+
+    /// A sink that accepts and flushes everything.
+    pub fn ok() -> Self {
+        Self::new(Vec::new(), Vec::new())
+    }
+
+    /// Returns the bytes accepted so far, in order.
+    pub fn received(&self) -> &[u8] {
+        &self.received
+    }
+
+    /// Returns how many `write` calls were attempted.
+    pub fn write_calls(&self) -> usize {
+        self.write_calls
+    }
+
+    /// Returns how many `flush` calls were attempted.
+    pub fn flush_calls(&self) -> usize {
+        self.flush_calls
+    }
+}
+
+fn scripted_error(kind: io::ErrorKind) -> io::Error {
+    let message = match kind {
+        io::ErrorKind::BrokenPipe => "broken pipe",
+        io::ErrorKind::PermissionDenied => "permission denied",
+        io::ErrorKind::Interrupted => "interrupted",
+        _ => "scripted sink failure",
+    };
+    io::Error::new(kind, message)
+}
+
+impl Write for ScriptedWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.write_calls += 1;
+        let step = match self.write_steps.get(self.write_calls - 1) {
+            Some(step) => step.clone(),
+            None => ScriptStep::All,
+        };
+        match step {
+            ScriptStep::All => {
+                self.received.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            ScriptStep::Accept(limit) => {
+                let accepted = limit.min(buf.len());
+                self.received.extend_from_slice(&buf[..accepted]);
+                Ok(accepted)
+            }
+            ScriptStep::Err(kind) => Err(scripted_error(kind)),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.flush_calls += 1;
+        match self.flush_steps.get(self.flush_calls - 1) {
+            Some(ScriptStep::Err(kind)) => Err(scripted_error(*kind)),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// A reader that never yields bytes: every read blocks forever.
 ///
 /// This models an open pipe with no data — the stdin state a
