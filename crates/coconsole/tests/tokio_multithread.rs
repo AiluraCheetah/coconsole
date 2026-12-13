@@ -7,8 +7,8 @@
 
 mod common;
 use crate::common::{
-    assert_help_inside_runtime, assert_nested_runtime_rejected, flavor, greet, plain, returned,
-    show,
+    assert_help_inside_runtime, assert_nested_runtime_rejected, flavor, greet, plain_leaf,
+    returned, show,
 };
 
 use std::{
@@ -71,7 +71,7 @@ fn nested_opt_in_creates_a_multi_thread_runtime() {
 #[test]
 fn nested_sync_leaf_keeps_the_synchronous_result_on_multi_thread() {
     let commands = Commands::compose(|commands| {
-        commands.register(plain::COMMAND);
+        commands.register(plain_leaf::COMMAND);
     })
     .unwrap();
 

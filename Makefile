@@ -41,6 +41,7 @@ help:
 	@printf "  make %-28s %s\n" check-rs-minimal "Cargo check (facade, --no-default-features)"
 	@printf "  make %-28s %s\n" clippy "Clippy (workspace, all targets)"
 	@printf "  make %-28s %s\n" clippy-signals "Clippy with the signals feature"
+	@printf "  make %-28s %s\n" clippy-all-features "Clippy (workspace, all targets, all features)"
 	@printf "  make %-28s %s\n" lint-rs "Lint Rust only (clippy + guards)"
 	@echo ""
 	@echo "Markdown checks:"
@@ -72,7 +73,7 @@ help:
 
 .PHONY: help verify check lint fmt-check \
 	fmt fmt-rs fmt-md fmt-check-rs fmt-check-md \
-	check-rs check-rs-default check-rs-minimal clippy clippy-signals lint-rs \
+	check-rs check-rs-default check-rs-minimal clippy clippy-signals clippy-all-features lint-rs \
 	check-md check-md-full lint-md \
 	test test-minimal test-signals test-scripts test-tools fixtures \
 	check-architecture check-test-organization code-analysis semgrep sonar-dry-run \
@@ -124,7 +125,10 @@ clippy-signals:
 clippy-json:
 	cargo clippy -p coconsole --all-targets --features json --locked -- -D warnings
 
-lint-rs: clippy clippy-signals clippy-json check-architecture check-test-organization
+clippy-all-features:
+	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+lint-rs: clippy clippy-signals clippy-json clippy-all-features check-architecture check-test-organization
 
 # --- Markdown checks ---
 

@@ -179,8 +179,8 @@ pub async fn show() -> String {
 }
 
 #[cfg(feature = "tokio")]
-#[command]
-pub fn plain() -> String {
+#[command(name = "plain")]
+pub fn plain_leaf() -> String {
     "plain".to_owned()
 }
 

@@ -106,6 +106,8 @@ jobs:
         run: cargo clippy -p coconsole --all-targets --features signals --locked -- -D warnings
       - name: Clippy machine-output example (#65)
         run: cargo clippy -p coconsole --all-targets --features json --locked -- -D warnings
+      - name: Clippy with all features
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Architecture guard and fixtures
         run: |
           python3 -m unittest discover -s scripts -p "test_*.py"

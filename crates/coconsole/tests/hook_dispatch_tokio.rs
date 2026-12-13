@@ -138,21 +138,9 @@ mod finally_hooks {
     use coconsole::{Hooks, command};
 
     mod hooks {
-        use coconsole::{CommandError, before, finally};
+        use coconsole::{CommandError, finally};
 
         use super::record;
-
-        #[before]
-        pub fn failing_before() -> Result<(), CommandError> {
-            record("failing_before");
-            Err(CommandError::general("tokio before hook failed"))
-        }
-
-        #[finally]
-        pub async fn async_first() -> Result<(), CommandError> {
-            record("async_first");
-            Ok(())
-        }
 
         #[finally]
         pub fn sync_second() -> Result<(), CommandError> {
