@@ -30,8 +30,7 @@ jobs:
       # Cargo.lock (carrying every candidate's version) onto only the
       # first pull request, leaving the rest failing --locked. Each
       # package instead carries an extra-files toml entry that bumps
-      # only its own lockfile version; pinned in
-      # scripts/test_quality_tooling.py.
+      # only its own lockfile version.
       - uses: googleapis/release-please-action@v5
         with:
           config-file: release-please-config.json
