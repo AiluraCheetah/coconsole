@@ -85,10 +85,12 @@ no semver signal yet, and pre-1.0 APIs may change without notice.
 - **Flat `Args` only**: `#[derive(Args)]` fields are leaf
   `#[arg]`/`#[flag]` fields. Nested or flattened `Args` groups are
   rejected at compile time ("nested Args groups are not supported;
-  use #[arg] or #[flag] on a leaf field"; SPEC-06), so flags shared
-  by several commands are declared on each command. No flattening
-  is promised; adding it would require a specification amendment
-  first.
+  use #[arg] or #[flag] on a leaf field"; SPEC-06), so positional
+  `Args` fields stay local to each command. Shared flags have their
+  own single-declaration path: a flag-only `Args` group registered
+  once with `#[cli(globals = FlagGroup)]` and opted into per command
+  with `#[globals]` (SPEC-07). No nested-group flattening is
+  promised; adding it would require a specification amendment first.
 - **No configuration loading (yet)**: the facade loads no
   configuration, and `coconsole-config` is currently a scaffold
   with no loading API (its planned boundary is SPEC-18–SPEC-20,
