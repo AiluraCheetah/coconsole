@@ -214,9 +214,9 @@ pairing eligibility is invented; adapter inputs are exactly the frozen
 registry plus the invocation's cancellation token, which generated
 adapters hand to `#[cancellation]` parameters and never resolve from
 the registry. Cancellation points are decided in #211 (see SPEC-14).
-Output timing relative to finalization is proposed in the
-commit-order paragraph below (P4) and remains undecided until that
-proposal is accepted.
+Output timing relative to finalization is decided in the
+commit-order paragraph below (P4, #28): deferred — no framework
+output commits before finalization completes.
 
 **Hook descriptors and adapters (implemented).** `#[before]`, `#[after]`, and
 `#[finally]` on a sync or async function preserve the function and emit a typed
@@ -356,30 +356,36 @@ documented points (SPEC-14, #211–#213); dropping the caller-polled future
 mid-work still runs only RAII cleanup. This render-after-finalization timing is
 the current implemented output/finalization boundary; whether any output may be
 committed before finalization completes was the open POC-04 / Stage 06.18
-commit-order question, proposed for decision in the commit-order paragraph below
-(P4) and not decided until that proposal is accepted. Verify with
+commit-order question, decided in the commit-order paragraph below (P4, #28):
+the framework commits no output before finalization completes, in text and
+machine renderings alike. Verify with
 `cargo test -p coconsole --test lifecycle_integration --locked` and, with the
 Tokio multithread flavor,
 `cargo test -p coconsole --features tokio-multithread --test lifecycle_integration --locked`;
 the suite also runs under default features, so a sync-only application needs no
 Tokio.
 
-**Commit order (P4 proposal — pending acceptance; merge accepts).**
-Stage 06 owns this decision (#29 spike, POC-04). The candidates are
-where the primary outcome commits relative to finalization:
-**deferred** (current #215: after finally hooks), **early** (right
-after the handler, before after hooks), and **between** (after after
-hooks, before finally hooks). In all three, secondary diagnostics
-report after the primary renders and the exit status is decided
-last under the precedence above. Evidence was captured from the
-current code through the process entry point with stdout and stderr
-merged into one stream (hook markers are flushed consumer writes),
-so commit position is directly observable; candidate orders ran
-only in an isolated model probe replaying the precedence and render
-rules above (`crates/coconsole/tests/commit_ordering.rs`, whose
-deferred policy is cross-checked against the production pins there).
-`!` marks a failing hook/handler; `COMMIT` is the framework render
-of the primary outcome:
+**Commit order (P4, decided in #28 — deferred retained).** Stage 06 owns this
+decision (#29 spike, POC-04). The candidates are where the primary outcome
+commits relative to finalization: **deferred** (current #215: after finally
+hooks), **early** (right after the handler, before after hooks), and **between**
+(after after hooks, before finally hooks). In all three, secondary diagnostics
+report after the primary renders and the exit status is decided last under the
+precedence above. Evidence was captured from the current code through the
+process entry point with stdout and stderr merged into one stream (hook markers
+are flushed consumer writes), so commit position is directly observable
+(`crates/coconsole/tests/commit_ordering.rs`: production pins plus merged-stream
+traces, cross-checking the deferred order). Candidate orders were evaluated
+analytically by replaying the precedence and render rules above over those
+traces; no candidate order is implemented in production code (an earlier
+isolated model probe was removed in the #58 test dedup — this table is the
+record). The machine cell, added in #28 after the #48 document landed, commits
+likewise: the success payload and the single folded error document appear only
+after the finally marker in merged-stream `--json` traces. A commit-time output
+failure follows the Stage 06.17 matrix (#56): in both renderings a stdout commit
+failure supersedes the secondary-fixed status, and a stderr commit failure stops
+further framework writes with the decided status standing. `!` marks a failing
+hook/handler; `COMMIT` is the framework render of the primary outcome:
 
 | Case | Deferred (current) | Early | Between |
 | --- | --- | --- | --- |
@@ -402,10 +408,10 @@ framework render cannot make invocation output atomic, and no order
 changes that; (4) after hooks receive no result and cannot mutate
 it (#207), and finally cannot improve the primary outcome, so
 committing earlier buys no correctness, only exposure timing.
-**Recommendation for review: retain deferred (render-after-finalization)
-if accepted.** Delta from the implemented #215 behavior: none
-in timing, triples, or status precedence — the change is normative
-recording of the previously open boundary, plus two explicit
+**Decision (#28, Stage 06 sole owner): retain deferred
+(render-after-finalization).** Delta from the implemented #215 behavior:
+none in timing, triples, or status precedence — this paragraph is the
+normative recording of that boundary, plus two explicit
 boundaries: consumer writes that bypass the framework render are
 already committed when written (SPEC-16), and if finally panics or
 hangs the deferred primary render is lost with it (SPEC-14: panics
@@ -413,9 +419,9 @@ keep natural behavior; a finally failure inside the contract
 returns `Err`). Accepted cost: the final payload is exposed only
 after finalization completes. Revisit trigger: a streaming
 return-value mode under ADR-15, which would reopen this paragraph
-before any early commit is introduced. Until this proposal is
-accepted, the implemented order stands as described in the
-integrated-lifecycle paragraph above. Verify with
+before any early commit is introduced. The implemented order stands as
+described in the integrated-lifecycle paragraph above; this decision
+changes no behavior. Verify with
 `cargo test -p coconsole --test commit_ordering --locked`.
 
 **Planned execution (implemented, #224).** A planned command splits its
@@ -822,23 +828,22 @@ way).
 
 #### Resolution point, defaults, and failure modes
 
-Resolution happens in the facade after parsing selects a leaf and its
-descriptor is known, before before-hooks and the handler: the resolved
-mode is a named field on the synchronous and asynchronous dispatch
-inputs (`SyncDispatch`/`AsyncDispatch` in
-`crates/coconsole/src/dispatch.rs`, which already carry per-path named
-fields such as the sync path's precomputed `mode_rejection`), and the
-rendering stage receives it with the outcome after finalization, on
-the existing render-after-finalization boundary (SPEC-15; the POC-04
-commit-order question is untouched). The core `ExecutionContext` is
-not extended: its `mode` is the synchronous/asynchronous
-`ExecutionMode`, the context is never passed to hooks or adapters, and
-output mode is a facade rendering policy, not dispatch metadata
-consumers observe. Two consequences are owned elsewhere and only
-bounded here: the text-only-custom-output rejection before the handler
-(D16) reads the resolved mode, and machine mode making `Console` reads
-noninteractive (06.15) consumes it when that slice wires the injected
-facade; neither mechanism is specified by this proposal.
+Resolution happens in the facade after parsing selects a leaf and its descriptor
+is known, before before-hooks and the handler: the resolved mode is a named
+field on the synchronous and asynchronous dispatch inputs
+(`SyncDispatch`/`AsyncDispatch` in `crates/coconsole/src/dispatch.rs`, which
+already carry per-path named fields such as the sync path's precomputed
+`mode_rejection`), and the rendering stage receives it with the outcome after
+finalization, on the render-after-finalization boundary (SPEC-15 P4, decided
+in #28: the outcome commits only after finalization completes). The core
+`ExecutionContext` is not extended: its `mode` is the synchronous/asynchronous
+`ExecutionMode`, the context is never passed to hooks or adapters, and output
+mode is a facade rendering policy, not dispatch metadata consumers observe. Two
+consequences are owned elsewhere and only bounded here: the
+text-only-custom-output rejection before the handler (D16) reads the resolved
+mode, and machine mode making `Console` reads noninteractive (06.15) consumes it
+when that slice wires the injected facade; neither mechanism is specified by
+this proposal.
 
 Defaults and failures:
 

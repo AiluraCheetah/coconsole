@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-config"
-description = "Configuration scaffold."
+description = "Configuration scaffold: no loading API implemented yet."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true

@@ -36,7 +36,7 @@ items; done items are recorded with their evidence, not linked as blockers.
 | 01.09 (output normalization evidence) | done | Evidence exists in Stage 01; it does not close the POC-04 ordering decision |
 | 02.05, 02.07 (core error and result contracts) | done | Contracts in `coconsole-core` are the starting point |
 | 05.19 (lifecycle integration) | done | Implemented predecessor (render-after-finalization); 06.18 states its delta and is sole owner of the remaining contract |
-| POC-04 commit-order decision | open | Ordering-evidence spike, then SPEC-15 amendment owned by Stage 06, then 06.18 implementation |
+| POC-04 commit-order decision | decided (#28) | SPEC-15 P4 amendment (Stage 06 sole owner): deferred retained, zero delta from 05.19; machine/noninteractive evidence extended in #28 |
 | ADR-15 machine protocol (POC-05) | open | Decides framing and error schema for 06.12-06.14 only; 06.11 and 06.15-06.17 are coordinated consumers |
 | 03.17 (parser integration) | coordination | Consumer of the minimal executor and basic result/output slices; this plan names those minimal Stage 06 slices when the Stage 03 text is checked: the 06.02 pipeline and the 06.08 native-return slice |
 | 07.21 (Stage 07 redaction) | coordination | Consumes the facade-owned typed redaction mechanism from 06.16; no Stage 07 blocker for Stage 06 |
@@ -115,7 +115,7 @@ acceptable, and documenting the collision does not resolve it.
 | 06.15 | Noninteractive execution | Caller-supplied interactivity wins; active machine mode makes `Console` reads noninteractive; reads may block, harness enforces timeouts in tests; failure classification defined |
 | 06.16 | Secret redaction | Typed values only, at the 06.02 pipeline boundary before serialization and any framework write; a typed secret reaching output fails the invocation; facade-owned, 07.21 consumes |
 | 06.17 | Output failure handling | Broken pipe on stdout maps to 141, other write/render failures to failure; distinct diagnostic per class, no retry when stderr itself fails |
-| 06.18 | Lifecycle integration | Ordering-evidence spike and SPEC-15 amendment (sole owner Stage 06) before integrating with the implemented 05.19 behavior |
+| 06.18 | Lifecycle integration | Ordering-evidence spike and SPEC-15 amendment (sole owner Stage 06) before integrating with the implemented 05.19 behavior; implemented in #28 (amendment decided, machine/noninteractive evidence added) |
 | 06.19 | Consolidation and audit | Verify slice gates against integrated code, compiled examples and performance baseline; create remediation issues for every finding |
 
 ## Native return line termination
@@ -289,7 +289,7 @@ output API is tracked here.
 | 06.15 | - | pending | Machine mode implies noninteractive for `Console` reads |
 | 06.16 | - | pending | Shared with 07.21; typed only; fails the invocation on a typed secret reaching output |
 | 06.17 | #27 | implemented | Stream x failure-class matrix at the single pipeline rendering stage (D36/D37): immediate stdout broken pipe (write/flush) -> 141, partial write and other stdout write/flush failures -> failure (1), distinct diagnostic per class (text line; folded `error` diagnostic in the machine document), stderr failure stops all further framework writes with the decided status standing and no retry; `Console` consumer writes keep propagating `io` errors to the handler (06.03). Evidence: `text_output` Slice D rows extended with per-class failing-sink rows (status, bytes accepted, diagnostic text, attempt counts) plus machine folding/no-retry pins in the `output` unit tests (`src/output/tests.rs`, `src/output/tests/probes.rs`); synthetic-sink matrix is platform-independent (`ErrorKind::BrokenPipe`) and runs in CI on Linux/Windows/macOS; real-pipe evidence is the Unix CI leg plus recorded manual evidence per D41, with Windows real-pipe coverage recorded as unavailable rather than claimed |
-| 06.18 | - | pending | SPEC-15 amendment package precedes implementation; delta from 05.19 stated there |
+| 06.18 | #28 | implemented | SPEC-15 P4 decided (deferred retained; delta from 05.19: none); `commit_ordering` machine merged traces + noninteractive integrated pin; output-failure commit cells from 06.17 (#56) |
 | 06.19 | - | pending | Consolidation/audit; compiled examples and performance baseline verified here |
 
 ## Completion gate

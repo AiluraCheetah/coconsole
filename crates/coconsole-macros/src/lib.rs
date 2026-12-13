@@ -53,6 +53,12 @@ pub fn command_output(item: TokenStream) -> TokenStream {
 /// resolve from the application's frozen registry (`Application::services`)
 /// after CLI binding and before the handler runs; async handlers use the
 /// async resolvers when polled.
+///
+/// To register from a parent module, keep the handler in its own module,
+/// re-export the descriptor there (`pub use self::<handler>::COMMAND;`),
+/// and register the re-export from the parent. The generated companion
+/// follows the handler's visibility, so flag and output types keep their
+/// natural visibility; no widening (such as `pub(crate)`) is required.
 #[proc_macro_attribute]
 pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as Item);

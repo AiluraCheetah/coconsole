@@ -280,3 +280,87 @@ fn the_root_composes_generated_services_without_a_manual_factory() {
     );
     assert_eq!(LABEL_BUILDS.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+// Issue #64: composing from a parent module must not force the
+// handler's flag/output types wider than their natural visibility.
+// The deny turns a generated item exposing those types beyond the
+// handler's own visibility into a compile failure for this module.
+#[deny(private_interfaces)]
+mod parent_commands {
+    use coconsole::{CommandSet, Commands, RegistrationError};
+
+    pub mod info {
+        use crate::common::{
+            NativeValue, PreservedNative, SyncOutcome, normalize_command_output_preserved,
+        };
+        use coconsole::{Args, CommandError, CommandOutput, CommandSet, command};
+
+        #[derive(Args)]
+        struct InfoFlags {
+            #[flag(help = "show details")]
+            verbose: bool,
+        }
+
+        struct InfoOutput(bool);
+
+        impl CommandOutput for InfoOutput {
+            fn render_text(&self) -> Option<String> {
+                Some(if self.0 { "info: on" } else { "info: off" }.to_owned())
+            }
+        }
+
+        impl NativeValue for InfoOutput {
+            fn preserved_value(self) -> PreservedNative {
+                normalize_command_output_preserved(self)
+            }
+        }
+
+        pub use self::info::COMMAND;
+
+        #[command]
+        fn info(#[args] flags: InfoFlags) -> Result<InfoOutput, CommandError> {
+            Ok(InfoOutput(flags.verbose))
+        }
+
+        pub fn execute(commands: &CommandSet, args: &[&str]) -> Result<String, CommandError> {
+            let outcome = crate::common::execute_nested(
+                "tool",
+                commands,
+                &[],
+                None,
+                None,
+                None,
+                args.iter().copied(),
+            )?;
+            let SyncOutcome::Returned(value) = outcome else {
+                panic!("expected native handler result")
+            };
+            let boxed = value.downcast::<PreservedNative>().unwrap();
+            let output = match *boxed {
+                PreservedNative::Custom {
+                    text: Some(text), ..
+                } => text,
+                _ => panic!("expected preserved custom output text"),
+            };
+            Ok(output)
+        }
+    }
+
+    pub fn compose() -> Result<CommandSet, RegistrationError> {
+        Commands::compose(|commands| commands.register(info::COMMAND))
+    }
+
+    pub fn run(args: &[&str]) -> String {
+        let commands = compose().unwrap();
+        info::execute(&commands, args).unwrap()
+    }
+}
+
+#[test]
+fn parent_module_registration_keeps_handler_types_private() {
+    assert_eq!(parent_commands::run(&["tool", "info"]), "info: off");
+    assert_eq!(
+        parent_commands::run(&["tool", "info", "--verbose"]),
+        "info: on"
+    );
+}

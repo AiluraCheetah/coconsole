@@ -16,7 +16,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-coconsole = { path = "../../.." }
+coconsole = { path = "../../..", features = ["json"] }
 
 [[bin]]
 name = "ordering-probe"

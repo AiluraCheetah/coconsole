@@ -93,17 +93,20 @@ macOS. Host-runtime embedding stays deferred.
 
 **Hook adapters, cleanup and output ordering.**
 
-**Status:** evidence collected (experiments 01-08–01-09, consolidated in 01.16;
-full ordering remained open there).
+**Status:** evidence collected (experiments 01-08–01-09, consolidated in 01.16);
+the output-commit/finalization boundary is decided in #28 (SPEC-15 P4);
+real writer failures / streaming output modes remain pending (ADR-15).
 
 - hook ordering and failure propagation — recorded (SPEC-15; implemented
   05.08–05.13)
-- output-commit/finalization boundary — evidence collected per candidate
-  order (#29 spike: merged-stream traces from the current code plus an
-  isolated candidate-order model probe, consolidated in the SPEC-15 P4
-  proposal in [runtime-and-io.md](runtime-and-io.md#spec-15));
-  decision pending maintainer acceptance of that proposal (merge
-  accepts); trigger: stage:06.18 (coordination slice with 05.19)
+- output-commit/finalization boundary — decided (#28, Stage 06 sole
+  owner): deferred render-after-finalization retained with zero delta
+  from #215, recorded normatively in the SPEC-15 P4 paragraph in
+  [runtime-and-io.md](runtime-and-io.md#spec-15). Evidence: #29
+  merged-stream traces over the implemented order (candidate orders
+  evaluated analytically in the P4 table/replay), extended in #28 with
+  merged-stream machine-cell traces; commit-time output-failure
+  classes are pinned by 06.17 (#56)
 - real writer failures / streaming output modes — pending; trigger: ADR-15
 
 [Plan 01.08–01.09](../../plan/01-research-and-proofs-of-concept.md#substages);
@@ -118,19 +121,21 @@ in #209 (SPEC-15): secondaries are retained in deterministic execution order and
 reported on stderr after the primary outcome; with no primary failure the first
 secondary fixes the exit status.
 
-**Open conflict (evidence collected, choice pending acceptance):** early
-success output can be irrevocable if cleanup subsequently fails; output
-deferred until finalization may affect explicit output and streaming.
-The #29 spike captured both streams and the exit code for handler
-success/failure × finally-failure, finally-failure with no primary
-error, after-hook interplay, and explicit handler output, under the
-current code and under candidate orders in an isolated model probe.
-Completed triples are identical across orders; the discriminating
-observable is commit position (bytes exposed before the finally verdict
-exists, and irrevocable in every order for explicit consumer writes).
-The SPEC-15 P4 proposal recommends retaining render-after-finalization;
-no approved order exists between committing stdout and running finally
-until that proposal is accepted.
+**Resolved conflict (decision recorded in #28):** early success output
+can be irrevocable if cleanup subsequently fails; output deferred until
+finalization may affect explicit output and streaming. The #29 spike
+captured both streams and the exit code for handler success/failure ×
+finally-failure, finally-failure with no primary error, after-hook
+interplay, and explicit handler output, under the current code;
+candidate orders were evaluated by replaying the precedence/render
+rules over those traces (SPEC-15 P4 table). Completed triples are
+identical across orders; the discriminating observable is commit
+position (bytes exposed before the finally verdict exists, and
+irrevocable in every order for explicit consumer writes). SPEC-15 P4
+decides: retain render-after-finalization — framework output commits
+only after finalization completes, in text and machine renderings
+alike; no early commit is introduced without reopening P4 under its
+ADR-15 revisit trigger.
 
 ### POC-05
 

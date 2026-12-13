@@ -48,6 +48,46 @@ let root = Application::new("greet").root(greet::COMMAND).unwrap();
 assert_eq!(root.name(), "greet");
 ```
 
+## Registering commands from a parent module
+
+With one module per command, keep the handler in its own module and
+re-export its generated descriptor there, then register the re-export
+from the parent module that composes the application:
+
+```rust
+// src/commands/info.rs
+use coconsole::{Args, command};
+
+#[derive(Args)]
+struct InfoFlags {
+    #[flag(help = "show details")]
+    verbose: bool,
+}
+
+pub use self::info::COMMAND;
+
+#[command]
+fn info(#[args] flags: InfoFlags) -> String {
+    if flags.verbose { "info: on".to_owned() } else { "info: off".to_owned() }
+}
+```
+
+```rust
+// src/commands/mod.rs
+pub mod info;
+
+use coconsole::{CommandSet, Commands, RegistrationError};
+
+pub fn compose() -> Result<CommandSet, RegistrationError> {
+    Commands::compose(|commands| commands.register(info::COMMAND))
+}
+```
+
+The handler and its flag/output types keep their natural visibility —
+typically private to the command module. Generated items follow the
+handler's visibility, so registering from the parent module does not
+require widening those types (for example to `pub(crate)`).
+
 ## Features
 
 The default feature set is empty (text-only, no Tokio):
@@ -60,6 +100,22 @@ The default feature set is empty (text-only, no Tokio):
 | `signals` | Translates supported process signals into cancellation-token requests |
 | `color` | Styled help and parse errors on terminals (clap `color`) |
 
+## Consumption
+
+The workspace crates are not published yet (`publish = false`,
+version `0.0.0`). Public crates.io distribution with coordinated
+versions is the recorded target (SPEC-26), but it is not in effect
+today and no date is promised. Until a first published release
+lands, the intended external consumption path is a git dependency
+pinned to a full commit SHA:
+
+```toml
+coconsole = { git = "https://github.com/ailuracollective/coconsole", rev = "<full-commit-sha>" }
+```
+
+Pin the full SHA, not a branch, and move it deliberately: there is
+no semver signal yet, and pre-1.0 APIs may change without notice.
+
 ## Boundaries
 
 - **Declarative only**: handlers and services are annotated
@@ -70,8 +126,20 @@ The default feature set is empty (text-only, no Tokio):
   caller-polled unless the Tokio feature is enabled.
 - **Tokio optional**: builds without the `tokio` feature resolve no
   Tokio dependency.
-- **No persistence**: configuration loading belongs to
-  `coconsole-config`, not to the facade.
+- **Flat `Args` only**: `#[derive(Args)]` fields are leaf
+  `#[arg]`/`#[flag]` fields. Nested or flattened `Args` groups are
+  rejected at compile time ("nested Args groups are not supported;
+  use #[arg] or #[flag] on a leaf field"; SPEC-06), so positional
+  `Args` fields stay local to each command. Shared flags have their
+  own single-declaration path: a flag-only `Args` group registered
+  once with `#[cli(globals = FlagGroup)]` and opted into per command
+  with `#[globals]` (SPEC-07). No nested-group flattening is
+  promised; adding it would require a specification amendment first.
+- **No configuration loading (yet)**: the facade loads no
+  configuration, and `coconsole-config` is currently a scaffold
+  with no loading API (its planned boundary is SPEC-18–SPEC-20,
+  Stage 07). Until that lands, applications load their own
+  configuration behind a typed boundary of their own.
 
 ## Verification
 
