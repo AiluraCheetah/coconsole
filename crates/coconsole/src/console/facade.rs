@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::core_contracts::capability::{Availability, Capability, CapabilityBoundary};
 
-use super::diagnostic_capture::record_diagnostic;
+use super::diagnostic_capture::{machine_invocation_active, record_diagnostic};
 use super::streams::lock;
 use super::styling::{ColorChoice, MessageLevel, styling_decision};
 use super::terminal_capabilities::TerminalCapabilities;
@@ -292,7 +292,9 @@ impl Console {
 
     /// Whether [`read_line`](Console::read_line) attempts reads.
     /// Interactive by default; the terminal snapshot never decides
-    /// this.
+    /// this. This reports the composed choice only: an active
+    /// machine-mode invocation additionally refuses reads
+    /// regardless of it (see [`read_line`](Console::read_line)).
     pub fn interactive(&self) -> bool {
         self.inner.interactive
     }
@@ -331,13 +333,26 @@ impl Console {
     ///: nothing appended, nothing consumed. EOF is not that
     /// refusal — interactive at-EOF still returns `Ok(0)`.
     ///
+    /// Active machine mode refuses the same way, without any
+    /// caller flag: a read attempted while a machine-mode
+    /// invocation executes (the handler and hook bodies, inside
+    /// the dispatch span or poll segment) fails with the
+    /// classified outcome before the source is touched, whatever
+    /// this facade's composed interactivity — an explicitly
+    /// interactive derivation does not re-enable reads during
+    /// that invocation. Reads from work spawned outside an
+    /// invocation's own dispatch segments keep only the composed
+    /// policy, and outside any invocation the composed choice
+    /// alone decides.
+    ///
     /// # Errors
     ///
     /// Classified unavailable-input error ([`io::ErrorKind::Unsupported`],
     /// fixed message `input unavailable: noninteractive mode`) when
-    /// noninteractive; otherwise the source's `io` error unchanged.
+    /// noninteractive or under active machine mode; otherwise the
+    /// source's `io` error unchanged.
     pub fn read_line(&self, buf: &mut String) -> io::Result<usize> {
-        if !self.inner.interactive {
+        if !self.inner.interactive || machine_invocation_active() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 INPUT_UNAVAILABLE_MESSAGE,

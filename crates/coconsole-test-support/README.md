@@ -18,7 +18,7 @@ harness (ADR-22 amendment, #307).
 | --- | --- |
 | Bounded waits | `complete` (10s poll deadline), `complete_within`, `complete_immediately`, `poll`, `run_bounded` (spawned-thread watchdog) |
 | Synchronization | `Gate` (sync rendezvous), `AsyncGate` (waker-based), `CountingWaker`/`counting_waker` |
-| Streams | `SharedBuffer` (cloneable in-memory writer), `BlockingReader` |
+| Streams | `SharedBuffer` (cloneable in-memory writer), `ScriptedWriter` (the one scripted sink double: per-call accept/partial/error/gated steps, clone-shared observations), `BlockingReader` |
 | Records & errors | `record_call`/`take_calls`, `MessageError`, `OuterError`/`RootError` source-chain fixtures |
 
 ## Example
