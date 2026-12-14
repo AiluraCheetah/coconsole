@@ -119,12 +119,39 @@ pub(crate) fn fresh_local(name: &str) -> Ident {
 
 /// Resolves the consumer's Cargo alias and generates an absolute extern path.
 pub(crate) fn facade_path(span: Span) -> Result<Path> {
-    let found = crate_name("coconsole").map_err(|error| {
-        Error::new(
-            span,
-            format!("cannot resolve the coconsole facade: {error}"),
-        )
-    })?;
+    package_path("coconsole", "the coconsole facade", "coconsole", span)
+}
+
+/// Resolves the consumer's `coconsole-config` Cargo alias the same
+/// way [`facade_path`] resolves the facade, so generated `Config`
+/// implementations name the trait crate the consumer actually
+/// depends on (including under a Cargo rename).
+/// Resolves the consumer's `coconsole-validation` Cargo alias the
+/// same way, for `#[validate(...)]` on command inputs: generated
+/// validation calls name the validation crate the consumer
+/// actually depends on (including under a Cargo rename).
+pub(crate) fn validation_path(span: Span) -> Result<Path> {
+    package_path(
+        "coconsole-validation",
+        "the coconsole-validation crate (required by #[validate(...)] here; \
+         add `coconsole-validation` to your Cargo.toml dependencies)",
+        "coconsole-validation",
+        span,
+    )
+}
+
+pub(crate) fn config_path(span: Span) -> Result<Path> {
+    package_path(
+        "coconsole-config",
+        "the coconsole-config crate",
+        "coconsole-config",
+        span,
+    )
+}
+
+fn package_path(package: &str, unresolved: &str, alias_label: &str, span: Span) -> Result<Path> {
+    let found = crate_name(package)
+        .map_err(|error| Error::new(span, format!("cannot resolve {unresolved}: {error}")))?;
 
     match found {
         FoundCrate::Itself => Ok(syn::parse_quote_spanned!(span=> crate)),
@@ -134,7 +161,9 @@ pub(crate) fn facade_path(span: Span) -> Result<Path> {
             // a panic.
             let mut alias = syn::parse_str::<Ident>(&name)
                 .or_else(|_| syn::parse_str::<Ident>(&format!("r#{name}")))
-                .map_err(|_| Error::new(span, format!("invalid coconsole Cargo alias: {name}")))?;
+                .map_err(|_| {
+                    Error::new(span, format!("invalid {alias_label} Cargo alias: {name}"))
+                })?;
             alias.set_span(span);
             syn::parse2(quote_spanned!(span=> ::#alias))
         }

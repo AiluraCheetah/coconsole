@@ -116,6 +116,16 @@ def main():
                 ("the trait bound `JsonWithoutSerialize: serde::Serialize` is not satisfied", 59, b"JsonWithoutSerialize"),
             },
         )
+        # The Config derive resolves a renamed coconsole-config alias (#99).
+        config_dep = (
+            'renamed_config = { package = "coconsole-config", path = '
+            + json.dumps((ROOT / "crates/coconsole-config").as_posix())
+            + ', features = ["validation"] }\n'
+        )
+        run_case(
+            work / "config-derive-renamed", work / "target", "coconsole",
+            "config-derive-renamed.rs", extra_deps=config_dep,
+        )
         # app! generates build/build_sync/run entry points; the
         # multithread flavor needs the facade tokio features.
         run_case(

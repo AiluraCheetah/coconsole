@@ -1,0 +1,130 @@
+error: unknown config option; use `path`, `default`, `env`, or `flatten` (validation lives in #[validate(...)])
+ --> tests/fixtures/invalid-config-derive.rs:7:14
+  |
+7 |     #[config(bogus = 1)]
+  |              ^^^^^
+
+error: duplicate config option `path`
+  --> tests/fixtures/invalid-config-derive.rs:13:32
+   |
+13 |     #[config(path = "db.host", path = "db.other")]
+   |                                ^^^^
+
+error: config option `env` needs a string value
+  --> tests/fixtures/invalid-config-derive.rs:19:20
+   |
+19 |     #[config(env = 42)]
+   |                    ^^
+
+error: config option `env` needs a non-empty environment name
+  --> tests/fixtures/invalid-config-derive.rs:25:20
+   |
+25 |     #[config(env = "")]
+   |                    ^^
+
+error: config option `path` needs non-empty dotted segments; write #[config(path = "db.host")]
+  --> tests/fixtures/invalid-config-derive.rs:31:21
+   |
+31 |     #[config(path = "db..host")]
+   |                     ^^^^^^^^^^
+
+error: #[secret] takes no arguments; write #[secret]
+  --> tests/fixtures/invalid-config-derive.rs:37:7
+   |
+37 |     #[secret(enabled)]
+   |       ^^^^^^^^^^^^^^^
+
+error: config option `env` names a leaf field and cannot combine with `flatten`
+  --> tests/fixtures/invalid-config-derive.rs:43:29
+   |
+43 |     #[config(flatten, env = "DB_HOST")]
+   |                             ^^^^^^^^^
+
+error: Config can only be derived for structs with named fields
+  --> tests/fixtures/invalid-config-derive.rs:48:8
+   |
+48 | struct TupleStruct(String);
+   |        ^^^^^^^^^^^
+
+error: validate option `function` needs a function path, not a string; write #[validate(function = checks::my_validator)]
+  --> tests/fixtures/invalid-config-derive.rs:52:27
+   |
+52 |     #[validate(function = "checks::port_nonzero")]
+   |                           ^^^^^^^^^^^^^^^^^^^^^^
+
+error: config attributes belong on fields, not on the struct
+  --> tests/fixtures/invalid-config-derive.rs:57:3
+   |
+57 | #[config(path = "db.host")]
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: config attribute needs an option; use #[config(...)]
+  --> tests/fixtures/invalid-config-derive.rs:64:7
+   |
+64 |     #[config]
+   |       ^^^^^^
+
+error: validate option `int` is incompatible with this field type; compatible validators: `string`, `ascii`, `alphanumeric`, `ip`, `contains`, `prefix`, `suffix`, `email`, `url`, `credit_card`, `phone_number`, `pattern`, `required`, `matches`, `inner`, `function`, `custom`
+  --> tests/fixtures/invalid-config-derive.rs:70:26
+   |
+70 |     #[validate(int(min = 1))]
+   |                          ^
+
+error: validate option `string` is incompatible with this field type; compatible validators: `int`, `float`, `required`, `matches`, `inner`, `function`, `custom`
+  --> tests/fixtures/invalid-config-derive.rs:76:36
+   |
+76 |     #[validate(string(min_length = 1))]
+   |                                    ^
+
+error: duplicate validate option `int`
+  --> tests/fixtures/invalid-config-derive.rs:82:30
+   |
+82 |     #[validate(int(min = 1), int(min = 2))]
+   |                              ^^^
+
+error: validate `string` bound `max_length` needs a non-negative integer length
+  --> tests/fixtures/invalid-config-derive.rs:88:36
+   |
+88 |     #[validate(string(max_length = 1.5))]
+   |                                    ^^^
+
+error: validate `string` bound `min_length` needs a non-negative integer length
+  --> tests/fixtures/invalid-config-derive.rs:94:36
+   |
+94 |     #[validate(string(min_length = -1))]
+   |                                    ^
+
+error: validate `int` max must not be less than `min`
+   --> tests/fixtures/invalid-config-derive.rs:100:36
+    |
+100 |     #[validate(int(min = 10, max = 1))]
+    |                                    ^
+
+error: validate option `int` is incompatible with this field type; compatible validators: `required`, `matches`, `inner`, `function`, `custom`
+   --> tests/fixtures/invalid-config-derive.rs:112:26
+    |
+112 |     #[validate(int(min = 1))]
+    |                          ^
+
+error: validate `collections` does not support length mode `bytes_min_length`; use `min_length`/`max_length`
+   --> tests/fixtures/invalid-config-derive.rs:118:28
+    |
+118 |     #[validate(collections(bytes_min_length = 1))]
+    |                            ^^^^^^^^^^^^^^^^
+
+error: validate option `ascii` is incompatible with this field type; compatible validators: `int`, `float`, `required`, `matches`, `inner`, `function`, `custom`
+   --> tests/fixtures/invalid-config-derive.rs:124:16
+    |
+124 |     #[validate(ascii)]
+    |                ^^^^^
+
+error[E0689]: can't call method `validate` on ambiguous numeric type `{integer}`
+   --> tests/fixtures/invalid-config-derive.rs:107:5
+    |
+107 |     field: u16,
+    |     ^^^^^
+    |
+help: you must specify a concrete type for this numeric value, like `i32`
+    |
+106 |     #[validate(custom = 42_i32)]
+    |                           ++++

@@ -11,8 +11,8 @@
 //! `cargo run -p coconsole --features json --example getting_started`.
 
 pub use coconsole_macros::{
-    Args, after, app, before, cli, command, commands, compose_hooks, compose_services, finally,
-    hooks, service, services,
+    Args, Config, after, app, before, cli, command, commands, compose_hooks, compose_services,
+    finally, hooks, service, services,
 };
 
 /// Declares a singleton constructor. Named trait views use
