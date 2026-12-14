@@ -28,11 +28,15 @@ validation = ["dep:coconsole-validation"]
 environment = []
 
 [dependencies]
+coconsole-core = { path = "../coconsole-core" }
 coconsole-validation = { path = "../coconsole-validation", optional = true }
 # The locked 1.2.3 line (07.04 retest; the workspace Cargo.lock pins
 # 1.2.3+spec-1.1.0). `serde_core` lands with 07.02 (the typed
-# neutral-tree bridge); `dirs` lands with 07.14.
+# extraction trait bounds); `dirs` lands with 07.14 (paths): it
+# declares no upstream rust-version and must pass the workspace
+# MSRV 1.91 gate at adoption (recorded in the crate README).
 serde_core = "1"
+dirs = "7.0.0"
 toml = "1.2.3"
 # The ADR-33 selected loading engine, pinned exactly as decided
 # (adopted for typed extraction ahead of the 07.11 merge core by

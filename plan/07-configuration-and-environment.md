@@ -395,11 +395,11 @@ existing GitHub issue links.
 
 Configuration substages are mostly pending; the 07.03 declaration
 surface, 07.04 (source adapter contract and default TOML
-adapter), 07.02 (typed extraction over the neutral tree), and the
-07.08 environment snapshot interface are implemented in the config
-crate. Layered loading, merging, merged-configuration validation,
-provenance, and the store remain unimplemented. Engine selection
-is recorded in
+adapter), 07.02 (typed extraction over the neutral tree), the
+07.08 environment snapshot interface, and 07.14 (path resolver)
+are implemented in the config crate. Layered loading, merging,
+merged-configuration validation, provenance, and the store
+remain unimplemented. Engine selection is recorded in
 [ADR-33](../docs/decisions/ADR-33.md) (Accepted) from the 07.01
 evidence in the
 [open-evidence register](../docs/specifications/open-evidence.md).
@@ -421,7 +421,7 @@ precedence decision here.
 | 07.11 | — | pending | ADR-33 (Accepted) |
 | 07.12 | — | pending | ADR-33 (Accepted) |
 | 07.13 | — | pending | ADR-33 (Accepted) |
-| 07.14 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.14 | #102 | path resolver implemented (`crates/coconsole-config/src/paths.rs`) | Engine-neutral; not blocked by ADR-33; `dirs`/`directories` decision and MSRV 1.91 check recorded in the crate README |
 | 07.15 | — | out of scope | Removed from Stage 07 by maintainer decision; any future dotenv source is an external adapter under the 07.04 contract |
 | 07.16 | — | pending | ADR-33 (Accepted) |
 | 07.17 | — | pending | [POC-08](../docs/specifications/open-evidence.md#poc-08) persistence evidence (Linux only); ADR-20 pending |

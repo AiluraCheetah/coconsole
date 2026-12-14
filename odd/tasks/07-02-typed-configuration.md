@@ -113,6 +113,16 @@ crates plus the AGENTS.md quality commands.
   struct-to-tree direction. Tests rewritten first to the engine
   diagnostic shape (root path + expected type name, sentinel in
   neither Display nor Debug); RED observed against the old bridge.
+- L7 (2026-12-14): Engine rework committed (`0a5f5dc`, net
+  -1179 lines: hand-rolled bridge replaced by stamped
+  `config` values + `try_deserialize` + `Config::try_from`).
+  Then merged the advanced `origin/main` (`b63147a`, 07.14 paths
+  resolver #113): `paths` module, `dirs` dependency, and deny
+  exception taken as-is; conflicts in manifest, lockfile, crate
+  docs, and plan resolved by combining both surfaces; lockfile
+  regenerated from ours plus the #113 additions. Re-observed
+  green: config suites `--all-features` (typed, environment,
+  paths), facade contract suite, fmt, rumdl, architecture guard.
 - L5 (2026-12-14): User directed bringing in `main` and reusing what
   serves. Merged `origin/main` (`97dc434`, 07.08 environment
   snapshot #112) into this branch: its opt-in `environment` feature,
