@@ -7,8 +7,9 @@
 Planned configuration support for Coconsole applications: typed
 configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
-`coconsole-core`. The declaration contract (07.03) and the 07.04
-source adapter contract with its default TOML file adapter are
+`coconsole-core`. The declaration contract (07.03), the 07.04
+source adapter contract with its default TOML file adapter, and
+the 07.08 injectable environment snapshot interface are
 implemented; typed loading, merging, and the store are not yet —
 see the status below before depending on this crate beyond
 declaring and loading a source document.
@@ -31,11 +32,15 @@ redacted by construction — plus the default `TomlFileSource`
 adapter over real TOML files and a conformance test kit under
 `tests/` (`tests/conformance.rs` with generic checks in
 `tests/common/mod.rs`) that external adapter authors can point
-at their own adapter from their crate's tests. The loader,
-merging, environment mapping, provenance, and store behavior
-remain planned Stage 07 substages (07.08 onward, 07.11+) and are
-not implemented yet. The responsibility split below is the
-planned boundary beyond those two implemented surfaces.
+at their own adapter from their crate's tests. Environment
+snapshot interface implemented (07.08, #101): injectable
+`Environment` sources snapshot `std::env` (or a test fake) once
+per load/reload, and consulted non-UTF-8 values surface as
+redacted `ConfigError`s. The loader, merging, environment
+mapping (07.09), provenance, and store behavior remain planned
+Stage 07 substages (07.09 onward, 07.11+) and are not implemented
+yet. The responsibility split below is the planned boundary
+beyond those implemented surfaces.
 
 ## Declaration surface (07.03)
 
@@ -130,10 +135,10 @@ error).
 
 | Area | Planned responsibility |
 | --- | --- |
-| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; environment and override adapters are planned (07.08/07.10) |
+| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; the environment snapshot interface is implemented (07.08) with its mapping adapter planned (07.09); the override adapter is planned (07.10) |
 | Loader | Read and decode configuration sources (TOML is the official persistent format); typed loading/merging is planned (07.11) |
 | Store | Write back preserving comments, format, and unknown fields; invalid input never mutates |
-| Environment | Injectable environment access with layered precedence (explicit overrides > environment > project > user > defaults) |
+| Environment | Injectable snapshot over `std::env`, one per load/reload (07.08, implemented), consumed with layered precedence (explicit overrides > environment > project > user > defaults); prefix naming and coercion land with the environment mapping substage (07.09) |
 | Paths | Native platform directories and declared local paths |
 
 ## Boundaries

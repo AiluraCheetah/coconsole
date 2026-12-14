@@ -28,9 +28,12 @@
 //! with keys and tables as written. Later substages build the
 //! loader, merging, merged-configuration validation (07.12), and
 //! provenance (07.11–07.13) on the declaration metadata and the
-//! neutral tree; environment and override adapters (07.08–07.10),
-//! path resolution (07.14), and the TOML store (07.16+) are not
-//! implemented yet. The conformance kit under `tests/`
+//! neutral tree. The injectable environment snapshot interface
+//! (07.08) is also available, through [`Environment`],
+//! [`EnvironmentSnapshot`], and [`ProcessEnvironment`]; its naming
+//! and coercion adapter (07.09), the explicit-override adapter
+//! (07.10), path resolution (07.14), and the TOML store (07.16+)
+//! are not implemented yet. The conformance kit under `tests/`
 //! (`tests/conformance.rs` with helpers in `tests/common/mod.rs`)
 //! shows external adapter authors how to validate an adapter
 //! against the source contract.
@@ -47,6 +50,7 @@
 
 pub mod adapters;
 pub mod declaration;
+pub mod environment;
 mod error;
 mod source;
 
@@ -67,5 +71,6 @@ pub use declaration::ValidationError;
 
 pub use adapters::toml::TomlFileSource;
 pub use declaration::{Config, FieldMetadata};
+pub use environment::{Environment, EnvironmentSnapshot, ProcessEnvironment};
 pub use error::ConfigError;
 pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};
