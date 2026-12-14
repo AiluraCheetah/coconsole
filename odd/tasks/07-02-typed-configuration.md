@@ -105,6 +105,20 @@ crates plus the AGENTS.md quality commands.
   only, no artificial split. Commits: config bridge slice, then this
   docs/downstream slice. Next: native review assessment per RDD
   switch; push/PR remain user decisions.
+- L5 (2026-12-14): User directed bringing in `main` and reusing what
+  serves. Merged `origin/main` (`97dc434`, 07.08 environment
+  snapshot #112) into this branch: its opt-in `environment` feature,
+  `EnvironmentSource` adapter, `ConfigError::NonUtf8Value`, CI and
+  Makefile test wiring are reused as-is; the manifest auto-merged
+  (`environment` feature beside `serde_core`). Content conflicts in
+  `lib.rs`, the crate README, and the stage plan were resolved by
+  combining both surfaces (07.02 typed bridge + 07.08 snapshot);
+  `EnvironmentSource` documents are ordinary `SourceDocument`s the
+  07.02 extraction already consumes. Re-observed green after the
+  merge: config suites default and `--all-features` (environment
+  suite included), facade contract suite, clippy all-features,
+  fmt, rumdl. The frozen native-review candidate predates the merge;
+  changed content is re-offered for review, not silently covered.
 - L6 (2026-12-14): Requirement change per S11: replace the
   hand-rolled serde serializer/deserializer bridge (T2 reopened)
   with the ADR-33 engine construction — `config` 0.15.27 stamped
@@ -134,17 +148,20 @@ crates plus the AGENTS.md quality commands.
   (`engine_numeric_string_coercion_is_pinned_deliberately`).
   MSRV verified: `cargo +1.91 test -p coconsole-config --test
   typed` green. Clippy clean on both crates after the probes.
-- L5 (2026-12-14): User directed bringing in `main` and reusing what
-  serves. Merged `origin/main` (`97dc434`, 07.08 environment
-  snapshot #112) into this branch: its opt-in `environment` feature,
-  `EnvironmentSource` adapter, `ConfigError::NonUtf8Value`, CI and
-  Makefile test wiring are reused as-is; the manifest auto-merged
-  (`environment` feature beside `serde_core`). Content conflicts in
-  `lib.rs`, the crate README, and the stage plan were resolved by
-  combining both surfaces (07.02 typed bridge + 07.08 snapshot);
-  `EnvironmentSource` documents are ordinary `SourceDocument`s the
-  07.02 extraction already consumes. Re-observed green after the
-  merge: config suites default and `--all-features` (environment
-  suite included), facade contract suite, clippy all-features,
-  fmt, rumdl. The frozen native-review candidate predates the merge;
-  changed content is re-offered for review, not silently covered.
+- L9 (2026-12-14): Native RDD review approved on the
+  post-merge candidate (24 paths, base `b9bafd6`): assess
+  high (escalated item 2), consent granted by the user, four
+  lenses (risk, resilience, readability, reliability) all
+  admitted `completed`, final capture approved, exact
+  acknowledgement burned the authority
+  (`gentle-ai.review-acknowledged/v1`, lineage
+  `review-31aed1524637b379`). Advisory findings are
+  informational only and stand as later work: slug/path
+  boundary semantics in `paths` (owed to 07.06/07.07),
+  `deny.toml` wildcard version, `current_dir` dot fallback,
+  Windows env-name casing (07.09), unused `into_path`,
+  mappings tuple order, and a serialize-side integer-range
+  probe suggestion. The earlier wedged lineage
+  `review-c0aaab809f42bc0f` remains unacknowledged on its
+  superseded pre-merge candidate; delivery follows ordinary
+  repository policy.

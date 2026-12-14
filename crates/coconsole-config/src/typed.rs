@@ -178,7 +178,7 @@ fn neutral_from_engine(value: &config::Value) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DeserializeError, from_value};
+    use super::{DeserializeError, from_value, to_value};
     use crate::source::Value;
 
     #[test]
@@ -187,6 +187,17 @@ mod tests {
         let shown = error.to_string();
         assert!(shown.contains("u16"), "error was: {shown}");
         assert!(!shown.contains("70000"), "error leaked digits: {shown}");
+    }
+
+    #[test]
+    fn serialize_side_integer_beyond_i64_is_rejected_not_truncated() {
+        let error = to_value(&u128::MAX).expect_err("u128 max exceeds the neutral i64");
+        assert!(
+            !error
+                .to_string()
+                .contains("340282366920938463463374607431768211455"),
+            "error leaked the value: {error}"
+        );
     }
 
     #[test]
