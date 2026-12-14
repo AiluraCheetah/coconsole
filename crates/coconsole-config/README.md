@@ -178,7 +178,7 @@ lower-layer leaf replaced above merges cleanly (07.12 validates
 the effective value).
 
 Pinned semantics and recorded divergences (executable record:
-`tests/verification_104.rs`, against the locked engine):
+`tests/merge.rs`, against the locked engine):
 
 | Behavior | Outcome |
 | --- | --- |

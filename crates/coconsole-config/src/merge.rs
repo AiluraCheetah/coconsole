@@ -9,7 +9,7 @@
 //! appears in this module's public surface.
 //!
 //! Pinned engine semantics (the SPEC-19 fixture suite in
-//! `tests/verification_104.rs` is the executable record):
+//! `tests/merge.rs` is the executable record):
 //!
 //! - Tables merge recursively; arrays replace, never concatenate —
 //!   including arrays of tables. A scalar replaces a table (dropping
