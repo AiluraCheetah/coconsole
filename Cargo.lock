@@ -295,6 +295,7 @@ name = "coconsole"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "coconsole-config",
  "coconsole-container",
  "coconsole-core",
  "coconsole-macros",
@@ -317,6 +318,8 @@ name = "coconsole-config"
 version = "0.0.0"
 dependencies = [
  "coconsole-validation",
+ "serde",
+ "serde_core",
  "toml",
 ]
 

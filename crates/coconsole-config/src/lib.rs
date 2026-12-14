@@ -25,10 +25,17 @@
 //! one real TOML file, rejects unsupported extensions before
 //! parsing (a path without an extension is decided by the TOML
 //! parser alone), and converts the document to the neutral tree
-//! with keys and tables as written. Later substages build the
-//! loader, merging, merged-configuration validation (07.12), and
-//! provenance (07.11–07.13) on the declaration metadata and the
-//! neutral tree; environment and override adapters (07.08–07.10),
+//! with keys and tables as written. Typed structs extract from
+//! that tree through this crate's serde bridge (07.02, #103):
+//! [`from_document`] / [`from_value`] / [`to_value`] convert plain
+//! serde consumer structs to and from [`Value`] without mutating
+//! the source document, so unknown fields survive loading for the
+//! store substages; failures are [`DeserializeError`]s that name
+//! field paths and expected shapes but never values. Later
+//! substages build the loader, merging, merged-configuration
+//! validation (07.12), and provenance (07.11–07.13) on the
+//! declaration metadata and the neutral tree; environment and
+//! override adapters (07.08–07.10),
 //! path resolution (07.14), and the TOML store (07.16+) are not
 //! implemented yet. The conformance kit under `tests/`
 //! (`tests/conformance.rs` with helpers in `tests/common/mod.rs`)
@@ -49,6 +56,7 @@ pub mod adapters;
 pub mod declaration;
 mod error;
 mod source;
+pub mod typed;
 
 /// Per-type validation entry points and the canonical
 /// `ValidationError`/`Validator` contract, re-exported from
@@ -69,3 +77,4 @@ pub use adapters::toml::TomlFileSource;
 pub use declaration::{Config, FieldMetadata};
 pub use error::ConfigError;
 pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};
+pub use typed::{DeserializeError, from_document, from_value, to_value};

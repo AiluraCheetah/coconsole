@@ -7,11 +7,12 @@
 Planned configuration support for Coconsole applications: typed
 configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
-`coconsole-core`. The declaration contract (07.03) and the 07.04
-source adapter contract with its default TOML file adapter are
-implemented; typed loading, merging, and the store are not yet —
-see the status below before depending on this crate beyond
-declaring and loading a source document.
+`coconsole-core`. The declaration contract (07.03), the 07.04 source
+adapter contract with its default TOML file adapter, and the 07.02
+typed extraction bridge over the neutral tree are implemented;
+layered loading, merging, and the store are not yet — see the
+status below before depending on this crate beyond declaring,
+loading a source document, and extracting a typed struct from it.
 
 ## Status
 
@@ -31,11 +32,15 @@ redacted by construction — plus the default `TomlFileSource`
 adapter over real TOML files and a conformance test kit under
 `tests/` (`tests/conformance.rs` with generic checks in
 `tests/common/mod.rs`) that external adapter authors can point
-at their own adapter from their crate's tests. The loader,
-merging, environment mapping, provenance, and store behavior
-remain planned Stage 07 substages (07.08 onward, 07.11+) and are
-not implemented yet. The responsibility split below is the
-planned boundary beyond those two implemented surfaces.
+at their own adapter from their crate's tests. Typed extraction
+(07.02, #103) bridges plain serde consumer structs to and from the
+neutral tree: `from_document` / `from_value` / `to_value` over
+`serde_core`, with contractual tests in `tests/typed.rs` here and
+a downstream-shaped suite in the facade's `tests/config_typed.rs`.
+The loader, merging, environment mapping, provenance, and store
+behavior remain planned Stage 07 substages (07.08 onward, 07.11+)
+and are not implemented yet. The responsibility split below is the
+planned boundary beyond those implemented surfaces.
 
 ## Declaration surface (07.03)
 
@@ -126,6 +131,26 @@ error redaction (a secret sentinel on the offending line
 appears in neither the display nor the debug form of the
 error).
 
+## Typed extraction (07.02)
+
+Consumer structs derive serde (`Serialize`/`Deserialize`) as usual
+— fields stay plain typed values; `#[secret]` classification from
+07.03 stays metadata — and extract from a `SourceDocument` with
+`from_document`, from any neutral `Value` with `from_value`, and
+serialize back with `to_value`. Required fields must be present;
+container `#[serde(default)]` fills missing fields from the
+struct's `Default` impl (the one the 07.03 derive generates from
+`#[config(default = ...)]`), and `Option` fields are absent as
+`None`. Unknown fields are ignored at load by default and rejected
+only under the consumer's opt-in `#[serde(deny_unknown_fields)]`;
+extraction borrows the document and never mutates it, so unknown
+fields remain preserved for the store substages (07.16/07.17).
+Failures are `DeserializeError`s: they name the field path and the
+expected type or field list, and format unexpected values by kind
+only (`integer`, `string`, …) — never the value — so diagnostics
+cannot leak secret-classified values. `Value` itself also
+implements serde in its natural scalar/sequence/map shapes.
+
 ## Planned responsibilities
 
 | Area | Planned responsibility |
@@ -144,9 +169,11 @@ error).
   `coconsole-core`; this crate only supplies typed configuration
   values to the application.
 - **No eager adoption**: dependencies land with the substage
-  that needs them. `toml` landed with the 07.04 adapter and
+  that needs them. `toml` landed with the 07.04 adapter,
   `coconsole-validation` is optional behind the `validation`
-  feature (07.03); `serde` and `dirs` wait for 07.02 and 07.14.
+  feature (07.03), `serde_core` landed with the 07.02 typed
+  bridge (consumers bring their own serde derive as usual), and
+  `dirs` still waits for 07.14.
 - **No format types in the contract**: merge, validation, and
   provenance consume only the neutral `Value` tree. The `toml`
   crate's types stay inside the TOML adapter module.

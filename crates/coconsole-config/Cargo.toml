@@ -22,9 +22,15 @@ validation = ["dep:coconsole-validation"]
 [dependencies]
 coconsole-validation = { path = "../coconsole-validation", optional = true }
 # The locked 1.2.3 line (07.04 retest; the workspace Cargo.lock pins
-# 1.2.3+spec-1.1.0). `serde` and `dirs` land with 07.02/07.14, the
-# substages that need them, not ahead of them.
+# 1.2.3+spec-1.1.0). `serde_core` lands with 07.02 (the typed
+# neutral-tree bridge); `dirs` lands with 07.14.
+serde_core = "1"
 toml = "1.2.3"
+
+[dev-dependencies]
+# Derive support for the typed contract tests' consumer structs;
+# dev-only, so consumers bring their own serde derive as usual.
+serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true
