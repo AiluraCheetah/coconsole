@@ -9,9 +9,11 @@ configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
 `coconsole-core`. The declaration contract (07.03) and the 07.04
 source adapter contract with its default TOML file adapter are
-implemented; typed loading, merging, and the store are not yet —
-see the status below before depending on this crate beyond
-declaring and loading a source document.
+implemented, and SPEC-19 merging on the ADR-33 engine (07.11) is
+implemented; typed loading, validation, the provenance query
+surface, and the store are not yet — see the status below before
+depending on this crate beyond declaring, loading, and merging
+source documents.
 
 ## Status
 
@@ -31,11 +33,17 @@ redacted by construction — plus the default `TomlFileSource`
 adapter over real TOML files and a conformance test kit under
 `tests/` (`tests/conformance.rs` with generic checks in
 `tests/common/mod.rs`) that external adapter authors can point
-at their own adapter from their crate's tests. The loader,
-merging, environment mapping, provenance, and store behavior
-remain planned Stage 07 substages (07.08 onward, 07.11+) and are
-not implemented yet. The responsibility split below is the
-planned boundary beyond those two implemented surfaces.
+at their own adapter from their crate's tests. Merging implemented
+(07.11, #104): `merge_layers` and the `LayerStack` precedence helper
+run the ADR-33-selected `config` 0.15.27 engine behind a
+stamped-source wrapper owned here, consuming only neutral
+`SourceDocument`s and returning the merged neutral tree, exact
+stamped leaf origins, and per-layer cumulative snapshot diffs (the
+provenance input for 07.13) — see `Merging (07.11)` below. Typed
+loading, environment mapping, validation, the provenance query
+surface, and the store remain planned Stage 07 substages and are
+not implemented yet. The responsibility split below is the planned
+boundary beyond these implemented surfaces.
 
 ## Declaration surface (07.03)
 
@@ -104,8 +112,8 @@ file, rejects unsupported extensions before parsing (a path
 without an extension is decided by the TOML parser alone), and
 converts keys and tables as written; TOML datetimes extract as
 their textual string form (ADR-33 duty 6: no datetime kind).
-Merge, validation, and provenance (07.11+) will consume only
-the neutral tree, using the declaration metadata's canonical
+Merge (07.11) consumes only the neutral tree; validation and
+provenance will too, using the declaration metadata's canonical
 paths (`FieldMetadata::path`) against it.
 
 ### Locked `toml` retest record (07.04)
@@ -126,12 +134,74 @@ error redaction (a secret sentinel on the offending line
 appears in neither the display nor the debug form of the
 error).
 
+## Merging (07.11)
+
+`merge_layers(&[SourceDocument])` merges layers lowest precedence
+first — explicit overrides > environment > project > user >
+defaults (SPEC-19) — on the ADR-33 engine, and returns a
+`MergedConfiguration`: the merged neutral tree, `leaf_origins`
+(exact stamped winning `SourceOrigin` per leaf path; table nodes
+claim no single layer, ADR-33 duty 2), and `layer_diffs` (per-layer
+cumulative snapshot diffs: leaves set and removed by each layer,
+07.13's provenance input). `LayerStack` encodes the named
+precedence slots and the `--config` sole-source rule at loader
+level: with a sole source set, user, project, and environment
+layers are ignored, while defaults still fill absent keys and
+explicit overrides still merge above the sole file. Merge failures
+are `MergeError::Rejected`, carrying layer origins only — upstream
+engine text is never forwarded. Merge is not validation: a mistyped
+lower-layer leaf replaced above merges cleanly (07.12 validates
+the effective value).
+
+Pinned semantics and recorded divergences (executable record:
+`tests/verification_104.rs`, against the locked engine):
+
+| Behavior | Outcome |
+| --- | --- |
+| Recursive tables, array replacement (incl. arrays of tables) | Engine passes; empty arrays/tables replace/forward as values |
+| Type conflicts both directions | Higher layer replaces; stale leaves drop and diffs record the removals |
+| Dotted keys | Unquoted TOML dotted keys nest (TOML semantics); a quoted `"a.b"` segment is split by the engine setter into the canonical nested path at merge time (the neutral document keeps it as one segment) |
+| Written case | Preserved as written; lookup is case-sensitive, so `Server.Host`/`server.host` are parallel branches — canonical-case enforcement waits for declared paths (07.02/07.22) |
+| TOML datetimes | Extract as their TOML textual string on both the stamped path and the engine's built-in path (duty 6; no datetime kind) |
+| Equal-value override | A pure snapshot value-diff is blind here (07.01 finding 10); corrected: a leaf counts as set by a layer when its value *or* its stamped winning layer changed |
+| Scalar round-trip | `Null`, float specials (incl. `NaN`, compared by bits in diffs), empty containers survive through the engine |
+
+The engine's built-in conveniences (`set_default`,
+`File::from_str`, `set_override`, built-in `File`) stamp no usable
+origin and are never used for layers here (ADR-33 duty 1); the
+wrapper stamps every node by layer position so full
+`SourceOrigin`s (label + path) restore even when labels repeat.
+
+### Merge benchmark record (07.11)
+
+Method: the repeated-run median of experiment 01-11, run through
+`examples/merge_benchmark.rs` (`cargo run --release -p
+coconsole-config --example merge_benchmark`): five real files
+(32,101 bytes total; 1,551 merged leaves; ~33 KiB defaults), 3
+warmups discarded, median of 31 samples, on the pinned toolchain
+(Rust 1.100.1, Linux x86_64), 2026-12-14. Two runs:
+
+| Variant | Run 1 | Run 2 |
+| --- | --- | --- |
+| Built-in single build (no provenance) | 2.431 ms | 2.358 ms |
+| Stamped single build (no diffs) | 3.461 ms | 3.854 ms |
+| Production merge (cumulative diffs) | 20.066 ms | 21.663 ms |
+| Production load + merge | 26.376 ms | 22.305 ms |
+
+Provenance overhead (production merge vs stamped single build) is
+measured, not assumed: roughly +460–480% (≈+6–8× the built-in
+build) at this shape, dominated by the five cumulative snapshot
+builds the diffs require, at ~20 ms absolute for a 32 KiB stack.
+There is no numeric budget yet (ADR-25 owns budgets in Stage 11);
+if 07.13 needs cheaper provenance, the diffs are derivable from
+the final stamped origins without cumulative rebuilds.
+
 ## Planned responsibilities
 
 | Area | Planned responsibility |
 | --- | --- |
 | Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; environment and override adapters are planned (07.08/07.10) |
-| Loader | Read and decode configuration sources (TOML is the official persistent format); typed loading/merging is planned (07.11) |
+| Loader | Read and decode configuration sources (TOML is the official persistent format); SPEC-19 merging on the selected engine implemented (07.11); typed loading is planned (07.02) |
 | Store | Write back preserving comments, format, and unknown fields; invalid input never mutates |
 | Environment | Injectable environment access with layered precedence (explicit overrides > environment > project > user > defaults) |
 | Paths | Native platform directories and declared local paths |
@@ -144,9 +214,13 @@ error).
   `coconsole-core`; this crate only supplies typed configuration
   values to the application.
 - **No eager adoption**: dependencies land with the substage
-  that needs them. `toml` landed with the 07.04 adapter and
+  that needs them. `toml` landed with the 07.04 adapter,
   `coconsole-validation` is optional behind the `validation`
-  feature (07.03); `serde` and `dirs` wait for 07.02 and 07.14.
+  feature (07.03), and the `config` engine (exact-pinned
+  ADR-33-verified 0.15.27, default features off, `toml` feature
+  only) landed with 07.11 behind the stamped-source wrapper —
+  its types never appear in the neutral contract; `serde` and
+  `dirs` wait for 07.02 and 07.14.
 - **No format types in the contract**: merge, validation, and
   provenance consume only the neutral `Value` tree. The `toml`
   crate's types stay inside the TOML adapter module.
