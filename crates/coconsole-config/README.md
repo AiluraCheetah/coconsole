@@ -8,12 +8,13 @@ Planned configuration support for Coconsole applications: typed
 configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
 `coconsole-core`. The declaration contract (07.03), the 07.04
-source adapter contract with its default TOML file adapter, and
-the 07.14 path resolver and the 07.08 injectable environment
-snapshot interface are implemented; typed loading, merging, and
-the store are not yet —
-see the status below before depending on this crate beyond
-declaring and loading a source document.
+source adapter contract with its default TOML file adapter, the
+07.02 typed extraction over the neutral tree, the 07.14 path
+resolver, and the 07.08 injectable environment snapshot
+interface are implemented; layered loading, merging, and the
+store are not yet — see the status below before depending on
+this crate beyond declaring, loading a source document, and
+extracting a typed struct from it.
 
 ## Status
 
@@ -33,8 +34,14 @@ redacted by construction — plus the default `TomlFileSource`
 adapter over real TOML files and a conformance test kit under
 `tests/` (`tests/conformance.rs` with generic checks in
 `tests/common/mod.rs`) that external adapter authors can point
-at their own adapter from their crate's tests. Path resolution
-implemented (07.14, #102): `PathResolver` computes conventional,
+at their own adapter from their crate's tests. Typed extraction
+(07.02, #103) bridges plain serde consumer structs to and from
+the neutral tree on the ADR-33 approved engine construction:
+`from_document` / `from_value` / `to_value` over `config`
+0.15.27 (pinned, `toml` feature only), with contractual tests in
+`tests/typed.rs` here and a downstream-shaped suite in the
+facade's `tests/config_typed.rs`. Path resolution implemented
+(07.14, #102): `PathResolver` computes conventional,
 developer-declared, and explicit locations for the user and
 project layers from the core `ApplicationIdentity` slug, with
 test-time root injection; the user/project sources that consume
@@ -143,6 +150,36 @@ error redaction (a secret sentinel on the offending line
 appears in neither the display nor the debug form of the
 error).
 
+## Typed extraction (07.02)
+
+Consumer structs derive serde (`Serialize`/`Deserialize`) as usual
+— fields stay plain typed values; `#[secret]` classification from
+07.03 stays metadata — and extract from a `SourceDocument` with
+`from_document`, from any neutral `Value` with `from_value`, and
+serialize back with `to_value`. Extraction reuses the ADR-33
+approved engine construction: values convert to stamped
+`config` values (duty 1 shape) and retrieval is the engine's
+uniform `try_deserialize` (duty 7). Serialization stays a
+small crate-local serializer (wrapper duty 4): the engine
+serializer parses dotted keys into nested paths and drops empty
+containers, both violating the neutral-tree contract. The
+`config` dependency is the ADR pin
+(0.15.27, `default-features = false`, `toml` feature only),
+adopted here ahead of the 07.11 merge core by maintainer
+direction. Required fields must be present; container
+`#[serde(default)]` fills missing fields from the struct's
+`Default` impl (the one the 07.03 derive generates from
+`#[config(default = ...)]`), and `Option` fields are absent as
+`None`. Unknown fields are ignored at load by default and rejected
+only under the consumer's opt-in `#[serde(deny_unknown_fields)]`,
+which the engine deserializer honors; extraction borrows the
+document and never mutates it, so unknown fields remain preserved
+for the store substages (07.16/07.17). Failures are rebuilt
+`DeserializeError`s (duty 3): they name the retrieval root, the
+expected type, and the source origin when present, and discard
+engine error text entirely — so diagnostics cannot leak
+secret-classified values.
+
 ## Path resolution (07.14)
 
 `PathResolver` is the one thin resolver the user (07.06) and
@@ -208,10 +245,14 @@ dependency, so switching candidates would not avoid it.
   `coconsole-core`; this crate only supplies typed configuration
   values to the application.
 - **No eager adoption**: dependencies land with the substage
-  that needs them. `toml` landed with the 07.04 adapter and
+  that needs them. `toml` landed with the 07.04 adapter,
   `coconsole-validation` is optional behind the `validation`
-  feature (07.03); `serde` waits for 07.02 and `dirs` landed
-  with 07.14 (see the decision record above).
+  feature (07.03), `serde_core` landed with 07.02 for the typed
+  surface's trait bounds (consumers bring their own serde derive
+  as usual), and the ADR-33 engine `config` 0.15.27 landed with
+  07.02 typed extraction ahead of the 07.11 merge core by
+  maintainer direction (2026-12-14); `dirs` landed with 07.14
+  (see the decision record above).
 - **No format types in the contract**: merge, validation, and
   provenance consume only the neutral `Value` tree. The `toml`
   crate's types stay inside the TOML adapter module.

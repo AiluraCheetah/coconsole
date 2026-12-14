@@ -25,17 +25,28 @@
 //! one real TOML file, rejects unsupported extensions before
 //! parsing (a path without an extension is decided by the TOML
 //! parser alone), and converts the document to the neutral tree
-//! with keys and tables as written. Path resolution (07.14) is
-//! also implemented: [`PathResolver`] computes conventional,
-//! developer-declared, and explicit user/project locations (with
-//! test-time root injection) for the layer sources built later on
-//! it. The injectable environment snapshot interface (07.08) is
-//! also available behind the off-by-default `environment`
-//! feature — not every application configures from the
-//! environment, so it is opt-in, never implicit: through
-//! `Environment`, `EnvironmentSnapshot`, and
-//! `ProcessEnvironment`, plus the `EnvironmentSource` adapter
-//! that produces a [`SourceDocument`] through the same
+//! with keys and tables as written. Typed structs extract from
+//! that tree through the ADR-33 approved engine construction
+//! (07.02, #103): [`from_document`] / [`from_value`] convert the
+//! neutral tree to stamped engine values and retrieve through
+//! the engine's uniform `try_deserialize`; [`to_value`] uses a
+//! small crate-local serializer because the engine serializer
+//! splits dotted keys into paths and drops empty containers,
+//! both violating the neutral contract. Extraction never
+//! mutates the source document, so unknown fields survive
+//! loading for the store substages; failures are rebuilt
+//! [`DeserializeError`]s naming the retrieval root and expected
+//! type (engine error text, which quotes values, is discarded).
+//! Path resolution (07.14) is also implemented: [`PathResolver`]
+//! computes conventional, developer-declared, and explicit
+//! user/project locations (with test-time root injection) for
+//! the layer sources built later on it. The injectable
+//! environment snapshot interface (07.08) is also available
+//! behind the off-by-default `environment` feature — not every
+//! application configures from the environment, so it is opt-in,
+//! never implicit: through `Environment`, `EnvironmentSnapshot`,
+//! and `ProcessEnvironment`, plus the `EnvironmentSource`
+//! adapter that produces a [`SourceDocument`] through the same
 //! [`ConfigSource`] contract as the file adapters. Later
 //! substages build the loader, merging, merged-configuration
 //! validation (07.12), and provenance (07.11–07.13) on the
@@ -65,6 +76,7 @@ pub mod environment;
 mod error;
 pub mod paths;
 mod source;
+pub mod typed;
 
 /// Per-type validation entry points and the canonical
 /// `ValidationError`/`Validator` contract, re-exported from
@@ -90,3 +102,4 @@ pub use environment::{Environment, EnvironmentSnapshot, ProcessEnvironment};
 pub use error::ConfigError;
 pub use paths::{LocationOrigin, PathResolver, ResolvedLocation};
 pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};
+pub use typed::{DeserializeError, from_document, from_value, to_value};

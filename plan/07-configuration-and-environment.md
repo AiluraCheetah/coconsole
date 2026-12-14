@@ -8,11 +8,12 @@ Applications built on the declarative facade need typed configuration
 values that arrive from several sources — built-in defaults, a user
 settings file, a project-local file, environment variables, and explicit
 invocation overrides — without coupling configuration loading to CLI
-parsing or to service composition. No loading behavior exists yet:
-`coconsole-config` carries the 07.03/07.04 contracts and the 07.08
-environment snapshot interface only, and any consumer that needs
-loaded configuration today must write its own layering,
-precedence, and persistence rules.
+parsing or to service composition. No layered loading exists yet:
+`coconsole-config` carries the 07.03 declaration contract, the
+07.04 source adapter contract, the 07.02 typed extraction bridge
+over the neutral tree, and the 07.08 environment snapshot
+interface; any consumer that needs layered loading today must
+still write its own layering, precedence, and persistence rules.
 
 ## Goals and Non-Goals
 
@@ -394,11 +395,11 @@ existing GitHub issue links.
 
 Configuration substages are mostly pending; the 07.03 declaration
 surface, 07.04 (source adapter contract and default TOML
-adapter), the 07.08 environment snapshot interface, and 07.14
-(path resolver) are implemented in the config crate. Typed
-loading,
-merging, merged-configuration validation, provenance, and the
-store remain unimplemented. Engine selection is recorded in
+adapter), 07.02 (typed extraction over the neutral tree), the
+07.08 environment snapshot interface, and 07.14 (path resolver)
+are implemented in the config crate. Layered loading, merging,
+merged-configuration validation, provenance, and the store
+remain unimplemented. Engine selection is recorded in
 [ADR-33](../docs/decisions/ADR-33.md) (Accepted) from the 07.01
 evidence in the
 [open-evidence register](../docs/specifications/open-evidence.md).
@@ -408,7 +409,7 @@ precedence decision here.
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
 | 07.01 | — | evidence recorded; selection accepted | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection accepted in [ADR-33](../docs/decisions/ADR-33.md) (Accepted); lightweight fallback retained |
-| 07.02 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.02 | #103 | typed extraction implemented | On the ADR-33 approved engine construction (`config` 0.15.27 stamped values, uniform `try_deserialize`, rebuilt redacted diagnostics) in `coconsole-config` (`typed` module); unknown-field split contracted in `tests/typed.rs` and the facade's downstream `tests/config_typed.rs`; layered loading/merging remain 07.05+ |
 | 07.03 | #99 | declaration surface implemented | ADR-33 (Accepted); `#[derive(Config)]` with trybuild pass/fail fixtures in `coconsole-macros`, declaration contract in `coconsole-config`; placement recorded in crate boundaries |
 | 07.04 | #100 | adapter contract + default TOML adapter implemented (`crates/coconsole-config/`); engine adoption pending 07.11 | ADR-33 (Accepted); locked `toml` 1.2.3 retest recorded in the crate README |
 | 07.05 | — | pending | ADR-33 (Accepted) |
