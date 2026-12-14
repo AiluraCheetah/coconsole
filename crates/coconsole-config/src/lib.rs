@@ -29,14 +29,17 @@
 //! loader, merging, merged-configuration validation (07.12), and
 //! provenance (07.11–07.13) on the declaration metadata and the
 //! neutral tree. The injectable environment snapshot interface
-//! (07.08) is also available, through [`Environment`],
-//! [`EnvironmentSnapshot`], and [`ProcessEnvironment`], plus the
-//! [`EnvironmentSource`] adapter that produces a
-//! [`SourceDocument`] through the same [`ConfigSource`] contract
-//! as the file adapters. Generating its mapping from declarations
-//! and coercing values (07.09), the explicit-override adapter
-//! (07.10), path resolution (07.14), and the TOML store (07.16+)
-//! are not implemented yet. The conformance kit under `tests/`
+//! (07.08) is also available behind the off-by-default
+//! `environment` feature — not every application configures from
+//! the environment, so it is opt-in, never implicit: through
+//! `Environment`, `EnvironmentSnapshot`, and
+//! `ProcessEnvironment`, plus the `EnvironmentSource` adapter
+//! that produces a [`SourceDocument`] through the same
+//! [`ConfigSource`] contract as the file adapters. Generating
+//! its mapping from declarations and coercing values (07.09),
+//! the explicit-override adapter (07.10), path resolution
+//! (07.14), and the TOML store (07.16+) are not implemented yet.
+//! The conformance kit under `tests/`
 //! (`tests/conformance.rs` with helpers in `tests/common/mod.rs`)
 //! shows external adapter authors how to validate an adapter
 //! against the source contract.
@@ -53,6 +56,7 @@
 
 pub mod adapters;
 pub mod declaration;
+#[cfg(feature = "environment")]
 pub mod environment;
 mod error;
 mod source;
@@ -72,9 +76,11 @@ pub use coconsole_validation::{ValidationError, Validator, types};
 #[cfg(not(feature = "validation"))]
 pub use declaration::ValidationError;
 
+#[cfg(feature = "environment")]
 pub use adapters::environment::EnvironmentSource;
 pub use adapters::toml::TomlFileSource;
 pub use declaration::{Config, FieldMetadata};
+#[cfg(feature = "environment")]
 pub use environment::{Environment, EnvironmentSnapshot, ProcessEnvironment};
 pub use error::ConfigError;
 pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};

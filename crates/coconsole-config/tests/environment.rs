@@ -4,6 +4,8 @@
 //! touching the process environment; the only process read is the
 //! production adapter's own read of a variable that already exists.
 
+#![cfg(feature = "environment")]
+
 mod common;
 
 use std::collections::BTreeMap;
