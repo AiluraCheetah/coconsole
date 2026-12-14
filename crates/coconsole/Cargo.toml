@@ -59,6 +59,10 @@ thiserror = "2"
 # Dev-only leaf (#307, ADR-22 amendment): shared bounded-wait helpers for
 # in-repo tests; never part of the facade's normal dependency graph.
 coconsole-test-support = { path = "../coconsole-test-support" }
+# Consumer-shaped typed-configuration contract tests (#103, 07.02):
+# the generated `Config` impls name this crate's trait, so the
+# facade's downstream tests resolve it dev-only.
+coconsole-config = { path = "../coconsole-config" }
 # Derive support for the getting-started example's `Serialize` impl
 # (#65); dev-only, so the facade's normal graph keeps no serializer
 # unless the `json` feature is enabled.

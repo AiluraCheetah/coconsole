@@ -1,0 +1,103 @@
+# 07.02 typed configuration structs and unknown-field split — issue #103
+
+Objective: consumer config structs deserialize from the 07.04 neutral
+tree under the decided unknown-field policy, with Serde contract tests
+pinning both modes. Branch:
+`AiluraCheetah/feat-07.02-typed-configuration-structs-and-unkno`.
+Delivery: ask-on-risk; test runner: `cargo test` for the touched
+crates plus the AGENTS.md quality commands.
+
+## Specs
+
+- S1 (goal, verbatim): "Consumer config structs deserialize from the
+  neutral tree under the decided unknown-field policy, with contract
+  tests pinning both modes."
+- S2 (scope, verbatim): "Typed struct contract over the 07.04 neutral
+  tree: required vs defaulted fields, `Option` handling at the type
+  level, and the interaction with compiled defaults (07.05)."
+- S3 (scope, verbatim): "Unknown-field modes: default ignore at load,
+  opt-in strict rejection with a redacted diagnostic naming the field
+  path."
+- S4 (scope, verbatim): "Serde contract tests as the executable
+  specification of the typed surface."
+- S5 (acceptance, verbatim): "A struct with required, defaulted, and
+  `#[secret]`-classified fields round-trips through the neutral tree
+  in contract tests."
+- S6 (acceptance, verbatim): "Unknown fields are ignored by default
+  and rejected under the opt-in strict mode, each proven by test;
+  diagnostics name path and expected shape without values for
+  secret-classified fields."
+- S7 (acceptance, verbatim): "The store-side preservation half of the
+  split is asserted as preserved-document behavior for 07.16/07.17 to
+  consume (no silent dropping at load time either)."
+- S8 (acceptance, verbatim): "Blocked by #{n03} (07.03 declaration
+  surface) — this issue does not redefine attribute syntax."
+- S9 (non-goals, verbatim): "Validator semantics (07.12); defaults
+  mechanism (07.05); store editing (07.16)."
+- S10 (constraints, verbatim): "fields remain plain typed values
+  (secret classification is metadata, per 07.03); consumer MSRV 1.91."
+- S11 (assumption, marked): the crate-side bridge is ours — `Value`
+  implements serde `Serialize`/`Deserialize` in its natural shape and
+  own `to_value`/`from_value`/`SourceDocument` extraction helpers
+  convert consumer structs to/from the neutral tree; the strict mode
+  is the consumer's opt-in `#[serde(deny_unknown_fields)]`
+  declaration, consistent with the decided split wording and with
+  07.03's plain-serializable-struct contract.
+
+## Tasks
+
+- T1 (S2, S4-S7) RED: contract tests first — config-crate bridge units
+  plus downstream facade-shaped contract tests. Route: inline.
+  Status: done — both suites failed to compile with unresolved
+  `from_document`/`from_value`/`to_value` imports (observed RED).
+- T2 (S1-S3, S5, S10) GREEN: serde bridge over the neutral tree,
+  redacted kind-only extraction errors with value-error path naming,
+  `to_value`/`from_value`/`SourceDocument` extraction. Route: inline.
+  Status: done — `crates/coconsole-config/src/typed.rs`; config
+  contract suite 9 passed.
+- T3 (S4, S7) wiring and docs: Cargo edges (`serde_core` normal for
+  config, dev `serde` derive), lib re-exports, crate README and stage
+  plan status. Route: inline. Status: done (this commit).
+- T4 (S1-S10) verification: focused suites, facade contract suite,
+  clippy/fmt/architecture/test-organization gates, independent
+  verifier for the secret-redaction risk item. Route: inline +
+  verifier. Status: done — verifier found one blocker (enum variant
+  named the document value), fixed in one correction batch with its
+  two regression probes added as tests, recheck closed it; facade
+  contract suite 8 passed; full AGENTS.md quality set observed green
+  before the correction, focused suites + clippy re-observed green
+  after it.
+
+## Log
+
+- L1 (2026-12-14, verbatim user request): "Implementa #103"
+- L2 (2026-12-14): Blocker check — 07.03 (#99/#106) and 07.04
+  (#100/#111) are merged on this branch's base, so #103's blocker is
+  satisfied. Design decision recorded in S11: strict mode is the
+  consumer's `#[serde(deny_unknown_fields)]` declaration; extraction
+  errors never interpolate values (kind-only `Unexpected`), so secret
+  redaction holds by construction for every field. Next: T1 RED.
+- L3 (2026-12-14): RED observed (unresolved bridge imports in both
+  suites), then GREEN inline. Independent verifier (Risk item 2:
+  secret values in diagnostics) returned S1-S5/S7-S11 met and S6
+  blocked: `unknown_variant` interpolated the document-supplied
+  variant, leaking a secret-classified enum's value in Display and
+  Debug. One correction batch: `unknown_variant` no longer names the
+  received variant (expected list only); the verifier's two probes
+  became regression tests in both suites. Scoped recheck: blocker
+  closed on unit/payload-key/tagged/secret-enum probes; sentinel in
+  neither Display nor Debug. Out-of-scope fixture lockfile churn from
+  a test run was reverted.
+- L4 (2026-12-14): Observed green: `cargo test -p coconsole-config`
+  (incl. typed 9), `cargo test -p coconsole --test config_typed`
+  (8), `cargo test --workspace --locked` (exit 0), workspace +
+  json + all-features clippy `-D warnings`, `cargo fmt --all --
+  --check`, `cargo check` workspace and facade no-default-features,
+  `make check-md` (rumdl, 129 files), architecture guard, test
+  organization (`--current-substage 00.08`), Python unittest suite
+  (25 ok, 1 skipped), `git diff --check`. The bridge is one module
+  over the 400-line planning heuristic because serde_core requires
+  the full serializer/deserializer surface per value kind; advisory
+  only, no artificial split. Commits: config bridge slice, then this
+  docs/downstream slice. Next: native review assessment per RDD
+  switch; push/PR remain user decisions.
