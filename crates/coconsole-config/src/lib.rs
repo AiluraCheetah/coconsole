@@ -26,12 +26,17 @@
 //! parsing (a path without an extension is decided by the TOML
 //! parser alone), and converts the document to the neutral tree
 //! with keys and tables as written. Typed structs extract from
-//! that tree through this crate's serde bridge (07.02, #103):
-//! [`from_document`] / [`from_value`] / [`to_value`] convert plain
-//! serde consumer structs to and from [`Value`] without mutating
-//! the source document, so unknown fields survive loading for the
-//! store substages; failures are [`DeserializeError`]s that name
-//! field paths and expected shapes but never values. The
+//! that tree through the ADR-33 approved engine construction
+//! (07.02, #103): [`from_document`] / [`from_value`] convert the
+//! neutral tree to stamped engine values and retrieve through
+//! the engine's uniform `try_deserialize`, and [`to_value`]
+//! serializes through the engine's own serializer — no
+//! hand-rolled serde bridge in this crate. Extraction never
+//! mutates the source document, so unknown fields survive
+//! loading for the store substages; failures are rebuilt
+//! [`DeserializeError`]s naming the retrieval root and expected
+//! type (engine error text, which quotes values, is discarded).
+//! The
 //! injectable environment snapshot interface (07.08) is also
 //! available behind the off-by-default `environment` feature —
 //! not every application configures from the environment, so it

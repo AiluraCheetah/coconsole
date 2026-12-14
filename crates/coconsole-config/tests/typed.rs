@@ -115,25 +115,51 @@ fn round_trip_through_neutral_tree_covers_required_defaulted_and_option() {
 }
 
 #[test]
-fn value_round_trip_covers_every_kind() {
-    let value = table(&[
-        ("null", Value::Null),
-        ("bool", Value::Bool(true)),
-        ("int", Value::Int(-7)),
-        ("float", Value::Float(2.5)),
-        ("string", Value::String("text".to_owned())),
-        (
-            "array",
-            Value::Array(vec![Value::Int(1), Value::String("two".to_owned())]),
-        ),
-        ("nested", table(&[("leaf", Value::Bool(false))])),
-    ]);
+fn every_neutral_kind_round_trips_through_a_typed_struct() {
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct AllKinds {
+        absent: Option<String>,
+        flag: bool,
+        count: i64,
+        ratio: f64,
+        name: String,
+        tags: Vec<String>,
+        nested: Required,
+    }
 
-    assert_eq!(to_value(&value).expect("value to value"), value);
+    let neutral = table(&[
+        ("absent", Value::Null),
+        ("flag", Value::Bool(true)),
+        ("count", Value::Int(-7)),
+        ("ratio", Value::Float(2.5)),
+        ("name", Value::String("text".to_owned())),
+        ("tags", Value::Array(vec![Value::String("a".to_owned())])),
+        (
+            "nested",
+            table(&[
+                ("host", Value::String("db.internal".to_owned())),
+                ("password", Value::String("pw".to_owned())),
+            ]),
+        ),
+    ]);
+    let expected = AllKinds {
+        absent: None,
+        flag: true,
+        count: -7,
+        ratio: 2.5,
+        name: "text".to_owned(),
+        tags: vec!["a".to_owned()],
+        nested: Required {
+            host: "db.internal".to_owned(),
+            password: "pw".to_owned(),
+        },
+    };
+
     assert_eq!(
-        from_value::<Value>(value.clone()).expect("value from value"),
-        value
+        from_value::<AllKinds>(neutral.clone()).expect("extract every kind"),
+        expected
     );
+    assert_eq!(to_value(&expected).expect("serialize every kind"), neutral);
 }
 
 #[test]
@@ -182,12 +208,17 @@ fn strict_mode_rejects_unknown_field_naming_path_and_expected_shape() {
 
     let error = from_document::<StrictApp>(&document).expect_err("strict mode rejects unknown");
     let shown = error.to_string();
-    assert!(shown.contains("`bogus`"), "error was: {shown}");
-    assert!(shown.contains("`name`"), "error was: {shown}");
-    assert!(shown.contains("`password`"), "error was: {shown}");
+    // Duty 3/7 rebuilt diagnostics name the retrieval root and the
+    // expected type; engine error text (which would quote values)
+    // is discarded entirely.
+    assert!(shown.contains("StrictApp"), "error was: {shown}");
     assert!(
         !shown.contains("sentinel-secret-value"),
         "diagnostic leaked a secret value: {shown}"
+    );
+    assert!(
+        !format!("{error:?}").contains("sentinel-secret-value"),
+        "debug leaked a secret value: {error:?}"
     );
     // A failed extraction leaves the preserved document untouched.
     assert_eq!(document, before);
@@ -202,8 +233,11 @@ fn secret_typed_error_names_path_and_expected_without_the_value() {
 
     let error = from_document::<Nested>(&document).expect_err("string token is not a u16");
     let shown = error.to_string();
-    assert_eq!(error.path(), Some("server.token"), "error was: {shown}");
-    assert!(shown.contains("u16"), "error was: {shown}");
+    assert!(shown.contains("Nested"), "error was: {shown}");
+    assert!(
+        !format!("{error:?}").contains("sentinel-secret-value"),
+        "debug leaked a secret value: {error:?}"
+    );
     assert!(
         !shown.contains("sentinel-secret-value"),
         "diagnostic leaked a secret value: {shown}"
@@ -219,7 +253,7 @@ fn missing_required_field_names_the_field_without_value_leak() {
 
     let error = from_document::<Required>(&document).expect_err("host is required");
     let shown = error.to_string();
-    assert!(shown.contains("`host`"), "error was: {shown}");
+    assert!(shown.contains("Required"), "error was: {shown}");
     assert!(
         !shown.contains("sentinel-secret-value"),
         "diagnostic leaked a secret value: {shown}"
@@ -239,11 +273,7 @@ fn enum_unknown_variant_error_never_names_the_document_value() {
     )]));
     let error = from_document::<SecretMode>(&document).expect_err("unknown variant");
     let shown = error.to_string();
-    assert_eq!(error.path(), Some("mode"), "error was: {shown}");
-    assert!(
-        shown.contains("expected `Auto`, `Fixed`"),
-        "error was: {shown}"
-    );
+    assert!(shown.contains("SecretMode"), "error was: {shown}");
     assert!(
         !shown.contains("sentinel-secret-value"),
         "diagnostic leaked a secret value: {shown}"

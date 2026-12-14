@@ -409,7 +409,7 @@ precedence decision here.
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
 | 07.01 | — | evidence recorded; selection accepted | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection accepted in [ADR-33](../docs/decisions/ADR-33.md) (Accepted); lightweight fallback retained |
-| 07.02 | #103 | typed extraction implemented | Engine-neutral; serde bridge over the neutral tree in `coconsole-config` (`typed` module), unknown-field split contracted in `tests/typed.rs` and the facade's downstream `tests/config_typed.rs`; layered loading/merging remain 07.05+ |
+| 07.02 | #103 | typed extraction implemented | On the ADR-33 approved engine construction (`config` 0.15.27 stamped values, uniform `try_deserialize`, rebuilt redacted diagnostics) in `coconsole-config` (`typed` module); unknown-field split contracted in `tests/typed.rs` and the facade's downstream `tests/config_typed.rs`; layered loading/merging remain 07.05+ |
 | 07.03 | #99 | declaration surface implemented | ADR-33 (Accepted); `#[derive(Config)]` with trybuild pass/fail fixtures in `coconsole-macros`, declaration contract in `coconsole-config`; placement recorded in crate boundaries |
 | 07.04 | #100 | adapter contract + default TOML adapter implemented (`crates/coconsole-config/`); engine adoption pending 07.11 | ADR-33 (Accepted); locked `toml` 1.2.3 retest recorded in the crate README |
 | 07.05 | — | pending | ADR-33 (Accepted) |

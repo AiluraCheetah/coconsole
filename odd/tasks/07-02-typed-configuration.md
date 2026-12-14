@@ -36,13 +36,17 @@ crates plus the AGENTS.md quality commands.
   mechanism (07.05); store editing (07.16)."
 - S10 (constraints, verbatim): "fields remain plain typed values
   (secret classification is metadata, per 07.03); consumer MSRV 1.91."
-- S11 (assumption, marked): the crate-side bridge is ours — `Value`
-  implements serde `Serialize`/`Deserialize` in its natural shape and
-  own `to_value`/`from_value`/`SourceDocument` extraction helpers
-  convert consumer structs to/from the neutral tree; the strict mode
-  is the consumer's opt-in `#[serde(deny_unknown_fields)]`
-  declaration, consistent with the decided split wording and with
-  07.03's plain-serializable-struct contract.
+- S11 (requirement change, user direction 2026-12-14, superseding
+  the original assumption): "Si debemos reulas los que aprobo el
+  adr" — reuse what ADR-33 approved instead of the hand-rolled
+  bridge: the `config` 0.15.27 engine (ADR pin, `toml` feature
+  only) owns typed deserialization behind stamped values (duty 1
+  shape), uniform `try_deserialize` retrieval, and rebuilt
+  redacted diagnostics that discard engine error text (duties
+  3/7). Accepted consequence: rebuilt errors name the retrieval
+  root and expected type, not the nested field path. The strict
+  mode stays the consumer's opt-in `#[serde(deny_unknown_fields)]`
+  declaration, which the engine deserializer honors.
 
 ## Tasks
 
@@ -101,6 +105,14 @@ crates plus the AGENTS.md quality commands.
   only, no artificial split. Commits: config bridge slice, then this
   docs/downstream slice. Next: native review assessment per RDD
   switch; push/PR remain user decisions.
+- L6 (2026-12-14): Requirement change per S11: replace the
+  hand-rolled serde serializer/deserializer bridge (T2 reopened)
+  with the ADR-33 engine construction — `config` 0.15.27 stamped
+  values + `try_deserialize` + duty 3/7 rebuilt diagnostics, and
+  `Config::try_from` (the engine's own serializer) for the
+  struct-to-tree direction. Tests rewritten first to the engine
+  diagnostic shape (root path + expected type name, sentinel in
+  neither Display nor Debug); RED observed against the old bridge.
 - L5 (2026-12-14): User directed bringing in `main` and reusing what
   serves. Merged `origin/main` (`97dc434`, 07.08 environment
   snapshot #112) into this branch: its opt-in `environment` feature,

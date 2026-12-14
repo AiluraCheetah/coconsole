@@ -34,6 +34,11 @@ coconsole-validation = { path = "../coconsole-validation", optional = true }
 # neutral-tree bridge); `dirs` lands with 07.14.
 serde_core = "1"
 toml = "1.2.3"
+# The ADR-33 selected loading engine, pinned exactly as decided
+# (adopted for typed extraction ahead of the 07.11 merge core by
+# maintainer direction, 2026-12-14): `default-features = false`
+# with the `toml` feature only, per ADR-33.
+config = { version = "=0.15.27", default-features = false, features = ["toml"] }
 
 [dev-dependencies]
 # Derive support for the typed contract tests' consumer structs;
