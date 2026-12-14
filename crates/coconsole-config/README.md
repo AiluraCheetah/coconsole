@@ -39,17 +39,7 @@ per load/reload, consulted non-UTF-8 values surface as redacted
 `ConfigError`s, and `EnvironmentSource` produces a
 `SourceDocument` through the same `ConfigSource` contract as the
 file adapters, from explicit variable-to-key mappings (generated
-mappings and coercion land with 07.09):
-
-```rust,ignore
-let source = EnvironmentSource::from_process([
-    EnvironmentMapping::new("APP_NAME", "app.name"),
-    EnvironmentMapping::new("APP_TOKEN", "app.token"),
-]);
-let document = source.load()?; // a SourceDocument, like a TOML file's
-```
-
-The loader, merging, environment
+mappings and coercion land with 07.09). The loader, merging, environment
 mapping (07.09), provenance, and store behavior remain planned
 Stage 07 substages (07.09 onward, 07.11+) and are not implemented
 yet. The responsibility split below is the planned boundary

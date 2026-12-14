@@ -98,36 +98,6 @@ impl ConfigError {
             | Self::NonUtf8Value { origin, .. } => origin,
         }
     }
-
-    /// The same failure, stamped with `origin`.
-    ///
-    /// Adapter-internal reads can produce an error stamped with a
-    /// canonical layer origin; the source that surfaces it
-    /// restamps onto its own [`ConfigSource::origin`](crate::ConfigSource::origin)
-    /// so provenance names the actual source. Every variant is
-    /// restamped here, in this one place, so no call site can
-    /// forget a kind when variants are added.
-    pub fn with_origin(self, origin: SourceOrigin) -> Self {
-        match self {
-            Self::Io { kind, .. } => Self::Io { origin, kind },
-            Self::Parse { line, column, .. } => Self::Parse {
-                origin,
-                line,
-                column,
-            },
-            Self::UnsupportedExtension {
-                extension,
-                supported,
-                ..
-            } => Self::UnsupportedExtension {
-                origin,
-                extension,
-                supported,
-            },
-            Self::InvalidDocument { reason, .. } => Self::InvalidDocument { origin, reason },
-            Self::NonUtf8Value { variable, .. } => Self::NonUtf8Value { origin, variable },
-        }
-    }
 }
 
 impl fmt::Display for ConfigError {
@@ -273,70 +243,5 @@ mod tests {
              environment variable `APP_TOKEN`"
         );
         assert_eq!(error.origin().label(), "environment");
-    }
-
-    #[test]
-    fn with_origin_should_preserve_every_variant_payload() {
-        let canonical = SourceOrigin::with_path("environment", "/tmp/layer.env");
-        let custom = SourceOrigin::new("custom-env");
-        let cases = [
-            (
-                ConfigError::Io {
-                    origin: canonical.clone(),
-                    kind: ErrorKind::NotFound,
-                },
-                ConfigError::Io {
-                    origin: custom.clone(),
-                    kind: ErrorKind::NotFound,
-                },
-            ),
-            (
-                ConfigError::Parse {
-                    origin: canonical.clone(),
-                    line: Some(9),
-                    column: Some(4),
-                },
-                ConfigError::Parse {
-                    origin: custom.clone(),
-                    line: Some(9),
-                    column: Some(4),
-                },
-            ),
-            (
-                ConfigError::UnsupportedExtension {
-                    origin: canonical.clone(),
-                    extension: "env".to_owned(),
-                    supported: vec!["toml".to_owned()],
-                },
-                ConfigError::UnsupportedExtension {
-                    origin: custom.clone(),
-                    extension: "env".to_owned(),
-                    supported: vec!["toml".to_owned()],
-                },
-            ),
-            (
-                ConfigError::InvalidDocument {
-                    origin: canonical.clone(),
-                    reason: "root must be a table",
-                },
-                ConfigError::InvalidDocument {
-                    origin: custom.clone(),
-                    reason: "root must be a table",
-                },
-            ),
-            (
-                ConfigError::NonUtf8Value {
-                    origin: canonical.clone(),
-                    variable: "APP_TOKEN".to_owned(),
-                },
-                ConfigError::NonUtf8Value {
-                    origin: custom.clone(),
-                    variable: "APP_TOKEN".to_owned(),
-                },
-            ),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(error.with_origin(custom.clone()), expected);
-        }
     }
 }

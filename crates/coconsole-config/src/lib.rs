@@ -31,8 +31,7 @@
 //! neutral tree. The injectable environment snapshot interface
 //! (07.08) is also available, through [`Environment`],
 //! [`EnvironmentSnapshot`], and [`ProcessEnvironment`], plus the
-//! [`EnvironmentSource`] adapter — built from
-//! [`EnvironmentMapping`] pairs — that produces a
+//! [`EnvironmentSource`] adapter that produces a
 //! [`SourceDocument`] through the same [`ConfigSource`] contract
 //! as the file adapters. Generating its mapping from declarations
 //! and coercing values (07.09), the explicit-override adapter
@@ -73,7 +72,7 @@ pub use coconsole_validation::{ValidationError, Validator, types};
 #[cfg(not(feature = "validation"))]
 pub use declaration::ValidationError;
 
-pub use adapters::environment::{EnvironmentMapping, EnvironmentSource};
+pub use adapters::environment::EnvironmentSource;
 pub use adapters::toml::TomlFileSource;
 pub use declaration::{Config, FieldMetadata};
 pub use environment::{Environment, EnvironmentSnapshot, ProcessEnvironment};

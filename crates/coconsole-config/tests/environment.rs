@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use coconsole_config::{
-    ConfigError, ConfigSource, Environment, EnvironmentMapping, EnvironmentSnapshot,
-    EnvironmentSource, ProcessEnvironment, SourceOrigin, Value,
+    ConfigError, ConfigSource, Environment, EnvironmentSnapshot, EnvironmentSource,
+    ProcessEnvironment, SourceOrigin, Value,
 };
 use common::{assert_error_redacts_secrets, assert_origin_reporting};
 
@@ -82,10 +82,10 @@ impl Environment for FakeEnvironment {
     }
 }
 
-fn mappings(pairs: &[(&str, &str)]) -> Vec<EnvironmentMapping> {
+fn mappings(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     pairs
         .iter()
-        .map(|(variable, key)| EnvironmentMapping::new(*variable, *key))
+        .map(|(variable, key)| ((*variable).to_owned(), (*key).to_owned()))
         .collect()
 }
 
@@ -336,24 +336,4 @@ fn environment_source_should_keep_strings_and_let_later_mappings_win() {
     let document = source.load().expect("environment source loads");
     assert_eq!(document.root()["flag"], Value::String("true".to_owned()));
     assert_eq!(document.root()["key"], Value::String("two".to_owned()));
-}
-
-#[test]
-fn environment_source_should_load_from_the_process_environment() {
-    let source = EnvironmentSource::from_process(Vec::<EnvironmentMapping>::new());
-
-    let document = source.load().expect("process source loads");
-
-    assert_eq!(document.origin(), &SourceOrigin::new("environment"));
-    assert!(document.root().is_empty());
-}
-
-#[test]
-fn environment_mapping_should_convert_from_pairs_without_swapping_roles() {
-    let from_refs: EnvironmentMapping = ("APP_NAME", "app.name").into();
-    assert_eq!(from_refs.variable(), "APP_NAME");
-    assert_eq!(from_refs.key(), "app.name");
-
-    let from_owned: EnvironmentMapping = ("APP_NAME".to_owned(), "app.name".to_owned()).into();
-    assert_eq!(from_owned, from_refs);
 }

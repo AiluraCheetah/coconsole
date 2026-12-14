@@ -5,10 +5,11 @@
 //! a configuration file: `load` produces a [`SourceDocument`] over
 //! the neutral [`Value`] tree, stamped with this source's
 //! [`SourceOrigin`], exactly like [`super::toml::TomlFileSource`]
-//! over a TOML file. Merge, validation, and provenance consume
-//! that document without knowing whether it came from a file, the
-//! environment, or a future external format adapter (JSON, dotenv,
-//! ...) written against the same trait.
+//! over a TOML
+//! file. Merge, validation, and provenance consume that document
+//! without knowing whether it came from a file, the environment,
+//! or a future external format adapter (JSON, dotenv, ...) written
+//! against the same trait.
 //!
 //! Each `load` takes exactly one fresh snapshot from the
 //! [`Environment`] provider and reads every mapped variable from
@@ -27,112 +28,31 @@
 //! present-but-empty values are included as empty strings; a
 //! consulted non-UTF-8 value fails the load with a redacted
 //! [`ConfigError::NonUtf8Value`] carrying no offending bytes.
-//!
-//! # Examples
-//!
-//! ```
-//! use coconsole_config::{
-//!     ConfigSource, Environment, EnvironmentMapping, EnvironmentSnapshot, EnvironmentSource,
-//!     Value,
-//! };
-//!
-//! struct Fake;
-//!
-//! impl Environment for Fake {
-//!     fn snapshot(&self) -> EnvironmentSnapshot {
-//!         EnvironmentSnapshot::from_pairs([("APP_NAME", "demo"), ("APP_EMPTY", "")])
-//!     }
-//! }
-//!
-//! let source = EnvironmentSource::new(Box::new(Fake), [
-//!     EnvironmentMapping::new("APP_NAME", "app.name"),
-//!     EnvironmentMapping::new("APP_EMPTY", "app.empty"),
-//!     EnvironmentMapping::new("APP_MISSING", "app.missing"),
-//! ]);
-//!
-//! let document = source.load().unwrap();
-//!
-//! assert_eq!(document.origin().label(), "environment");
-//! assert_eq!(document.root()["app.name"], Value::String("demo".to_owned()));
-//! assert_eq!(document.root()["app.empty"], Value::String(String::new()));
-//! // Absent variables are omitted: a lower layer wins at merge time.
-//! assert!(!document.root().contains_key("app.missing"));
-//! ```
 
 use std::collections::BTreeMap;
 
-use crate::environment::{Environment, ProcessEnvironment};
+use crate::environment::Environment;
 use crate::error::ConfigError;
 use crate::source::{ConfigSource, SourceDocument, SourceOrigin, Value};
 
-/// One consulted variable and the document key it becomes.
-///
-/// The two roles are distinct named fields behind accessors
-/// (`variable()` / `key()`), so call sites read in domain terms
-/// instead of carrying a positional string pair: `variable` is
-/// the exact environment variable name read from the snapshot,
-/// and `key` is the document key the value is stored under, as
-/// written.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct EnvironmentMapping {
-    variable: String,
-    key: String,
-}
-
-impl EnvironmentMapping {
-    /// A mapping from the variable named `variable` to the
-    /// document key `key`.
-    pub fn new(variable: impl Into<String>, key: impl Into<String>) -> Self {
-        Self {
-            variable: variable.into(),
-            key: key.into(),
-        }
-    }
-
-    /// The exact environment variable name this mapping consults.
-    pub fn variable(&self) -> &str {
-        &self.variable
-    }
-
-    /// The document key the consulted value is stored under.
-    pub fn key(&self) -> &str {
-        &self.key
-    }
-}
-
-impl From<(&str, &str)> for EnvironmentMapping {
-    fn from((variable, key): (&str, &str)) -> Self {
-        Self::new(variable, key)
-    }
-}
-
-impl From<(String, String)> for EnvironmentMapping {
-    fn from((variable, key): (String, String)) -> Self {
-        Self { variable, key }
-    }
-}
-
 /// A [`ConfigSource`] over an injectable [`Environment`] provider.
 ///
-/// The provider is the production [`ProcessEnvironment`] in a
-/// composed application and a fake in tests; the mappings pair
-/// each consulted variable name with the document key it becomes,
-/// in declaration order. When two mappings name the same document
-/// key, the later present entry wins; an absent later mapping
-/// does not erase an earlier present one.
+/// The provider is the production [`ProcessEnvironment`](crate::ProcessEnvironment)
+/// in a composed application and a fake in tests; the mapping
+/// pairs each consulted variable name with the document key it
+/// becomes, in declaration order. When two mappings name the same
+/// document key, the later present entry wins; an absent later
+/// mapping does not erase an earlier present one.
 pub struct EnvironmentSource {
     origin: SourceOrigin,
     provider: Box<dyn Environment>,
-    mappings: Vec<EnvironmentMapping>,
+    mappings: Vec<(String, String)>,
 }
 
 impl EnvironmentSource {
     /// A source over `provider` whose origin is the canonical
     /// environment layer name, `"environment"`.
-    pub fn new(
-        provider: Box<dyn Environment>,
-        mappings: impl IntoIterator<Item = EnvironmentMapping>,
-    ) -> Self {
+    pub fn new(provider: Box<dyn Environment>, mappings: Vec<(String, String)>) -> Self {
         Self::with_label("environment", provider, mappings)
     }
 
@@ -142,43 +62,13 @@ impl EnvironmentSource {
     pub fn with_label(
         label: impl Into<String>,
         provider: Box<dyn Environment>,
-        mappings: impl IntoIterator<Item = EnvironmentMapping>,
+        mappings: Vec<(String, String)>,
     ) -> Self {
         Self {
             origin: SourceOrigin::new(label),
             provider,
-            mappings: mappings.into_iter().collect(),
+            mappings,
         }
-    }
-
-    /// A source over the process environment
-    /// ([`ProcessEnvironment`]): the production composition form,
-    /// with the canonical `"environment"` origin.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use coconsole_config::{ConfigSource, EnvironmentMapping, EnvironmentSource};
-    ///
-    /// let source = EnvironmentSource::from_process([
-    ///     EnvironmentMapping::new("APP_NAME", "app.name"),
-    /// ]);
-    ///
-    /// let document = source.load().unwrap();
-    /// assert_eq!(document.origin().label(), "environment");
-    /// ```
-    pub fn from_process(mappings: impl IntoIterator<Item = EnvironmentMapping>) -> Self {
-        Self::new(Box::new(ProcessEnvironment), mappings)
-    }
-
-    /// A source over the process environment stamped with a layer
-    /// `label`, supplied by the loader substages that own the
-    /// layer name.
-    pub fn from_process_with_label(
-        label: impl Into<String>,
-        mappings: impl IntoIterator<Item = EnvironmentMapping>,
-    ) -> Self {
-        Self::with_label(label, Box::new(ProcessEnvironment), mappings)
     }
 }
 
@@ -204,16 +94,22 @@ impl ConfigSource for EnvironmentSource {
     fn load(&self) -> Result<SourceDocument, ConfigError> {
         let snapshot = self.provider.snapshot();
         let mut root = BTreeMap::new();
-        for mapping in &self.mappings {
-            // Snapshot reads are stamped with the canonical
-            // environment-layer origin; restamp onto this source's
-            // origin so provenance (and the failure) names the
-            // actual source that produced the document.
-            let value = snapshot
-                .get(mapping.variable())
-                .map_err(|error| error.with_origin(self.origin.clone()))?;
-            if let Some(value) = value {
-                root.insert(mapping.key().to_owned(), Value::String(value.to_owned()));
+        for (variable, key) in &self.mappings {
+            match snapshot.get(variable) {
+                Ok(Some(value)) => {
+                    root.insert(key.clone(), Value::String(value.to_owned()));
+                }
+                Ok(None) => {}
+                // Snapshot reads are stamped with the environment
+                // layer; restamp onto this source's origin so the
+                // document's provenance names the actual source.
+                Err(ConfigError::NonUtf8Value { variable, .. }) => {
+                    return Err(ConfigError::NonUtf8Value {
+                        origin: self.origin.clone(),
+                        variable,
+                    });
+                }
+                Err(error) => return Err(error),
             }
         }
         Ok(SourceDocument::new(self.origin.clone(), root))
