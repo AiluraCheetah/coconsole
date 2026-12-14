@@ -419,6 +419,116 @@ fn dotted_keys_should_canonicalize_and_written_case_should_survive() {
 }
 
 #[test]
+fn nested_quoted_dotted_key_should_land_at_canonical_path() {
+    // Corrector pin (verifier blocker, #104 recheck): canonicalization
+    // applies at every level, not only top-level engine entries.
+    let dir = TestDir::new("verification-nested-dotted");
+    let path = dir.write(
+        "nested.toml",
+        "[server]\n\"host.name\" = 'nested.example'\n",
+    );
+    let doc = TomlFileSource::with_label("defaults", &path)
+        .load()
+        .expect("nested file loads");
+    let merged = merge_layers(&[doc]).expect("layers merge");
+    assert_eq!(
+        merged.value_at("server.host.name"),
+        Some(&Value::String("nested.example".to_owned()))
+    );
+    assert_eq!(
+        merged
+            .leaf_origins()
+            .get("server.host.name")
+            .map(|o| o.label()),
+        Some("defaults")
+    );
+}
+
+#[test]
+fn index_shaped_literal_key_should_not_become_an_array() {
+    // Bounded-corrector pin: the engine setter parses `a[0]` as an
+    // index expression; the wrapper must deliver it as the literal
+    // key it is, never fabricate an array or a padding Null.
+    let dir = TestDir::new("verification-index-key");
+    let path = dir.write("index.toml", "\"a[0]\" = 1\n");
+    let doc = TomlFileSource::with_label("defaults", &path)
+        .load()
+        .expect("index file loads");
+    let merged = merge_layers(&[doc]).expect("layers merge");
+    assert_eq!(
+        merged.root().get("a"),
+        None,
+        "literal key must not become an array"
+    );
+    assert_eq!(merged.root().get("a[0]"), Some(&Value::Int(1)));
+    assert_eq!(
+        merged.leaf_origins().get("a[0]").map(|o| o.label()),
+        Some("defaults")
+    );
+}
+
+#[test]
+fn index_key_override_should_restamp_only_its_literal_leaf() {
+    // Companion pin: a literal `a[0]` override is a distinct leaf from
+    // the array at `a`; origins and diffs must agree about each.
+    let below = SourceDocument::new(
+        SourceOrigin::new("defaults"),
+        BTreeMap::from([(
+            "a".to_owned(),
+            Value::Array(vec![Value::Int(9), Value::Int(8)]),
+        )]),
+    );
+    let above = SourceDocument::new(
+        SourceOrigin::new("overrides"),
+        BTreeMap::from([("a[0]".to_owned(), Value::Int(7))]),
+    );
+    let merged = merge_layers(&[below, above]).expect("layers merge");
+    assert_eq!(
+        merged.root().get("a"),
+        Some(&Value::Array(vec![Value::Int(9), Value::Int(8)]))
+    );
+    assert_eq!(merged.root().get("a[0]"), Some(&Value::Int(7)));
+    assert_eq!(
+        merged.leaf_origins().get("a").map(|o| o.label()),
+        Some("defaults")
+    );
+    assert_eq!(
+        merged.leaf_origins().get("a[0]").map(|o| o.label()),
+        Some("overrides")
+    );
+    let diff = &merged.layer_diffs()[1];
+    assert!(diff.set().contains_key("a[0]"));
+    assert!(!diff.set().contains_key("a"));
+}
+
+#[test]
+fn unusual_key_segments_should_stay_literal_after_dot_split() {
+    // Segments split only on '.'; spaces, non-ASCII, brackets and
+    // empty segments are literal data, never engine grammar.
+    let dir = TestDir::new("verification-weird-segments");
+    let path = dir.write(
+        "weird.toml",
+        "\"a b.c\" = 1\n\"n.ü\" = 2\n\"a..b\" = 3\n\".a\" = 4\n[t]\n\"[x]\" = 6\n",
+    );
+    let doc = TomlFileSource::with_label("defaults", &path)
+        .load()
+        .expect("weird file loads");
+    let merged = merge_layers(&[doc]).expect("layers merge");
+    assert_eq!(merged.value_at("a b.c"), Some(&Value::Int(1)));
+    assert_eq!(merged.value_at("n.ü"), Some(&Value::Int(2)));
+    assert_eq!(merged.value_at("a..b"), Some(&Value::Int(3)));
+    assert_eq!(merged.value_at(".a"), Some(&Value::Int(4)));
+    assert_eq!(merged.value_at("t.[x]"), Some(&Value::Int(6)));
+    for path in ["a b.c", "n.ü", "a..b", ".a", "t.[x]"] {
+        assert_eq!(
+            merged.leaf_origins().get(path).map(|o| o.label()),
+            Some("defaults"),
+            "origin for literal leaf {path}"
+        );
+    }
+}
+
+#[test]
 fn toml_datetime_should_extract_as_string_on_stamped_and_builtin_paths() {
     let dir = TestDir::new("verification-datetime");
     let path = dir.write("times.toml", "release = 2026-01-01T00:00:00Z\n");

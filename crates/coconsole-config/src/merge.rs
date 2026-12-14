@@ -14,11 +14,21 @@
 //! - Tables merge recursively; arrays replace, never concatenate —
 //!   including arrays of tables. A scalar replaces a table (dropping
 //!   its leaves) and a table replaces a scalar, in both directions.
-//! - Keys enter through the engine's path setter, so a key segment
-//!   containing a dot (a quoted TOML `"server.host"`) lands at the
-//!   canonical nested path `server.host`. That is the dotted-path
+//! - Keys are canonicalized by this wrapper at every level: a
+//!   segment containing a dot (a quoted TOML `"server.host"`) splits
+//!   into nested canonical path segments. That is the dotted-path
 //!   joining the neutral contract assigns to this layer, applied at
 //!   merge time; the neutral document itself keeps keys as written.
+//! - Bounded path corrector: the engine parses only top-level keys
+//!   as path expressions, and that grammar would also read `a[0]` as
+//!   an array index — fabricating arrays, padding Nulls, and stale
+//!   origins for literal keys. The wrapper therefore hex-encodes
+//!   every segment into a setter-safe token before the engine sees
+//!   it and decodes the merged tree back, so bracketed, spaced,
+//!   non-ASCII, and empty segments stay literal data at every level.
+//!   Splitting happens on `.` only, before encoding; canonical
+//!   segments never contain a dot, so dotted leaf paths and
+//!   `value_at` stay unambiguous.
 //! - Key case is preserved as written and lookup is case-sensitive,
 //!   so `Server.Host` and `server.host` stay parallel branches.
 //!   Enforcing canonical declared case needs declared field paths
@@ -56,13 +66,15 @@ pub struct MergedConfiguration {
 }
 
 impl MergedConfiguration {
-    /// The merged neutral tree, root table keyed as written at the top
-    /// level and canonicalized below it (see module docs).
+    /// The merged neutral tree, with dot-split canonicalized keys at
+    /// every level (see module docs).
     pub fn root(&self) -> &BTreeMap<String, Value> {
         &self.root
     }
 
     /// The value at a dotted canonical path (`"server.port"`), if any.
+    /// The path splits on `.` — canonical segments never contain one —
+    /// so literal segments with brackets or spaces stay addressable.
     /// Table paths return the table; a path through a scalar, a missing
     /// key, or the empty path (the root — see [`MergedConfiguration::root`])
     /// returns `None`. Lookup is case-sensitive, as written.
@@ -349,7 +361,7 @@ fn build_snapshot(layers: &[SourceDocument], upto: usize) -> Result<Snapshot, Me
         _ => return Err(MergeError::rejected(&layers[..=upto])),
     };
     let mut leaf_origins = BTreeMap::new();
-    collect_leaf_origins(&engine.cache, "", layers, &mut leaf_origins);
+    collect_leaf_origins(&engine.cache, None, layers, &mut leaf_origins);
     Ok(Snapshot { root, leaf_origins })
 }
 
@@ -381,11 +393,111 @@ impl config::Source for StampedSource {
 
 fn stamp_document(document: &SourceDocument, index: usize) -> config::Map<String, config::Value> {
     let origin = format!("{STAMP_PREFIX}{index}");
-    document
-        .root()
-        .iter()
-        .map(|(key, value)| (key.clone(), stamp_value(value, &origin)))
+    canonicalize_document(document)
+        .into_iter()
+        .map(|(key, value)| (encode_segment(&key), stamp_value(&value, &origin)))
         .collect()
+}
+
+/// Canonicalizes one document tree: every key splits on `.` into
+/// nested segments, recursively (including inside arrays). Within a
+/// single document, colliding canonical paths merge table-wise and
+/// otherwise resolve last-write-wins in sorted key order; documents
+/// produced by real adapters (07.04) cannot collide this way.
+fn canonicalize_document(document: &SourceDocument) -> BTreeMap<String, Value> {
+    let mut root = BTreeMap::new();
+    for (key, value) in document.root() {
+        let segments: Vec<&str> = key.split('.').collect();
+        insert_canonical(&mut root, &segments, canonicalize_value(value));
+    }
+    root
+}
+
+fn canonicalize_value(value: &Value) -> Value {
+    match value {
+        Value::Table(table) => {
+            let mut out = BTreeMap::new();
+            for (key, item) in table {
+                let segments: Vec<&str> = key.split('.').collect();
+                insert_canonical(&mut out, &segments, canonicalize_value(item));
+            }
+            Value::Table(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(canonicalize_value).collect()),
+        leaf => leaf.clone(),
+    }
+}
+
+fn insert_canonical(map: &mut BTreeMap<String, Value>, segments: &[&str], value: Value) {
+    let Some((head, rest)) = segments.split_first() else {
+        return; // `split('.')` never yields zero segments; defensive.
+    };
+    if rest.is_empty() {
+        merge_value_into(map, head, value);
+        return;
+    }
+    let entry = map
+        .entry((*head).to_owned())
+        .or_insert_with(|| Value::Table(BTreeMap::new()));
+    if !matches!(entry, Value::Table(_)) {
+        *entry = Value::Table(BTreeMap::new());
+    }
+    if let Value::Table(child) = entry {
+        insert_canonical(child, rest, value);
+    }
+}
+
+/// Inserts `value` at `key`, deep-merging when both sides are tables.
+fn merge_value_into(map: &mut BTreeMap<String, Value>, key: &str, value: Value) {
+    match (map.get_mut(key), value) {
+        (Some(Value::Table(existing)), Value::Table(incoming)) => {
+            for (child_key, child_value) in incoming {
+                merge_value_into(existing, &child_key, child_value);
+            }
+        }
+        (_, value) => {
+            map.insert(key.to_owned(), value);
+        }
+    }
+}
+
+/// Encodes one literal key segment as a setter-safe token (`k_` plus
+/// lowercase hex of its UTF-8 bytes). The token charset is a single
+/// identifier segment to the engine at every level, so no segment
+/// text is ever parsed as path grammar; encoding is injective.
+fn encode_segment(segment: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(SEGMENT_PREFIX.len() + segment.len() * 2);
+    out.push_str(SEGMENT_PREFIX);
+    for byte in segment.bytes() {
+        out.push(HEX[usize::from(byte >> 4)] as char);
+        out.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    out
+}
+
+const SEGMENT_PREFIX: &str = "k_";
+
+/// Inverse of [`encode_segment`]; `None` for tokens this crate did
+/// not encode (foreign engine keys), which reject the build via
+/// [`unstamp`] rather than passing through undecoded.
+fn decode_segment(token: &str) -> Option<String> {
+    let hex = token.strip_prefix(SEGMENT_PREFIX)?;
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    let bytes = hex
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            let hi = char::from(pair[0]).to_digit(16)?;
+            let lo = char::from(pair[1]).to_digit(16)?;
+            Some((hi * 16 + lo) as u8)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes).ok()
 }
 
 fn stamp_value(value: &Value, origin: &str) -> config::Value {
@@ -401,7 +513,7 @@ fn stamp_value(value: &Value, origin: &str) -> config::Value {
         Value::Table(table) => config::ValueKind::Table(
             table
                 .iter()
-                .map(|(key, item)| (key.clone(), stamp_value(item, origin)))
+                .map(|(key, item)| (encode_segment(key), stamp_value(item, origin)))
                 .collect(),
         ),
     };
@@ -428,7 +540,7 @@ fn unstamp(value: &config::Value) -> Option<Value> {
         config::ValueKind::Table(table) => Value::Table(
             table
                 .iter()
-                .map(|(key, item)| Some((key.clone(), unstamp(item)?)))
+                .map(|(key, item)| Some((decode_segment(key)?, unstamp(item)?)))
                 .collect::<Option<BTreeMap<_, _>>>()?,
         ),
     };
@@ -439,19 +551,23 @@ fn unstamp(value: &config::Value) -> Option<Value> {
 /// whole; scalar elements keep the array's stamp).
 fn collect_leaf_origins(
     value: &config::Value,
-    at: &str,
+    at: Option<String>,
     layers: &[SourceDocument],
     out: &mut BTreeMap<String, SourceOrigin>,
 ) {
     match &value.kind {
         config::ValueKind::Table(table) => {
             for (key, child) in table {
-                let path = if at.is_empty() {
-                    key.clone()
-                } else {
-                    format!("{at}.{key}")
+                // Engine keys are our encoded tokens; decode back to
+                // the canonical segment before joining the path.
+                // `at` is `None` only at the root, so an empty first
+                // segment still joins as a leading dot (`".a"`).
+                let segment = decode_segment(key).unwrap_or_else(|| key.clone());
+                let path = match &at {
+                    None => segment,
+                    Some(parent) => format!("{parent}.{segment}"),
                 };
-                collect_leaf_origins(child, &path, layers, out);
+                collect_leaf_origins(child, Some(path), layers, out);
             }
         }
         _ => {
@@ -460,7 +576,7 @@ fn collect_leaf_origins(
                 .and_then(parse_stamp)
                 .and_then(|index| layers.get(index))
             {
-                out.insert(at.to_owned(), origin.origin().clone());
+                out.insert(at.unwrap_or_default(), origin.origin().clone());
             }
         }
     }
@@ -471,8 +587,9 @@ fn parse_stamp(stamp: &str) -> Option<usize> {
 }
 
 /// Leaf values of a neutral tree as dotted path → value. Tables
-/// recurse; arrays and scalars are leaves. Paths join with `.`, the
-/// same canonical joining the engine setter applied on the way in.
+/// recurse; arrays and scalars are leaves. Paths join with `.`,
+/// the canonical joining the wrapper applied on the way in
+/// (canonical segments never contain a dot).
 fn flatten_leaves(root: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
     let mut out = BTreeMap::new();
     for (key, value) in root {
@@ -571,6 +688,43 @@ mod tests {
             &Value::Array(vec![Value::Float(f64::NAN)])
         ));
         assert!(!values_equal(&Value::Float(0.0), &Value::Float(-0.0)));
+    }
+
+    #[test]
+    fn segment_encoding_should_round_trip_literal_segments() {
+        for segment in ["", "a", "a[0]", "a b", "ü", "Server", "a-b_c"] {
+            assert_eq!(
+                decode_segment(&encode_segment(segment)).as_deref(),
+                Some(segment)
+            );
+        }
+        assert_eq!(decode_segment("not-encoded"), None);
+        assert_eq!(decode_segment("k_xyz"), None);
+        assert_eq!(decode_segment("k_0"), None);
+    }
+
+    #[test]
+    fn canonicalize_should_split_dots_at_every_level() {
+        let doc = SourceDocument::new(
+            SourceOrigin::new("external"),
+            BTreeMap::from([
+                (
+                    "server".to_owned(),
+                    Value::Table(BTreeMap::from([(
+                        "host.name".to_owned(),
+                        Value::String("nested.example".to_owned()),
+                    )])),
+                ),
+                ("a[0]".to_owned(), Value::Int(1)),
+            ]),
+        );
+        let canonical = canonicalize_document(&doc);
+        let server = canonical["server"].as_table().expect("server table");
+        assert_eq!(
+            server["host"].as_table().expect("host table")["name"],
+            Value::String("nested.example".to_owned())
+        );
+        assert_eq!(canonical["a[0]"], Value::Int(1));
     }
 
     #[test]

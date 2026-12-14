@@ -160,7 +160,8 @@ Pinned semantics and recorded divergences (executable record:
 | --- | --- |
 | Recursive tables, array replacement (incl. arrays of tables) | Engine passes; empty arrays/tables replace/forward as values |
 | Type conflicts both directions | Higher layer replaces; stale leaves drop and diffs record the removals |
-| Dotted keys | Unquoted TOML dotted keys nest (TOML semantics); a quoted `"a.b"` segment is split by the engine setter into the canonical nested path at merge time (the neutral document keeps it as one segment) |
+| Dotted keys | The wrapper canonicalizes at every level: a quoted `"a.b"` segment splits on `.` into the canonical nested path at merge time (the neutral document keeps it as one segment); unquoted TOML dotted keys already nest |
+| Index-shaped and other literal keys | Bounded corrector: segments are hex-encoded into setter-safe tokens before the engine sees them and decoded after, so `"a[0]"`, spaced, non-ASCII, and empty segments stay literal keys at every level — the engine setter never parses key text as an index/path expression (no fabricated arrays, no padding Nulls, no stale origins) |
 | Written case | Preserved as written; lookup is case-sensitive, so `Server.Host`/`server.host` are parallel branches — canonical-case enforcement waits for declared paths (07.02/07.22) |
 | TOML datetimes | Extract as their TOML textual string on both the stamped path and the engine's built-in path (duty 6; no datetime kind) |
 | Equal-value override | A pure snapshot value-diff is blind here (07.01 finding 10); corrected: a leaf counts as set by a layer when its value *or* its stamped winning layer changed |
@@ -170,7 +171,9 @@ The engine's built-in conveniences (`set_default`,
 `File::from_str`, `set_override`, built-in `File`) stamp no usable
 origin and are never used for layers here (ADR-33 duty 1); the
 wrapper stamps every node by layer position so full
-`SourceOrigin`s (label + path) restore even when labels repeat.
+`SourceOrigin`s (label + path) restore even when labels repeat,
+and hex-encodes each canonical key segment so the engine's
+top-level path parser only ever sees single identifier tokens.
 
 ### Merge benchmark record (07.11)
 
@@ -183,15 +186,17 @@ warmups discarded, median of 31 samples, on the pinned toolchain
 
 | Variant | Run 1 | Run 2 |
 | --- | --- | --- |
-| Built-in single build (no provenance) | 2.431 ms | 2.358 ms |
-| Stamped single build (no diffs) | 3.461 ms | 3.854 ms |
-| Production merge (cumulative diffs) | 20.066 ms | 21.663 ms |
-| Production load + merge | 26.376 ms | 22.305 ms |
+| Built-in single build (no provenance) | 1.938 ms | 2.783 ms |
+| Stamped single build (no diffs) | 4.094 ms | 6.018 ms |
+| Production merge (cumulative diffs) | 22.468 ms | 23.526 ms |
+| Production load + merge | 22.830 ms | 23.094 ms |
 
 Provenance overhead (production merge vs stamped single build) is
-measured, not assumed: roughly +460–480% (≈+6–8× the built-in
+measured, not assumed: roughly +290–450% (≈8–12× the built-in
 build) at this shape, dominated by the five cumulative snapshot
-builds the diffs require, at ~20 ms absolute for a 32 KiB stack.
+builds the diffs require, at ~22–24 ms absolute for a 32 KiB
+stack. Single-build medians vary run to run; the production
+merge is the stable figure.
 There is no numeric budget yet (ADR-25 owns budgets in Stage 11);
 if 07.13 needs cheaper provenance, the diffs are derivable from
 the final stamped origins without cumulative rebuilds.
