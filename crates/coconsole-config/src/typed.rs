@@ -540,30 +540,24 @@ impl SerializeStructVariant for StructVariantSerializer {
     }
 }
 
-/// Map keys are names, never values: string spellings pass through
-/// literally (dots included), integers and booleans use their
-/// plain spelling, and everything else is rejected statically.
+/// Map keys are names, never values: only string spellings are
+/// accepted, literally (dots included); everything else is
+/// rejected with a static, value-free reason.
 struct MapKeySerializer;
 
-macro_rules! key_spelling {
-    ($name:ident, $ty:ty) => {
-        fn $name(self, value: $ty) -> Result<String, DeserializeError> {
-            Ok(value.to_string())
-        }
-    };
-}
-
-macro_rules! key_unsupported {
-    ($name:ident $(, $arg:ident: $ty:ty)*) => {
-        fn $name(self $(, $arg: $ty)*) -> Result<String, DeserializeError> {
+macro_rules! key_reject {
+    (compound $name:ident, $($arg:ident : $ty:ty),*) => {
+        fn $name(self, $($arg: $ty),*) -> Result<ser::Impossible<String, DeserializeError>, DeserializeError> {
             Err(DeserializeError::serializer_error())
         }
     };
-}
-
-macro_rules! key_unsupported_compound {
-    ($name:ident $(, $arg:ident: $ty:ty)*) => {
-        fn $name(self $(, $arg: $ty)*) -> Result<ser::Impossible<String, DeserializeError>, DeserializeError> {
+    ($name:ident) => {
+        fn $name(self) -> Result<String, DeserializeError> {
+            Err(DeserializeError::serializer_error())
+        }
+    };
+    ($name:ident, $($arg:ident : $ty:ty),+) => {
+        fn $name(self, $($arg: $ty),+) -> Result<String, DeserializeError> {
             Err(DeserializeError::serializer_error())
         }
     };
@@ -580,52 +574,13 @@ impl Serializer for MapKeySerializer {
     type SerializeStruct = ser::Impossible<String, DeserializeError>;
     type SerializeStructVariant = ser::Impossible<String, DeserializeError>;
 
-    key_spelling!(serialize_bool, bool);
-    key_spelling!(serialize_i8, i8);
-    key_spelling!(serialize_i16, i16);
-    key_spelling!(serialize_i32, i32);
-    key_spelling!(serialize_i64, i64);
-    key_spelling!(serialize_u8, u8);
-    key_spelling!(serialize_u16, u16);
-    key_spelling!(serialize_u32, u32);
-    key_spelling!(serialize_u64, u64);
-    key_spelling!(serialize_char, char);
-
-    fn serialize_f32(self, _value: f32) -> Result<String, DeserializeError> {
-        Err(DeserializeError::serializer_error())
-    }
-
-    fn serialize_f64(self, _value: f64) -> Result<String, DeserializeError> {
-        Err(DeserializeError::serializer_error())
-    }
-
     fn serialize_str(self, value: &str) -> Result<String, DeserializeError> {
         Ok(value.to_owned())
-    }
-
-    fn serialize_bytes(self, _value: &[u8]) -> Result<String, DeserializeError> {
-        Err(DeserializeError::serializer_error())
-    }
-
-    fn serialize_none(self) -> Result<String, DeserializeError> {
-        Err(DeserializeError::serializer_error())
     }
 
     fn serialize_some<T: Serialize + ?Sized>(self, value: &T) -> Result<String, DeserializeError> {
         value.serialize(self)
     }
-
-    fn serialize_unit(self) -> Result<String, DeserializeError> {
-        Err(DeserializeError::serializer_error())
-    }
-
-    key_unsupported!(serialize_unit_struct, _name: &'static str);
-    key_unsupported!(
-        serialize_unit_variant,
-        _name: &'static str,
-        _variant_index: u32,
-        _variant: &'static str
-    );
 
     fn serialize_newtype_struct<T: Serialize + ?Sized>(
         self,
@@ -645,20 +600,44 @@ impl Serializer for MapKeySerializer {
         Err(DeserializeError::serializer_error())
     }
 
-    key_unsupported_compound!(serialize_seq, _len: Option<usize>);
-    key_unsupported_compound!(serialize_tuple, _len: usize);
-    key_unsupported_compound!(serialize_tuple_struct, _name: &'static str, _len: usize);
-    key_unsupported_compound!(
-        serialize_tuple_variant,
+    key_reject!(serialize_bool, _value: bool);
+    key_reject!(serialize_i8, _value: i8);
+    key_reject!(serialize_i16, _value: i16);
+    key_reject!(serialize_i32, _value: i32);
+    key_reject!(serialize_i64, _value: i64);
+    key_reject!(serialize_i128, _value: i128);
+    key_reject!(serialize_u8, _value: u8);
+    key_reject!(serialize_u16, _value: u16);
+    key_reject!(serialize_u32, _value: u32);
+    key_reject!(serialize_u64, _value: u64);
+    key_reject!(serialize_u128, _value: u128);
+    key_reject!(serialize_f32, _value: f32);
+    key_reject!(serialize_f64, _value: f64);
+    key_reject!(serialize_char, _value: char);
+    key_reject!(serialize_bytes, _value: &[u8]);
+    key_reject!(serialize_none);
+    key_reject!(serialize_unit);
+    key_reject!(serialize_unit_struct, _name: &'static str);
+    key_reject!(
+        serialize_unit_variant,
+        _name: &'static str,
+        _variant_index: u32,
+        _variant: &'static str
+    );
+    key_reject!(compound serialize_seq, _len: Option<usize>);
+    key_reject!(compound serialize_tuple, _len: usize);
+    key_reject!(compound serialize_tuple_struct, _name: &'static str, _len: usize);
+    key_reject!(
+        compound serialize_tuple_variant,
         _name: &'static str,
         _variant_index: u32,
         _variant: &'static str,
         _len: usize
     );
-    key_unsupported_compound!(serialize_map, _len: Option<usize>);
-    key_unsupported_compound!(serialize_struct, _name: &'static str, _len: usize);
-    key_unsupported_compound!(
-        serialize_struct_variant,
+    key_reject!(compound serialize_map, _len: Option<usize>);
+    key_reject!(compound serialize_struct, _name: &'static str, _len: usize);
+    key_reject!(
+        compound serialize_struct_variant,
         _name: &'static str,
         _variant_index: u32,
         _variant: &'static str,
@@ -693,6 +672,17 @@ mod tests {
         assert_eq!(
             to_value(&(i64::MAX as u64)).expect("i64::MAX as u64 fits"),
             Value::Int(i64::MAX)
+        );
+    }
+
+    #[test]
+    fn non_string_map_keys_are_rejected() {
+        use std::collections::BTreeMap;
+
+        assert!(to_value(&BTreeMap::from([(1_u32, "x")])).is_err());
+        assert_eq!(
+            to_value(&BTreeMap::from([("a.b".to_owned(), 1_u32)])).expect("string key"),
+            Value::Table(BTreeMap::from([("a.b".to_owned(), Value::Int(1))]))
         );
     }
 
