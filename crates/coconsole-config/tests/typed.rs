@@ -285,6 +285,23 @@ fn enum_unknown_variant_error_never_names_the_document_value() {
 }
 
 #[test]
+fn engine_numeric_string_coercion_is_pinned_deliberately() {
+    // ADR-33 assigns deserialize correctness to the engine; its
+    // numeric-string coercion is therefore accepted behavior for
+    // typed extraction (environment string coercion proper is the
+    // separate 07.09 layer). Pinned so an engine upgrade cannot
+    // change it silently.
+    assert_eq!(
+        from_value::<u16>(Value::String("1234".to_owned())).expect("engine coerces"),
+        1234
+    );
+    assert!(
+        from_value::<u16>(Value::String("not-a-number".to_owned())).is_err(),
+        "non-numeric strings still fail"
+    );
+}
+
+#[test]
 fn extraction_error_is_a_std_error_without_a_value_source() {
     fn assert_error<T: std::error::Error>() {}
     assert_error::<DeserializeError>();

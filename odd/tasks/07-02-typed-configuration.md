@@ -123,6 +123,17 @@ crates plus the AGENTS.md quality commands.
   regenerated from ours plus the #113 additions. Re-observed
   green: config suites `--all-features` (typed, environment,
   paths), facade contract suite, fmt, rumdl, architecture guard.
+- L8 (2026-12-14): Independent verifier on the engine rework at
+  `d6afce0`: S1-S11 met, no blockers; sentinel absent from Display
+  and Debug on all five redaction probes (wrong-type, strict,
+  missing-required, unknown variant, u16 overflow); ADR pin and
+  no-hand-rolled-bridge confirmed. Its durable redaction probes
+  landed as `crates/coconsole/tests/config_typed_redaction.rs`
+  (5 tests, green), and the advisory engine numeric-string
+  coercion was pinned deliberately in `tests/typed.rs`
+  (`engine_numeric_string_coercion_is_pinned_deliberately`).
+  MSRV verified: `cargo +1.91 test -p coconsole-config --test
+  typed` green. Clippy clean on both crates after the probes.
 - L5 (2026-12-14): User directed bringing in `main` and reusing what
   serves. Merged `origin/main` (`97dc434`, 07.08 environment
   snapshot #112) into this branch: its opt-in `environment` feature,
