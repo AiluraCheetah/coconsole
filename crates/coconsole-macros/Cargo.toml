@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-macros"
-description = "Shared procedural macro infrastructure; no public macros yet."
+description = "Shared procedural macro infrastructure for the Coconsole declarative facade."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -18,11 +18,25 @@ proc-macro = true
 # this is dev-only and the pinned dev toolchain is newer.
 trybuild = "=1.0.127"
 renamed_facade = { package = "coconsole", path = "../coconsole", default-features = false }
+# UI-test fixture availability only (#99, 07.03): the Config derive's
+# generated code names the `coconsole_config` trait crate, so trybuild
+# pass fixtures must be able to resolve it. Dev-only; the normal
+# macros graph stays free of workspace edges.
+coconsole-config = { path = "../coconsole-config", features = ["validation"] }
+# Same fixture availability for `#[validate(...)]` on Args fields and
+# `#[command]` parameters (dev-only; generated code resolves the
+# consumer's own `coconsole-validation` alias).
+coconsole-validation = { path = "../coconsole-validation" }
 
 [lints]
 workspace = true
 
 [dependencies]
+# Host-side only: delegates #[validate(...)] parsing and code
+# generation to the validation crate's macro-support module.
+# Default features stay off, so no garde enters any consumer's
+# tree through this edge.
+coconsole-validation = { path = "../coconsole-validation", default-features = false, features = ["macro-support"] }
 proc-macro-crate = "3"
 proc-macro2 = "1"
 quote = "1"

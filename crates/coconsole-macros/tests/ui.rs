@@ -20,6 +20,7 @@ fn pass_cases() {
     t.pass("tests/fixtures/native-returns.rs");
     t.pass("tests/fixtures/machine-mode.rs");
     t.pass("tests/fixtures/output-derive.rs");
+    t.pass("tests/fixtures/config-derive.rs");
     t.pass("tests/fixtures/container.rs");
     t.pass("tests/fixtures/app-sync.rs");
 }
@@ -40,5 +41,7 @@ fn fail_cases() {
     t.compile_fail("tests/fixtures/handwritten-group.rs");
     t.compile_fail("tests/fixtures/invalid-returns.rs");
     t.compile_fail("tests/fixtures/invalid-machine-mode.rs");
+    t.compile_fail("tests/fixtures/invalid-config-derive.rs");
+    t.compile_fail("tests/fixtures/invalid-command-validate.rs");
     t.compile_fail("tests/fixtures/duplicate-preservation.rs");
 }

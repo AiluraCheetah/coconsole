@@ -3,6 +3,7 @@
 use syn::{Attribute, FnArg, Ident, Pat, Result, ReturnType, Signature, Type};
 
 use crate::support::{ungroup, unsupported};
+use coconsole_validation::macro_support::Validators;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -26,6 +27,8 @@ pub(crate) struct Parameter<'a> {
     pub(crate) source: Source,
     /// The marker arguments preserved for the feature that owns their grammar.
     pub(crate) marker: Option<&'a Attribute>,
+    /// Validators declared via `#[validate(...)]` (empty when absent).
+    pub(crate) validators: Validators,
 }
 
 pub(crate) enum Return<'a> {
@@ -230,6 +233,21 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
             "the #[cancellation] parameter must be a CancellationToken",
         ));
     }
+    let validators = if matches!(source, Source::Positional | Source::Flag) {
+        coconsole_validation::macro_support::parse_validate_attribute(&input.attrs, &input.ty)?
+    } else if let Some(attr) = input
+        .attrs
+        .iter()
+        .find(|attr| attr.path().is_ident("validate"))
+    {
+        return Err(unsupported(
+            attr,
+            "#[validate(...)] requires an #[arg] or #[flag] input; \
+             declare it on Args struct fields for grouped inputs",
+        ));
+    } else {
+        Validators::new()
+    };
     if source == Source::Injected && matches!(ungroup(&input.ty), Type::Reference(_)) {
         return Err(unsupported(
             &input.ty,
@@ -242,6 +260,7 @@ fn parameter(input: &FnArg) -> Result<Parameter<'_>> {
         ty: &input.ty,
         source,
         marker,
+        validators,
     })
 }
 

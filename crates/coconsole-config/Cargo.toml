@@ -1,12 +1,26 @@
 [package]
 name = "coconsole-config"
-description = "Configuration scaffold: no loading API implemented yet."
+description = "Typed configuration declaration contract (07.03); loading API planned."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[features]
+default = []
+# Opt-in validation support: with the feature on, this crate
+# re-exports `coconsole-validation`'s types/entry points at its
+# root and `Config::validate` reports the canonical
+# `ValidationError`; with it off (the default), no validation
+# crate or garde enters the consumer's tree and the trait
+# reports a minimal config-owned `ValidationError` with the
+# same API (see declaration.rs).
+validation = ["dep:coconsole-validation"]
+
+[dependencies]
+coconsole-validation = { path = "../coconsole-validation", optional = true }
 
 [lints]
 workspace = true

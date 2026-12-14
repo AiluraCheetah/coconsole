@@ -14,8 +14,9 @@ edges require a documented need and architectural review before adoption.
 | --- | --- | --- | --- |
 | `coconsole-core` | Parser- and runtime-neutral contracts for commands, metadata, execution and failures | None | None |
 | `coconsole-container` | Service registry, graph validation, ownership and resolution; no command dispatch | `coconsole-core` | `coconsole-core`, `coconsole-test-support` |
-| `coconsole-config` | Typed configuration, environment and paths, TOML load/store (planned; currently a scaffold with no implemented API); no CLI parsing | `coconsole-core` | `coconsole-core` |
-| `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | None | `coconsole` (dev-only, UI tests) |
+| `coconsole-config` | Typed configuration declaration (07.03 implemented), environment and paths, TOML load/store (planned beyond the declaration surface); no CLI parsing | `coconsole-core`, `coconsole-validation` (optional behind the off-by-default `validation` feature) | `coconsole-core`, `coconsole-validation` |
+| `coconsole-validation` | Reusable primitive validation rules shared by configuration and (later) command input: garde-backed per-type entry points (1:1 with garde's rules; feature-gated garde rules behind same-named features, `full` opts in), `ValidationError`, and the `Validator` contract | None | None |
+| `coconsole-macros` | Procedural macros and generated descriptor/invocation adapters | `coconsole-validation` (`macro-support` feature only, host-side) | `coconsole`, `coconsole-config`, `coconsole-validation` (dev-only, UI tests) |
 | `coconsole` | Public declarative facade, composition, Clap adapter and optional runtime wiring | `coconsole-core`, `coconsole-container`, `coconsole-config` (optional), `coconsole-macros` (required host proc macro) | `coconsole-core`, `coconsole-container`, `coconsole-config`, `coconsole-macros`, `coconsole-test-support` |
 | `coconsole-testing` | Isolated application fixtures and assertions | `coconsole`, `coconsole-core` | `coconsole`, `coconsole-core` |
 | `coconsole-test-support` | Shared harness helpers (bounded waits, stream fixtures) for in-repo tests; dev-only leaf, never published | None | None |
@@ -25,11 +26,48 @@ A dependency on a proc-macro crate is normally a Cargo dependency, compiled for
 the build host rather than linked into the consumer binary as runtime logic. Put
 end-to-end facade/macro coverage in downstream fixtures or the testing crate,
 not a reverse dev edge from the facade or macros to testing. One valid
-topological order is test-support, core/macros, container/config, facade,
-testing, then CLI (including dev edges). The normal graph reachable from the
-public facade must never include testing, test-support, or CLI. Core must not
+topological order is test-support, core/macros/validation,
+container/config, facade, testing, then CLI (including dev edges).
+The normal graph reachable from the public facade must never
+include testing, test-support, or CLI. Core must not
 acquire Clap, Tokio, or the facade; container may read core contracts but not
 command internals. Config does not depend on Clap or the parser adapter.
+
+Configuration declaration placement (#99, 07.03): `#[derive(Config)]`
+lives in `coconsole-macros` and is re-exported by the facade with
+every other derive; the `Config` trait and `FieldMetadata`
+live in `coconsole-config`. The reusable validation rules —
+per-type `types::*` entry points delegating to garde,
+`ValidationError`, and the `Validator` contract — live in
+the independent `coconsole-validation` crate (no internal
+dependencies), which config depends on and re-exports
+(`types`, `ValidationError`, `Validator`) so generated code
+keeps naming this crate's paths and other consumers
+(command input later) can validate without config. The
+`#[validate(...)]` expansion lives in
+`coconsole-validation` (`macro_support` module behind its
+`macro-support` feature; macros depends on it with default
+features off so garde stays out of host and consumer trees)
+and generated code calls those entry
+points through config's re-export; the same attribute on
+`Args` fields and `#[command]` parameters generates calls
+through the consumer's own `coconsole-validation` dependency
+and runs at bind/invoke time, before the handler. Evidence: `cargo tree -p
+coconsole-config -e normal,build` shows `coconsole-validation`
+internally when its `validation` feature is on, and `cargo tree -p
+coconsole-macros -e normal` shows only `coconsole-validation`
+without garde (the `macro-support` feature only) — the new
+edges are config -> validation (optional, feature-gated),
+macros -> validation (`macro-support` only, host-side), and
+the dev-only macros -> config fixture edge in the table above,
+so no cycle exists and configuration never depends on the
+facade. Rejected: trait in the facade (would
+force `coconsole-config -> coconsole` to consume it), the config
+crate re-exporting the derive (a normal `coconsole-config ->
+coconsole-macros` edge beyond its allowed `coconsole-core`
+dependency), and automatic nested-struct detection via
+autoref-specialization hidden ABI (explicit `#[config(flatten)]`
+instead).
 
 ## Generated versus supported interfaces
 

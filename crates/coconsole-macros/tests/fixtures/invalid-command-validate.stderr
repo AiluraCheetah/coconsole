@@ -1,0 +1,29 @@
+error: validate option `string` is incompatible with this field type; compatible validators: `int`, `float`, `required`, `matches`, `inner`, `function`, `custom`
+ --> tests/fixtures/invalid-command-validate.rs:5:36
+  |
+5 |     #[validate(string(min_length = 1))]
+  |                                    ^
+
+error: duplicate #[validate] attribute; keep only one
+  --> tests/fixtures/invalid-command-validate.rs:13:7
+   |
+13 |     #[validate(int(max = 9))]
+   |       ^^^^^^^^^^^^^^^^^^^^^^
+
+error: #[validate(...)] requires an #[arg] or #[flag] input; declare it on Args struct fields for grouped inputs
+  --> tests/fixtures/invalid-command-validate.rs:21:15
+   |
+21 | fn on_service(#[validate(int(min = 1))] service: Service) {}
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: #[validate(...)] requires an #[arg] or #[flag] input; declare it on Args struct fields for grouped inputs
+  --> tests/fixtures/invalid-command-validate.rs:25:5
+   |
+25 |     #[validate(int(min = 1))]
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0601]: `main` function not found in crate `$CRATE`
+  --> tests/fixtures/invalid-command-validate.rs:29:2
+   |
+29 | }
+   |  ^ consider adding a `main` function to `$DIR/tests/fixtures/invalid-command-validate.rs`

@@ -28,13 +28,18 @@ allow_dev = ["coconsole-core", "coconsole-test-support"]
 
 [[crate]]
 name = "coconsole-config"
-allow = ["coconsole-core"]
-allow_dev = ["coconsole-core"]
+allow = ["coconsole-core", "coconsole-validation"]
+allow_dev = ["coconsole-core", "coconsole-validation"]
+
+[[crate]]
+name = "coconsole-validation"
+allow = []
+allow_dev = []
 
 [[crate]]
 name = "coconsole-macros"
-allow = []
-allow_dev = ["coconsole"]
+allow = ["coconsole-validation"]
+allow_dev = ["coconsole", "coconsole-config", "coconsole-validation"]
 
 [[crate]]
 name = "coconsole"

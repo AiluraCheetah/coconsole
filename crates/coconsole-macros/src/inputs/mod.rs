@@ -41,7 +41,7 @@ pub(crate) use collect::collect;
 pub(crate) use metadata_gen::metadata;
 pub(crate) use spellings::{FlagSpellings, flag_spellings, valid_long_flag};
 
-/// Remove the declaration markers (`#[arg]`/`#[flag]`/`#[args]`/`#[globals]`/`#[cancellation]`) from a
+/// Remove the declaration markers (`#[arg]`/`#[flag]`/`#[args]`/`#[globals]`/`#[validate]`/`#[cancellation]`) from a
 /// handler function before it is emitted.
 pub(crate) fn strip_markers(function: &mut ItemFn) {
     for argument in &mut function.sig.inputs {
@@ -51,6 +51,7 @@ pub(crate) fn strip_markers(function: &mut ItemFn) {
                     || attr.path().is_ident("flag")
                     || attr.path().is_ident("args")
                     || attr.path().is_ident("globals")
+                    || attr.path().is_ident("validate")
                     || attr.path().is_ident("cancellation"))
             });
         }

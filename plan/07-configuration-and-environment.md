@@ -9,9 +9,9 @@ values that arrive from several sources — built-in defaults, a user
 settings file, a project-local file, environment variables, and explicit
 invocation overrides — without coupling configuration loading to CLI
 parsing or to service composition. No loading behavior exists yet:
-`coconsole-config` is a scaffold crate with no public API, and any
-consumer that needs configuration today must write its own layering,
-precedence, and persistence rules.
+`coconsole-config` carries the 07.03 declaration contract only, and
+any consumer that needs loaded configuration today must write its
+own layering, precedence, and persistence rules.
 
 ## Goals and Non-Goals
 
@@ -348,9 +348,10 @@ Blocked-by gates:
 - 06.16 typed secret handling is the shared output-boundary contract
   for 07.21.
 
-Crate: `coconsole-config`. It currently has no dependencies and no
-public API. The planned boundary is a dependency on `coconsole-core`
-as the only workspace crate, plus the feature-gated external
+Crate: `coconsole-config`. It currently has no dependencies; its
+public API is the 07.03 declaration contract. The planned boundary
+is a dependency on `coconsole-core` as the only workspace crate,
+plus the feature-gated external
 dependencies listed under File boundary and features; see the crate
 graph in [crate boundaries](../docs/architecture/crate-boundaries.md).
 
@@ -389,8 +390,9 @@ existing GitHub issue links.
 
 ## Traceability
 
-Configuration substages are pending; the config crate contains scaffold
-scope only. Engine selection is recorded in
+Configuration substages are pending except the 07.03 declaration
+surface; the config crate contains its declaration contract only,
+with no loading behavior. Engine selection is recorded in
 [ADR-33](../docs/decisions/ADR-33.md) (Accepted) from the 07.01
 evidence in the
 [open-evidence register](../docs/specifications/open-evidence.md).
@@ -401,7 +403,7 @@ precedence decision here.
 | --- | --- | --- | --- |
 | 07.01 | — | evidence recorded; selection accepted | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection accepted in [ADR-33](../docs/decisions/ADR-33.md) (Accepted); lightweight fallback retained |
 | 07.02 | — | pending | Engine-neutral; not blocked by ADR-33 |
-| 07.03 | — | pending | ADR-33 (Accepted) |
+| 07.03 | #99 | declaration surface implemented | ADR-33 (Accepted); `#[derive(Config)]` with trybuild pass/fail fixtures in `coconsole-macros`, declaration contract in `coconsole-config`; placement recorded in crate boundaries |
 | 07.04 | — | pending | ADR-33 (Accepted) |
 | 07.05 | — | pending | ADR-33 (Accepted) |
 | 07.06 | — | pending | ADR-33 (Accepted) |

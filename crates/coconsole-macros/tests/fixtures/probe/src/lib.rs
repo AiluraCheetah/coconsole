@@ -50,6 +50,7 @@ pub fn signature_probe(args: TokenStream, item: TokenStream) -> TokenStream {
                     ty,
                     source,
                     marker,
+                    validators: _,
                 } = parameter;
                 let marker = marker.map_or_else(String::new, |attribute| {
                     let meta = &attribute.meta;

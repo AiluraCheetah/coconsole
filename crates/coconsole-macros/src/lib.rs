@@ -8,6 +8,7 @@ mod cli;
 mod command;
 mod companion;
 mod composition;
+mod config_derive;
 mod dependency;
 mod derive_args;
 mod descriptor;
@@ -53,6 +54,11 @@ pub fn command_output(item: TokenStream) -> TokenStream {
 }
 
 /// Declares a command on a function, or a named reuse on a unit struct.
+/// `#[arg]`/`#[flag]` parameters may declare `#[validate(...)]`
+/// (same grammar as `Config` fields): validation runs after
+/// binding and before the handler, with failures as invalid
+/// usage, generating calls through the consumer's
+/// `coconsole-validation` dependency.
 /// The original handler remains callable; register either generated companion
 /// through the same `Commands::register` method. Unannotated parameters
 /// resolve from the application's frozen registry (`Application::services`)
@@ -80,11 +86,72 @@ pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Generates a `coconsole_config::Config` implementation for a typed
+/// configuration struct with named fields (#99, 07.03).
+///
+/// Field attributes declare the metadata later substages consume:
+/// `#[config(path = "db.host")]` sets the canonical dotted path
+/// (the field name by default), `#[config(env = "NAME")]` sets the
+/// exact environment name, `#[config(default = <expr>)]` declares a
+/// per-property default expression. Validation lives in its
+/// own orthogonal `#[validate(...)]` attribute:
+/// `int(min = .., max = ..)` and `float(min = .., max = ..)`
+/// bound numeric fields, `string(min_length = ..,
+/// max_length = ..)` bounds text lengths (with `bytes_`,
+/// `utf16_`, and `graphemes_` length-mode prefixes),
+/// `collections(min_length = .., max_length = ..)` bounds
+/// item counts (only validators compatible with the field
+/// type are accepted at expansion; diagnostics list the
+/// compatible ones), garde-native text rules `ascii`,
+/// `alphanumeric`, `ip`, `contains`, `prefix`, and `suffix`
+/// delegate to garde through the validation crate's entry
+/// points, cross-type rules `required`, `matches`, and
+/// `inner` cover presence, sibling equality, and per-element
+/// checks, `function = <path>`
+/// (repeatable) names `fn(&Field) -> Result<(), E>` validators,
+/// and `custom = <expr>` (repeatable) evaluates custom
+/// `Validator<Field>` implementations (structs or functions via
+/// the shared contract), generating the comparisons from the
+/// declaration with the fn/custom paths kept as escape hatches.
+/// Applicability is compiler inference, not macro spelling:
+/// numeric bounds need `PartialOrd` with a literal of the field
+/// type, and length rules go through the independent
+/// `coconsole-validation` crate (re-exported by config when
+/// its `validation` feature is enabled — required to use
+/// `#[validate(...)]` on config fields; implemented for
+/// `String`/`str`/`Vec`/arrays), so aliases and other
+/// implementations resolve through the same rules.
+/// `#[config(flatten)]` expands a nested `Config` struct under the
+/// field prefix, and the bare `#[secret]` classifies a field as
+/// secret, orthogonal to its type and source. When any field
+/// declares `default`, the derive also generates the struct's
+/// `Default` implementation from those expressions, so a manual or
+/// derived `Default` beside default attributes fails as a duplicate
+/// implementation. The trait and metadata types live in
+/// `coconsole-config` (never the facade, so configuration keeps no
+/// dependency on it); the generated code names the trait through
+/// the consumer's resolved `coconsole-config` Cargo alias, so the
+/// consumer must depend on that crate directly. Facade `Secret<T>`
+/// remains the unchanged output-boundary guardian.
+#[proc_macro_derive(Config, attributes(config, secret, validate))]
+pub fn config(item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as syn::DeriveInput);
+    config_derive::expand(item)
+        .unwrap_or_else(|error| error.into_compile_error())
+        .into()
+}
+
 /// Describes explicitly annotated positional and named fields as a command group.
 ///
 /// The `#[arg]`, `#[flag]`, and `#[args]` attributes are auxiliary
-/// attributes of this derive, not standalone macros.
-#[proc_macro_derive(Args, attributes(arg, flag, args))]
+/// attributes of this derive, not standalone macros. Fields may also
+/// declare `#[validate(...)]` (the same grammar as on `Config`
+/// fields): validation runs when the group binds — before the
+/// handler — and failures surface as invalid usage. Generated calls
+/// resolve the consumer's `coconsole-validation` dependency, so
+/// using `#[validate(...)]` on inputs requires that crate in
+/// `Cargo.toml`.
+#[proc_macro_derive(Args, attributes(arg, flag, args, validate))]
 pub fn args(item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as syn::DeriveInput);
     derive_args::expand(item)

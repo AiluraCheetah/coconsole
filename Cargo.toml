@@ -5,6 +5,7 @@ members = [
     "crates/coconsole-container",
     "crates/coconsole-macros",
     "crates/coconsole-config",
+    "crates/coconsole-validation",
     "crates/coconsole-testing",
     "crates/coconsole-test-support",
     "crates/coconsole-cli",
