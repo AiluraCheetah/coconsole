@@ -23,6 +23,13 @@
 //! it. Variable naming and coercion of the returned text are the
 //! caller's rules (07.09), not this module's.
 //!
+//! Names are stored and consulted exactly as captured. Windows
+//! matches environment names case-insensitively while preserving
+//! the stored casing (conventionally `Path`), so a lookup must
+//! use the stored casing here; canonicalizing names against
+//! declared field paths is the 07.09 naming layer's duty
+//! (ADR-33 duty 4), and it must preserve exact-name overrides.
+//!
 //! [`EnvironmentSource`](crate::EnvironmentSource) exposes these
 //! reads through the [`ConfigSource`](crate::ConfigSource)
 //! contract, so the environment enters the loader as a

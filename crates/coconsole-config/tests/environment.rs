@@ -141,16 +141,22 @@ fn from_pairs_should_let_later_entries_replace_earlier_ones_for_the_same_key() {
 
 #[test]
 fn process_environment_should_read_values_from_the_process() {
-    let Some(expected) = std::env::var_os("PATH") else {
-        return;
-    };
-    let Some(expected) = expected.to_str().map(ToOwned::to_owned) else {
-        return;
-    };
+    // Consult a variable under the exact name the OS stores it:
+    // names are case-insensitive but case-preserving on Windows
+    // (conventionally `Path`), so assuming "PATH" casing could
+    // miss the stored entry. Canonicalization of names against
+    // declared field paths belongs to the 07.09 naming layer.
+    let (name, expected) = std::env::vars_os()
+        .find_map(|(name, value)| {
+            let name = name.into_string().ok()?;
+            let value = value.into_string().ok()?;
+            Some((name, value))
+        })
+        .expect("the test process must expose at least one UTF-8 variable");
 
     let snapshot = ProcessEnvironment.snapshot();
 
-    assert_eq!(snapshot.get("PATH"), Ok(Some(expected.as_str())));
+    assert_eq!(snapshot.get(&name), Ok(Some(expected.as_str())));
 }
 
 #[cfg(unix)]
