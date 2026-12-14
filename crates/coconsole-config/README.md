@@ -9,8 +9,9 @@ configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
 `coconsole-core`. The declaration contract (07.03), the 07.04
 source adapter contract with its default TOML file adapter, and
-the 07.08 injectable environment snapshot interface are
-implemented; typed loading, merging, and the store are not yet —
+the 07.14 path resolver and the 07.08 injectable environment
+snapshot interface are implemented; typed loading, merging, and
+the store are not yet —
 see the status below before depending on this crate beyond
 declaring and loading a source document.
 
@@ -32,20 +33,26 @@ redacted by construction — plus the default `TomlFileSource`
 adapter over real TOML files and a conformance test kit under
 `tests/` (`tests/conformance.rs` with generic checks in
 `tests/common/mod.rs`) that external adapter authors can point
-at their own adapter from their crate's tests. Environment
-snapshot interface implemented (07.08, #101) behind the
-off-by-default `environment` feature — not every application
-configures from the environment, so it is opt-in, never implicit:
-injectable `Environment` sources snapshot `std::env` (or a test
-fake) once per load/reload, consulted non-UTF-8 values surface
-as redacted `ConfigError`s, and `EnvironmentSource` produces a
-`SourceDocument` through the same `ConfigSource` contract as the
-file adapters, from explicit variable-to-key mappings (generated
-mappings and coercion land with 07.09). The loader, merging, environment
-mapping (07.09), provenance, and store behavior remain planned
-Stage 07 substages (07.09 onward, 07.11+) and are not implemented
-yet. The responsibility split below is the planned boundary
-beyond those implemented surfaces.
+at their own adapter from their crate's tests. Path resolution
+implemented (07.14, #102): `PathResolver` computes conventional,
+developer-declared, and explicit locations for the user and
+project layers from the core `ApplicationIdentity` slug, with
+test-time root injection; the user/project sources that consume
+it (07.06/07.07) are planned substages. Environment snapshot
+interface implemented (07.08, #101) behind the off-by-default
+`environment` feature — not every application configures from
+the environment, so it is opt-in, never implicit: injectable
+`Environment` sources snapshot `std::env` (or a test fake) once
+per load/reload, consulted non-UTF-8 values surface as redacted
+`ConfigError`s, and `EnvironmentSource` produces a
+`SourceDocument` through the same `ConfigSource` contract as
+the file adapters, from explicit variable-to-key mappings
+(generated mappings and coercion land with 07.09). The loader,
+merging, environment mapping (07.09), provenance, and store
+behavior remain planned Stage 07 substages (07.09 onward,
+07.11+) and are not implemented yet. The responsibility split
+below is the planned boundary beyond those implemented
+surfaces.
 
 ## Declaration surface (07.03)
 
@@ -136,6 +143,53 @@ error redaction (a secret sentinel on the offending line
 appears in neither the display nor the debug form of the
 error).
 
+## Path resolution (07.14)
+
+`PathResolver` is the one thin resolver the user (07.06) and
+project (07.07) sources consume. It is built from the core
+`ApplicationIdentity`; the application slug is its name. Each
+layer resolves, in order: an explicit load parameter, a
+developer-declared path, then the convention — `config_dir()`
+plus the slug for the user layer, the current directory for the
+project layer. A declared or explicit path may be absolute or
+relative to the current working directory at load time (roots are
+captured when the resolver is constructed); there is no upward
+discovery. The result carries how it was decided
+(`LocationOrigin`): a convention result is a directory (the layer
+sources choose the settings file name inside it), while a declared
+or explicit result is that exact path made absolute. When the
+platform reports no config directory and nothing covers the user
+layer, `user_location` returns `None` — the decided "no user
+layer" outcome, not an error. `with_roots` injects both roots
+(including an unavailable config root) so tests and the 07.23
+temp-path fixtures never touch the developer's real config
+directory. Resolution is pure computation: no filesystem access,
+no normalization or canonicalization.
+
+### `dirs` vs `directories` decision record (07.14)
+
+Evaluated 2026-12-14 against the maturity filter and the
+workspace MSRV 1.91 gate. Both candidates pass the filter and
+declare no upstream `rust-version` (crates.io metadata:
+`dirs` 7.0.0, MIT OR Apache-2.0; `directories` 6.0.0, MIT OR
+Apache-2.0), and both were built under Rust 1.91: a scratch crate
+against `directories` 6.0.0 and
+`cargo +1.91 check -p coconsole-config --locked` against the
+adopted `dirs` 7.0.0 (with `dirs-sys` 0.5.0) both pass. `dirs`
+is adopted because the specification asks for a raw
+`config_dir()` plus slug — exactly what `dirs` exposes directly —
+while `directories`' `ProjectDirs` imposes
+qualifier/organization application conventions (and their
+platform divergences) that this resolver must not inherit. The
+choice is confined to `src/paths.rs`; no XDG or platform variable
+beyond what `dirs` exposes is read anywhere else. License note:
+`dirs-sys` depends on `option-ext` 0.2.0 (MPL-2.0, a tiny
+home-directory helper), which the workspace license policy does
+not allow by default; `deny.toml` carries a scoped exception for
+that one crate (reviewed policy change, 07.14 follow-up after CI
+caught it), and `directories` shares the same transitive
+dependency, so switching candidates would not avoid it.
+
 ## Planned responsibilities
 
 | Area | Planned responsibility |
@@ -144,7 +198,7 @@ error).
 | Loader | Read and decode configuration sources (TOML is the official persistent format); typed loading/merging is planned (07.11) |
 | Store | Write back preserving comments, format, and unknown fields; invalid input never mutates |
 | Environment | Injectable snapshot over `std::env`, one per load/reload (07.08, implemented; behind the off-by-default `environment` feature), consumed with layered precedence (explicit overrides > environment > project > user > defaults); prefix naming and coercion land with the environment mapping substage (07.09) |
-| Paths | Native platform directories and declared local paths |
+| Paths | Implemented (07.14): native platform directories, declared local paths, explicit replacement, and test-time root injection; the user/project sources consuming it are planned (07.06/07.07) |
 
 ## Boundaries
 
@@ -156,7 +210,8 @@ error).
 - **No eager adoption**: dependencies land with the substage
   that needs them. `toml` landed with the 07.04 adapter and
   `coconsole-validation` is optional behind the `validation`
-  feature (07.03); `serde` and `dirs` wait for 07.02 and 07.14.
+  feature (07.03); `serde` waits for 07.02 and `dirs` landed
+  with 07.14 (see the decision record above).
 - **No format types in the contract**: merge, validation, and
   provenance consume only the neutral `Value` tree. The `toml`
   crate's types stay inside the TOML adapter module.

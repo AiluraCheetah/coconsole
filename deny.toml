@@ -20,6 +20,15 @@ allow = [
     "BSL-1.0",
 ]
 
+# Reviewed scoped exception (07.14): MPL-2.0 is allowed only for
+# option-ext 0.2.0, the tiny home-directory helper dirs-sys (via
+# dirs 7.0.0, adopted for path resolution) depends on. This does
+# not generalize to other MPL-2.0 crates.
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+name = "option-ext"
+version = "*"
+
 # Workspace crates are MIT OR Apache-2.0 (workspace.license); do not
 # charge unpublished scaffolds for license metadata.
 [licenses.private]
