@@ -529,6 +529,29 @@ fn unusual_key_segments_should_stay_literal_after_dot_split() {
 }
 
 #[test]
+fn within_document_canonical_collision_should_resolve_deterministically() {
+    // A quoted "a.b" beside a table [a] b is legal TOML and legal in
+    // the neutral tree, but both canonicalize to a.b. Resolution is
+    // last-write-wins in sorted key order ("a" table first, then the
+    // "a.b" leaf), so the quoted leaf wins and provenance agrees.
+    let dir = TestDir::new("verification-collision");
+    let path = dir.write("collision.toml", "\"a.b\" = 1\n[a]\nb = 2\n");
+    let doc = TomlFileSource::with_label("defaults", &path)
+        .load()
+        .expect("collision file loads");
+    let merged = merge_layers(&[doc]).expect("layers merge");
+    assert_eq!(merged.value_at("a.b"), Some(&Value::Int(1)));
+    assert_eq!(
+        merged.leaf_origins().get("a.b").map(|o| o.label()),
+        Some("defaults")
+    );
+    assert_eq!(
+        merged.layer_diffs()[0].set().get("a.b"),
+        Some(&Value::Int(1))
+    );
+}
+
+#[test]
 fn toml_datetime_should_extract_as_string_on_stamped_and_builtin_paths() {
     let dir = TestDir::new("verification-datetime");
     let path = dir.write("times.toml", "release = 2026-01-01T00:00:00Z\n");

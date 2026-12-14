@@ -402,8 +402,10 @@ fn stamp_document(document: &SourceDocument, index: usize) -> config::Map<String
 /// Canonicalizes one document tree: every key splits on `.` into
 /// nested segments, recursively (including inside arrays). Within a
 /// single document, colliding canonical paths merge table-wise and
-/// otherwise resolve last-write-wins in sorted key order; documents
-/// produced by real adapters (07.04) cannot collide this way.
+/// otherwise resolve last-write-wins in sorted key order. Real
+/// adapter documents can collide this way (a quoted `"a.b"` beside
+/// a table `[a]` with `b`): the loser drops deterministically and
+/// the layer origin still names the winning leaf.
 fn canonicalize_document(document: &SourceDocument) -> BTreeMap<String, Value> {
     let mut root = BTreeMap::new();
     for (key, value) in document.root() {
