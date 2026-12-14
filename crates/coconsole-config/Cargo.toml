@@ -18,6 +18,14 @@ default = []
 # reports a minimal config-owned `ValidationError` with the
 # same API (see declaration.rs).
 validation = ["dep:coconsole-validation"]
+# Opt-in environment extraction (07.08): with the feature on, this
+# crate exposes the injectable environment snapshot (`Environment`,
+# `ProcessEnvironment`) and the `EnvironmentSource` adapter; with
+# it off (the default), no environment access exists in the tree
+# and the rest of the crate is unchanged. Not every application
+# configures from the environment, so it is never pulled in
+# implicitly.
+environment = []
 
 [dependencies]
 coconsole-validation = { path = "../coconsole-validation", optional = true }

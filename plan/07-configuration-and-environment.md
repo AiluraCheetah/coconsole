@@ -9,9 +9,10 @@ values that arrive from several sources — built-in defaults, a user
 settings file, a project-local file, environment variables, and explicit
 invocation overrides — without coupling configuration loading to CLI
 parsing or to service composition. No loading behavior exists yet:
-`coconsole-config` carries the 07.03 declaration contract only, and
-any consumer that needs loaded configuration today must write its
-own layering, precedence, and persistence rules.
+`coconsole-config` carries the 07.03/07.04 contracts and the 07.08
+environment snapshot interface only, and any consumer that needs
+loaded configuration today must write its own layering,
+precedence, and persistence rules.
 
 ## Goals and Non-Goals
 
@@ -216,7 +217,8 @@ Decided semantics, with conformance fixtures as deliverables:
 unknown fields split load/store (07.02); code defaults defaulted per
 property or via `Default` (07.05); the environment is snapshotted per
 load or reload, absent falls through, empty is present and coerced,
-and non-UTF-8 is a load error carrying no offending bytes (07.08);
+and a consulted non-UTF-8 value is a load error carrying no
+offending bytes (07.08);
 naming is application prefix plus `__` per level with an exact-name
 per-field override, and coercion follows declared types (07.09);
 overrides are typed parser values with presence reported separately
@@ -391,8 +393,9 @@ existing GitHub issue links.
 ## Traceability
 
 Configuration substages are mostly pending; the 07.03 declaration
-surface and 07.04 (source adapter contract and default TOML
-adapter) are implemented in the config crate. Typed loading,
+surface, 07.04 (source adapter contract and default TOML
+adapter), and the 07.08 environment snapshot interface are
+implemented in the config crate. Typed loading,
 merging, merged-configuration validation, provenance, and the
 store remain unimplemented. Engine selection is recorded in
 [ADR-33](../docs/decisions/ADR-33.md) (Accepted) from the 07.01
@@ -410,7 +413,7 @@ precedence decision here.
 | 07.05 | — | pending | ADR-33 (Accepted) |
 | 07.06 | — | pending | ADR-33 (Accepted) |
 | 07.07 | — | pending | ADR-33 (Accepted) |
-| 07.08 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.08 | #101 | environment snapshot interface implemented | Injectable snapshot over `std::env` in `coconsole-config` (`Environment`, `ProcessEnvironment`, `EnvironmentSnapshot`) plus the `EnvironmentSource` `ConfigSource` adapter producing a `SourceDocument` from explicit mappings, aligned with the file adapters; opt-in behind the off-by-default `environment` feature (not every application configures from the environment); consulted non-UTF-8 values surface as redacted `ConfigError`s; absent/empty semantics, snapshot consistency, and adapter conformance covered by `crates/coconsole-config/tests/environment.rs` |
 | 07.09 | — | pending | ADR-33 (Accepted) |
 | 07.10 | — | pending | ADR-33 (Accepted) |
 | 07.11 | — | pending | ADR-33 (Accepted) |

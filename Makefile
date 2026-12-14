@@ -53,6 +53,7 @@ help:
 	@printf "  make %-28s %s\n" test "Test the workspace (default features)"
 	@printf "  make %-28s %s\n" test-minimal "Test the facade (--no-default-features)"
 	@printf "  make %-28s %s\n" test-signals "Test the signal bridge (signals, signals+tokio)"
+	@printf "  make %-28s %s\n" test-environment "Test the environment source (config environment feature)"
 	@printf "  make %-28s %s\n" test-scripts "Run the Python script tests"
 	@printf "  make %-28s %s\n" test-tools "Test the internal-tools hooks crate"
 	@printf "  make %-28s %s\n" fixtures "Run the downstream macro diagnostic fixtures"
@@ -75,14 +76,14 @@ help:
 	fmt fmt-rs fmt-md fmt-check-rs fmt-check-md \
 	check-rs check-rs-default check-rs-minimal clippy clippy-signals clippy-all-features lint-rs \
 	check-md check-md-full lint-md \
-	test test-minimal test-signals test-scripts test-tools fixtures \
+	test test-minimal test-signals test-environment test-scripts test-tools fixtures \
 	check-architecture check-test-organization code-analysis semgrep sonar-dry-run \
 	diff-check clean
 
 # --- Gates ---
 
 # Full gate; exclusions explained in docs/quality.md.
-verify: check test test-minimal test-signals test-scripts fixtures test-tools diff-check
+verify: check test test-minimal test-signals test-environment test-scripts fixtures test-tools diff-check
 
 check: fmt-check-rs lint check-rs
 
@@ -153,6 +154,9 @@ test-minimal:
 test-signals:
 	cargo test -p coconsole --no-default-features --features signals --test signal_cancellation --locked
 	cargo test -p coconsole --no-default-features --features signals,tokio --test signal_cancellation --locked
+
+test-environment:
+	cargo test -p coconsole-config --features environment --locked
 
 test-scripts:
 	$(PYTHON) -m unittest discover -s scripts -p "test_*.py"
