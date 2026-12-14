@@ -127,12 +127,13 @@ class CodecovTests(unittest.TestCase):
         self.assertIs(with_["fail_ci_if_error"], True)
 
     @unittest.skipUnless(yaml is not None, "PyYAML is not installed")
-    def test_codecov_config_has_no_thresholds_yet(self):
+    def test_codecov_config_requires_90_percent_project_coverage(self):
         config = yaml.safe_load((ROOT / "codecov.yml").read_text())
-        # Baseline first, thresholds later (references/qa-toolchain.md):
-        # the config must not grow status gates before several weekly
-        # cycles show variance.
-        self.assertNotIn("status", config.get("coverage", {}))
+        # The Codecov project status target is fixed at 90% with no
+        # tolerance (references/qa-toolchain.md).
+        status = config["coverage"]["status"]["project"]["default"]
+        self.assertEqual("90%", status["target"])
+        self.assertEqual("0%", status["threshold"])
 
 
 class QaTierTests(unittest.TestCase):

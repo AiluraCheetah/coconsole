@@ -1,11 +1,15 @@
 # Codecov configuration: https://docs.codecov.com/docs/codecov-yaml
 #
-# Coverage is an informational baseline, not a gate yet (see
-# references/qa-toolchain.md): no status thresholds until several
-# scheduled cycles show variance.
+# The project coverage target is fixed at 90% with no tolerance
+# (see references/qa-toolchain.md).
 coverage:
   precision: 2
   round: down
+  status:
+    project:
+      default:
+        target: 90%
+        threshold: 0%
 
 comment:
   layout: "reach,diff,flags,tree"
