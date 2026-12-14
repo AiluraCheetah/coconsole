@@ -10,6 +10,7 @@ CORE = "coconsole-core"
 FACADE = "coconsole"
 CONTAINER = "coconsole-container"
 CONFIG = "coconsole-config"
+VALIDATION = "coconsole-validation"
 MACROS = "coconsole-macros"
 TESTING = "coconsole-testing"
 TEST_SUPPORT = "coconsole-test-support"
@@ -17,10 +18,11 @@ CLI = "coconsole-cli"
 ALLOWED = {
     CORE: (set(), set()),
     CONTAINER: ({CORE}, {CORE, TEST_SUPPORT}),
-    CONFIG: ({CORE}, {CORE}),
-    # Dev-only facade edge for the trybuild UI tests (tests/ui.rs);
-    # normal macros -> facade stays forbidden.
-    MACROS: (set(), {FACADE}),
+    CONFIG: ({CORE, VALIDATION}, {CORE, VALIDATION}),
+    VALIDATION: (set(), set()),
+    # Dev-only facade/config edges for the trybuild UI tests
+    # (tests/ui.rs); normal macros edges stay forbidden.
+    MACROS: (set(), {FACADE, CONFIG, VALIDATION}),
     FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS, TEST_SUPPORT}),
     TESTING: ({FACADE, CORE}, {FACADE, CORE}),
     TEST_SUPPORT: (set(), set()),
