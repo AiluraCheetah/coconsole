@@ -25,6 +25,11 @@ coconsole-validation = { path = "../coconsole-validation", optional = true }
 # 1.2.3+spec-1.1.0). `serde` and `dirs` land with 07.02/07.14, the
 # substages that need them, not ahead of them.
 toml = "1.2.3"
+# The ADR-33-selected loading/merging engine, exact-pinned to the
+# verified 0.15.27 line (07.11): default features off, TOML feature
+# only. It stays behind this crate's stamped-source wrapper
+# (src/merge.rs); no engine type appears in the neutral contract.
+config = { version = "=0.15.27", default-features = false, features = ["toml"] }
 
 [lints]
 workspace = true
