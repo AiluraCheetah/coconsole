@@ -197,11 +197,32 @@ fn strict_mode_rejects_unknown_fields_at_root_and_nested_without_values() {
         "debug leaked a secret value: {error:?}"
     );
 
+    // Positive control first: the same fixture without the unknown
+    // key (and with the required `port` present) must extract, so
+    // the rejection below can only be the strict unknown-field
+    // rule — not a missing required field.
+    let nested_valid = document(BTreeMap::from([
+        (
+            "db".to_owned(),
+            table(&[
+                ("host", Value::String("db.internal".to_owned())),
+                ("port", Value::Int(5432)),
+            ]),
+        ),
+        ("name".to_owned(), Value::String("app".to_owned())),
+        ("password".to_owned(), Value::String("pw-value".to_owned())),
+    ]));
+    assert!(
+        from_document::<StrictApp>(&nested_valid).is_ok(),
+        "strict fixture without unknowns must extract"
+    );
+
     let nested_unknown = document(BTreeMap::from([
         (
             "db".to_owned(),
             table(&[
                 ("host", Value::String("db.internal".to_owned())),
+                ("port", Value::Int(5432)),
                 ("bogus_nested", Value::Int(9)),
             ]),
         ),

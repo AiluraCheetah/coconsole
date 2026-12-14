@@ -163,6 +163,68 @@ fn every_neutral_kind_round_trips_through_a_typed_struct() {
 }
 
 #[test]
+fn dotted_keys_serialize_literally_in_both_directions() {
+    // Neutral contract (source.rs): a quoted dotted key stays one
+    // segment. The engine serializer would split it into a path.
+    let map = BTreeMap::from([("a.b".to_owned(), 1_i64)]);
+    assert_eq!(
+        to_value(&map).expect("dotted map key"),
+        table(&[("a.b", Value::Int(1))])
+    );
+
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Renamed {
+        #[serde(rename = "a.b")]
+        ab: i64,
+    }
+
+    let renamed = Renamed { ab: 1 };
+    let neutral = to_value(&renamed).expect("renamed field");
+    assert_eq!(neutral, table(&[("a.b", Value::Int(1))]));
+    assert_eq!(
+        from_value::<Renamed>(neutral).expect("renamed round-trip"),
+        renamed
+    );
+}
+
+#[test]
+fn empty_containers_serialize_and_round_trip() {
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Inner {
+        values: Vec<i64>,
+    }
+
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Containers {
+        tags: Vec<String>,
+        labels: BTreeMap<String, String>,
+        inner: Inner,
+        enabled: bool,
+    }
+
+    for original in [
+        Containers {
+            tags: vec![],
+            labels: BTreeMap::new(),
+            inner: Inner { values: vec![] },
+            enabled: true,
+        },
+        Containers {
+            tags: vec!["a".to_owned()],
+            labels: BTreeMap::from([("k".to_owned(), "v".to_owned())]),
+            inner: Inner { values: vec![1] },
+            enabled: false,
+        },
+    ] {
+        let neutral = to_value(&original).expect("serialize containers");
+        assert_eq!(
+            from_value::<Containers>(neutral).expect("containers round-trip"),
+            original
+        );
+    }
+}
+
+#[test]
 fn enum_field_round_trips_through_neutral_tree() {
     for mode in [Mode::Auto, Mode::Fixed(9)] {
         let original = WithMode { mode };

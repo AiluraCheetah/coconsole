@@ -29,9 +29,10 @@
 //! that tree through the ADR-33 approved engine construction
 //! (07.02, #103): [`from_document`] / [`from_value`] convert the
 //! neutral tree to stamped engine values and retrieve through
-//! the engine's uniform `try_deserialize`, and [`to_value`]
-//! serializes through the engine's own serializer — no
-//! hand-rolled serde bridge in this crate. Extraction never
+//! the engine's uniform `try_deserialize`; [`to_value`] uses a
+//! small crate-local serializer because the engine serializer
+//! splits dotted keys into paths and drops empty containers,
+//! both violating the neutral contract. Extraction never
 //! mutates the source document, so unknown fields survive
 //! loading for the store substages; failures are rebuilt
 //! [`DeserializeError`]s naming the retrieval root and expected

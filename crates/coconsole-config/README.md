@@ -156,12 +156,14 @@ Consumer structs derive serde (`Serialize`/`Deserialize`) as usual
 — fields stay plain typed values; `#[secret]` classification from
 07.03 stays metadata — and extract from a `SourceDocument` with
 `from_document`, from any neutral `Value` with `from_value`, and
-serialize back with `to_value`. This reuses the ADR-33 approved
-engine construction rather than a crate-local serde bridge:
-values convert to stamped `config` values (duty 1 shape),
-retrieval is the engine's uniform `try_deserialize` (duty 7),
-serialization goes through the engine's own serializer
-(`Config::try_from`), and the `config` dependency is the ADR pin
+serialize back with `to_value`. Extraction reuses the ADR-33
+approved engine construction: values convert to stamped
+`config` values (duty 1 shape) and retrieval is the engine's
+uniform `try_deserialize` (duty 7). Serialization stays a
+small crate-local serializer (wrapper duty 4): the engine
+serializer parses dotted keys into nested paths and drops empty
+containers, both violating the neutral-tree contract. The
+`config` dependency is the ADR pin
 (0.15.27, `default-features = false`, `toml` feature only),
 adopted here ahead of the 07.11 merge core by maintainer
 direction. Required fields must be present; container

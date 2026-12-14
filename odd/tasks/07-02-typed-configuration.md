@@ -165,3 +165,16 @@ crates plus the AGENTS.md quality commands.
   `review-c0aaab809f42bc0f` remains unacknowledged on its
   superseded pre-merge candidate; delivery follows ordinary
   repository policy.
+- L10 (2026-12-14): CodeRabbit review on PR #114 (4 actionable
+  findings, 2 Major verified by probe): the engine serializer
+  (`Config::try_from`) splits dotted keys into nested paths and
+  drops empty containers, so `to_value` broke the neutral-key
+  contract and required-field round-trips. Fix per maintainer
+  decision: bounded crate-local serializer for `to_value` only
+  (literal keys, preserved empties, checked integer narrowing);
+  extraction stays on the engine. Minor findings fixed too:
+  u64-pair serialize-side overflow probe reaching the narrowing,
+  and the nested strict fixture now carries required `port`
+  with a positive control. New regression tests:
+  `dotted_keys_serialize_literally_in_both_directions`,
+  `empty_containers_serialize_and_round_trip`.
