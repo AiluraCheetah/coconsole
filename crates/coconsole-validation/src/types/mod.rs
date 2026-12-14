@@ -5,8 +5,9 @@
 //!
 //! 1. a module doc stating which rule families apply here,
 //! 2. `check_*` entry points calling garde rules directly
-//!    (`range` for int/float, `chars` for string, `simple`
-//!    for collections) when the `garde` feature is on, and
+//!    (`range` for int/float, length modes for string with
+//!    `chars` as the default, `simple` for collections) when
+//!    the `garde` feature is on, and
 //! 3. tests for the subtype only.
 //!
 //! The cross-type modules (`required`, `matches`, `inner`)
@@ -15,10 +16,11 @@
 //! equality, `Inner` per-element), not by subtype spelling.
 //!
 //! Macro descriptors for the `#[validate(...)]` grammar
-//! live in `coconsole-macros` (`validate/rules/<type>`),
-//! one descriptor per subtype here; applicability stays
-//! compiler inference in every case — nothing re-decides
-//! it by spelling.
+//! live in `crate::macro_support::rules` (one descriptor
+//! module per subtype here). Recognized incompatible type
+//! spellings are rejected at expansion, listing only the
+//! compatible validators; unknown/alias types pass through
+//! to compiler inference.
 
 pub mod collections;
 pub mod float;

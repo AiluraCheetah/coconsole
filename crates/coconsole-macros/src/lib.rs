@@ -94,13 +94,20 @@ pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
 /// (the field name by default), `#[config(env = "NAME")]` sets the
 /// exact environment name, `#[config(default = <expr>)]` declares a
 /// per-property default expression. Validation lives in its
-/// own orthogonal `#[validate(...)]` attribute: `range(min = ..,
-/// max = ..)` bounds numeric fields, `length(min = .., max = ..)`
-/// bounds text/collection lengths (only
-/// validators compatible with the field type are accepted;
-/// diagnostics list the compatible ones), garde-native text
-/// rules `ascii`, `alphanumeric`, `ip`, `contains`, `prefix`,
-/// and `suffix` delegate straight to garde, `function = <path>`
+/// own orthogonal `#[validate(...)]` attribute:
+/// `int(min = .., max = ..)` and `float(min = .., max = ..)`
+/// bound numeric fields, `string(min_length = ..,
+/// max_length = ..)` bounds text lengths (with `bytes_`,
+/// `utf16_`, and `graphemes_` length-mode prefixes),
+/// `collections(min_length = .., max_length = ..)` bounds
+/// item counts (only validators compatible with the field
+/// type are accepted at expansion; diagnostics list the
+/// compatible ones), garde-native text rules `ascii`,
+/// `alphanumeric`, `ip`, `contains`, `prefix`, and `suffix`
+/// delegate to garde through the validation crate's entry
+/// points, cross-type rules `required`, `matches`, and
+/// `inner` cover presence, sibling equality, and per-element
+/// checks, `function = <path>`
 /// (repeatable) names `fn(&Field) -> Result<(), E>` validators,
 /// and `custom = <expr>` (repeatable) evaluates custom
 /// `Validator<Field>` implementations (structs or functions via
@@ -109,9 +116,11 @@ pub fn command(args: TokenStream, item: TokenStream) -> TokenStream {
 /// Applicability is compiler inference, not macro spelling:
 /// numeric bounds need `PartialOrd` with a literal of the field
 /// type, and length rules go through the independent
-/// `coconsole-validation` crate (re-exported by config;
-/// implemented for `String`/`str`/`Vec`/arrays), so aliases and
-/// other implementations resolve through the same rules.
+/// `coconsole-validation` crate (re-exported by config when
+/// its `validation` feature is enabled — required to use
+/// `#[validate(...)]` on config fields; implemented for
+/// `String`/`str`/`Vec`/arrays), so aliases and other
+/// implementations resolve through the same rules.
 /// `#[config(flatten)]` expands a nested `Config` struct under the
 /// field prefix, and the bare `#[secret]` classifies a field as
 /// secret, orthogonal to its type and source. When any field

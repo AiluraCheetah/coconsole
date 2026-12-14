@@ -4,9 +4,19 @@ use std::fmt;
 
 /// A validation failure for one field.
 ///
-/// Carries the field name/path and the rule's message — never the
-/// offending value, so secret-classified values stay redacted by
-/// construction.
+/// Carries the field name/path and the rule's message. Built-in
+/// rules never include the offending value, so secret-classified
+/// values stay redacted; custom validators are responsible for
+/// the same discipline in their own messages — the blanket
+/// `Validator` adapter copies a custom error's `Display` text
+/// verbatim, so a validator that formats the value it checked
+/// defeats the guarantee.
+///
+/// The manual `Display`/`Error` implementations are a
+/// documented exception to the workspace `thiserror`
+/// convention: an empty field renders the message alone (a
+/// derived format string cannot express that condition), and
+/// the error deliberately carries no source chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationError {
     field: String,

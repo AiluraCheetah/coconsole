@@ -29,7 +29,9 @@ use std::fmt;
 /// Validation failure for one field (fallback definition used
 /// when the `validation` feature is off; see the module note
 /// above). Carries the field name/path and the rule's
-/// message — never the offending value.
+/// message — never the offending value. Mirrors the canonical
+/// type in `coconsole-validation`, including its documented
+/// manual-impl exception to the `thiserror` convention.
 #[cfg(not(feature = "validation"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationError {

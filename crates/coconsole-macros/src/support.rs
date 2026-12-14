@@ -126,6 +126,15 @@ pub(crate) fn facade_path(span: Span) -> Result<Path> {
 /// way [`facade_path`] resolves the facade, so generated `Config`
 /// implementations name the trait crate the consumer actually
 /// depends on (including under a Cargo rename).
+pub(crate) fn config_path(span: Span) -> Result<Path> {
+    package_path(
+        "coconsole-config",
+        "the coconsole-config crate",
+        "coconsole-config",
+        span,
+    )
+}
+
 /// Resolves the consumer's `coconsole-validation` Cargo alias the
 /// same way, for `#[validate(...)]` on command inputs: generated
 /// validation calls name the validation crate the consumer
@@ -136,15 +145,6 @@ pub(crate) fn validation_path(span: Span) -> Result<Path> {
         "the coconsole-validation crate (required by #[validate(...)] here; \
          add `coconsole-validation` to your Cargo.toml dependencies)",
         "coconsole-validation",
-        span,
-    )
-}
-
-pub(crate) fn config_path(span: Span) -> Result<Path> {
-    package_path(
-        "coconsole-config",
-        "the coconsole-config crate",
-        "coconsole-config",
         span,
     )
 }

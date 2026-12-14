@@ -14,9 +14,9 @@ pub(super) fn parse_options(
     syn::punctuated::Punctuated::parse_terminated.parse2(input)
 }
 
-/// Strips top-level parentheses and macro token groups from a type.
 /// Parses the parenthesized option list of a `#[validate(...)]`
-/// rule call such as `int(min = 1, max = 9)`.
+/// rule call such as `int(min = 1, max = 9)`, rejecting
+/// non-list options at their span.
 pub(crate) fn list_options(
     option: &syn::Meta,
     rule: &str,
@@ -31,6 +31,7 @@ pub(crate) fn list_options(
     parse_options(list.tokens.clone())
 }
 
+/// Strips top-level parentheses and macro token groups from a type.
 pub(super) fn ungroup(mut ty: &Type) -> &Type {
     loop {
         ty = match ty {

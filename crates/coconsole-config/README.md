@@ -33,7 +33,8 @@ Consumers declare a plain serializable struct with named fields:
 struct AppConfig {
     #[config(path = "db.host")]
     host: String,
-    #[config(default = 5432, validate = checks::port_nonzero)]
+    #[config(default = 5432)]
+    #[validate(int(min = 1, max = 65535), function = checks::port_nonzero)]
     port: u16,
     #[config(env = "APP_NAME")]
     name: String,
@@ -42,24 +43,36 @@ struct AppConfig {
 }
 ```
 
-Field attributes: `path` (canonical dotted path, defaulting to the
-field name), `env` (exact environment variable name for 07.09 —
-variable metadata only, never `.env` file parsing: dotenv is out
-of Stage 07 scope per 07.15), `default` (per-property expression;
-the derive generates the struct's `Default` impl when present),
-`validate` (repeatable `fn(&Field) -> Result<(), E>` paths, the
-escape hatch for custom/cross-field rules),
-`validate_with` (custom `Validator` values, structs or
-functions), generic combinable
-rules `min`/`max` for numeric fields and `min_length`/`max_length`
-for text/collection lengths (applicability inferred by the
-compiler via `PartialOrd` and the independent
-`coconsole-validation` crate (garde-backed, re-exported here), never by
-macro spelling), and `flatten`
-(expands a nested `Config`
-struct under the field
-prefix). Bare `#[secret]` classifies a field orthogonal to type
-and source; facade `Secret<T>` is unchanged. Generated metadata
+Field attributes: `#[config(...)]` accepts `path` (canonical
+dotted path, defaulting to the field name), `env` (exact
+environment variable name for 07.09 — variable metadata only,
+never `.env` file parsing: dotenv is out of Stage 07 scope per
+07.15), `default` (per-property expression; the derive
+generates the struct's `Default` impl when present), and
+`flatten` (expands a nested `Config` struct under the field
+prefix). The bare `#[secret]` attribute classifies a field
+orthogonal to type and source; facade `Secret<T>` is unchanged.
+
+Validation lives in the orthogonal `#[validate(...)]`
+attribute and mirrors garde 1:1 through the independent
+`coconsole-validation` crate: `int(min/max)` and
+`float(min/max)` bounds, `string(min_length/max_length)` text
+lengths (with `bytes_`/`utf16_`/`graphemes_` mode prefixes)
+and `collections(min_length/max_length)` item counts,
+garde-native text rules (`ascii`, `alphanumeric`, `ip`,
+`contains`, `prefix`, `suffix`, plus feature-gated `email`,
+`url`, `credit_card`, `phone_number`, `pattern`), cross-type
+`required`/`matches`/`inner` rules, and the repeatable escape
+hatches `function = <path>` (`fn(&Field) -> Result<(), E>`)
+and `custom = <expr>` (`Validator<Field>` values). Only
+validators compatible with the field type are accepted;
+applicability is compiler inference through the garde-backed
+entry points, never macro spelling alone. Using
+`#[validate(...)]` on config fields requires this crate's
+off-by-default `validation` feature, which re-exports the
+validation crate's entry points here.
+
+Generated metadata
 is one `FieldMetadata` per leaf in declaration order.
 
 Placement: the derive lives in `coconsole-macros` (facade

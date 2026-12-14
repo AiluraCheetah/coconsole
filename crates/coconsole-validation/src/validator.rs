@@ -15,7 +15,10 @@ use crate::error::ValidationError;
 ///
 /// Implementations receive the field name/path for diagnostics
 /// and return the shared [`ValidationError`] — never the value
-/// itself, so secrets stay redacted by construction. The trait
+/// itself. Built-in rules never embed values; custom
+/// implementations must not format the checked value into
+/// their messages either (the blanket adapter copies `Display`
+/// text verbatim). The trait
 /// is object-safe per concrete `Value` (`dyn Validator<u16>`
 /// works) for registries that need heterogeneous validators.
 pub trait Validator<Value: ?Sized> {
@@ -25,8 +28,9 @@ pub trait Validator<Value: ?Sized> {
 
 /// Blanket adapter: any `Fn(&Value) -> Result<(), E>` with a
 /// displayable error is a validator. The closure/function error
-/// becomes the message; the caller-supplied `field` becomes the
-/// error's field, so adapters never leak values.
+/// becomes the message verbatim; the caller-supplied `field`
+/// becomes the error's field. Adapters must therefore never
+/// format the checked value into their error text.
 impl<Value: ?Sized, E, F> Validator<Value> for F
 where
     F: Fn(&Value) -> Result<(), E>,
