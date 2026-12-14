@@ -105,6 +105,37 @@ struct Limits {
     confirm: String,
     #[validate(inner = EvenPort)]
     ports: Vec<u16>,
+    #[secret]
+    password_pair: Option<String>,
+    #[validate(matches = password_pair)]
+    confirm_pair: Option<String>,
+}
+
+struct EmptyComboValidator;
+
+impl ::coconsole_config::Validator<u16> for EmptyComboValidator {
+    fn validate(
+        &self,
+        _value: &u16,
+        _field: &str,
+    ) -> Result<(), ::coconsole_config::ValidationError> {
+        Err(::coconsole_config::ValidationError::new(
+            "",
+            "invalid combination",
+        ))
+    }
+}
+
+#[derive(::renamed_facade::Config)]
+struct Combo {
+    #[validate(custom = EmptyComboValidator)]
+    field: u16,
+}
+
+#[derive(::renamed_facade::Config)]
+struct ComboApp {
+    #[config(flatten)]
+    combo: Combo,
 }
 
 fn limits() -> Limits {
@@ -129,6 +160,8 @@ fn limits() -> Limits {
         password: "pw".to_string(),
         confirm: "pw".to_string(),
         ports: vec![2, 4],
+        password_pair: Some("pw2".to_string()),
+        confirm_pair: Some("pw2".to_string()),
     }
 }
 
@@ -284,4 +317,36 @@ fn main() {
     bad.byte_name = "héllo-wörld".to_string();
     let error = validate(&bad).expect_err("byte length above max");
     assert_eq!(error.field(), "byte_name");
+
+    // Optional matches: sibling compared as a whole when present.
+    let mut bad = limits();
+    bad.confirm_pair = Some("nope".to_string());
+    let error = validate(&bad).expect_err("confirm_pair must match password_pair");
+    assert_eq!(error.field(), "confirm_pair");
+    assert!(
+        error.message().contains("password_pair"),
+        "error was: {error}"
+    );
+
+    let mut bad = limits();
+    bad.password_pair = None;
+    let error = validate(&bad).expect_err("present confirm_pair cannot match absent sibling");
+    assert_eq!(error.field(), "confirm_pair");
+    assert!(
+        error
+            .message()
+            .contains("does not match password_pair field"),
+        "error was: {error}"
+    );
+
+    // Flattened child error with an empty field re-paths to the prefix alone.
+    let combo = ComboApp {
+        combo: Combo { field: 1 },
+    };
+    let error = validate(&combo).expect_err("empty-field child error fails flattened");
+    assert_eq!(error.field(), "combo");
+    assert!(
+        error.message().contains("invalid combination"),
+        "error was: {error}"
+    );
 }

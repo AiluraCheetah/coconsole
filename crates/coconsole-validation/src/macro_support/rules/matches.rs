@@ -51,8 +51,9 @@ impl RuleState for MatchesState {
                 let syn::Lit::Str(text) = &lit.lit else {
                     return Err(unsupported(&value.value, needs));
                 };
-                let ident: Ident = syn::parse_str(&text.value())
+                let mut ident: Ident = syn::parse_str(&text.value())
                     .map_err(|_error| unsupported(&value.value, needs))?;
+                ident.set_span(text.span());
                 (ident, text.value())
             }
             Expr::Path(path) if path.path.get_ident().is_some() => {
@@ -88,8 +89,20 @@ impl RuleState for MatchesState {
         let canonical = ctx.canonical;
         let access = &ctx.access;
         let sibling = (ctx.sibling_access)(other);
+        if sibling.optional {
+            let sibling_access = &sibling.access;
+            return vec![quote_spanned!(ctx.ident.span() =>
+                #config::types::matches::check_matches_option(
+                    #access,
+                    #other_name,
+                    (#sibling_access).as_ref(),
+                    #canonical,
+                )?;
+            )];
+        }
+        let sibling_access = &sibling.access;
         vec![quote_spanned!(ctx.ident.span() =>
-            #config::types::matches::check_matches(#access, #other_name, #sibling, #canonical)?;
+            #config::types::matches::check_matches(#access, #other_name, #sibling_access, #canonical)?;
         )]
     }
 }

@@ -84,15 +84,37 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
     let validation_block = if fields.iter().any(|field| !field.validators.is_empty()) {
         let validation = support::validation_path(name.span())?;
         let error_ident = inputs::fresh_local("validation_error");
+        let sibling_optional: std::collections::HashMap<String, bool> = fields
+            .iter()
+            .map(|field| {
+                (
+                    support::declared_name(field.name).value(),
+                    coconsole_validation::macro_support::is_option_type(field.ty),
+                )
+            })
+            .collect();
         let mut statements = Vec::new();
         for field in &fields {
             if field.validators.is_empty() {
                 continue;
             }
             let field_name = field.name;
-            let canonical = LitStr::new(&field_name.to_string(), field_name.span());
+            let canonical = LitStr::new(
+                &support::declared_name(field_name).value(),
+                field_name.span(),
+            );
             let access = quote!(&#parsed_local.#field_name);
-            let sibling = |other: &Ident| quote!(&#parsed_local.#other);
+            let sibling = |other: &Ident| {
+                let key = other
+                    .to_string()
+                    .strip_prefix("r#")
+                    .unwrap_or(&other.to_string())
+                    .to_string();
+                coconsole_validation::macro_support::SiblingAccess {
+                    access: quote!(&#parsed_local.#other),
+                    optional: sibling_optional.get(&key).copied().unwrap_or(false),
+                }
+            };
             let value_ident = inputs::fresh_local("value");
             statements.extend(field.validators.generate_for_binding(
                 field_name,

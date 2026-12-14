@@ -126,6 +126,16 @@ def main():
             work / "config-derive-renamed", work / "target", "coconsole",
             "config-derive-renamed.rs", extra_deps=config_dep,
         )
+        # Declarative validation on command inputs (renamed aliases both sides).
+        validation_dep = (
+            'renamed_validation = { package = "coconsole-validation", path = '
+            + json.dumps((ROOT / "crates/coconsole-validation").as_posix())
+            + " }\n"
+        )
+        run_case(
+            work / "command-validation", work / "target", "renamed_facade",
+            "command-validation.rs", extra_deps=validation_dep,
+        )
         # app! generates build/build_sync/run entry points; the
         # multithread flavor needs the facade tokio features.
         run_case(

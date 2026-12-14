@@ -114,7 +114,7 @@ fn adapter_impl(
         let validation = support::validation_path(handler.span())?;
         let error_ident = fresh_local("validation_error");
         let value_ident = fresh_local("value");
-        let mut locals_by_name: HashMap<String, Ident> = HashMap::new();
+        let mut locals_by_name: HashMap<String, (Ident, bool)> = HashMap::new();
         for (parameter, local) in direct_parameters.iter().zip(&arguments) {
             let key = parameter
                 .name
@@ -122,7 +122,8 @@ fn adapter_impl(
                 .strip_prefix("r#")
                 .unwrap_or(&parameter.name.to_string())
                 .to_string();
-            locals_by_name.insert(key, local.clone());
+            let optional = coconsole_validation::macro_support::is_option_type(parameter.ty);
+            locals_by_name.insert(key, (local.clone(), optional));
         }
         let mut statements = Vec::new();
         for (parameter, local) in direct_parameters.iter().zip(&arguments) {
@@ -139,8 +140,14 @@ fn adapter_impl(
                     .unwrap_or(&other.to_string())
                     .to_string();
                 match locals_by_name.get(&key) {
-                    Some(local) => quote!(&#local),
-                    None => quote!(&#other),
+                    Some((local, optional)) => coconsole_validation::macro_support::SiblingAccess {
+                        access: quote!(&#local),
+                        optional: *optional,
+                    },
+                    None => coconsole_validation::macro_support::SiblingAccess {
+                        access: quote!(&#other),
+                        optional: false,
+                    },
                 }
             };
             statements.extend(parameter.validators.generate_for_binding(

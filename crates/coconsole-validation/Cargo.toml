@@ -14,15 +14,15 @@ garde = ["dep:garde"]
 # Feature-gated garde rules, mirroring garde's own feature names
 # so this crate is a 1:1 surface over garde: default builds stay
 # on the minimal tree, `full` opts into every rule.
-email = ["dep:garde", "garde/email"]
+email = ["garde", "garde/email"]
 email-idna = ["email", "garde/email-idna"]
-url = ["dep:garde", "garde/url"]
-credit-card = ["dep:garde", "garde/credit-card"]
-phone-number = ["dep:garde", "garde/phone-number"]
-pattern = ["dep:garde", "dep:regex", "garde/pattern"]
+url = ["garde", "garde/url"]
+credit-card = ["garde", "garde/credit-card"]
+phone-number = ["garde", "garde/phone-number"]
+pattern = ["garde", "dep:regex", "garde/pattern"]
 macro-support = ["dep:proc-macro2", "dep:quote", "dep:syn"]
-unicode = ["dep:garde", "garde/unicode"]
-rust_decimal = ["dep:garde", "garde/rust_decimal"]
+unicode = ["garde", "garde/unicode"]
+rust_decimal = ["garde", "garde/rust_decimal"]
 full = ["email", "email-idna", "url", "credit-card", "phone-number", "pattern", "unicode", "rust_decimal"]
 
 [dependencies]

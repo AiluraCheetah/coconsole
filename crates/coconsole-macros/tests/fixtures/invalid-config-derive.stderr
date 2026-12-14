@@ -118,13 +118,16 @@ error: validate option `ascii` is incompatible with this field type; compatible 
 124 |     #[validate(ascii)]
     |                ^^^^^
 
-error[E0689]: can't call method `validate` on ambiguous numeric type `{integer}`
+error[E0277]: the trait bound `{integer}: Validator<_>` is not satisfied
    --> tests/fixtures/invalid-config-derive.rs:107:5
     |
-107 |     field: u16,
-    |     ^^^^^
+105 |   struct BadCustomValidator {
+    |  ________-
+106 | |     #[validate(custom = 42)]
+107 | |     field: u16,
+    | |     ^^^^-
+    | |_____|___|
+    |       |   required by a bound introduced by this call
+    |       the trait `for<'a> Fn(&'a _)` is not implemented for `{integer}`
     |
-help: you must specify a concrete type for this numeric value, like `i32`
-    |
-106 |     #[validate(custom = 42_i32)]
-    |                           ++++
+    = note: required for `{integer}` to implement `Validator<_>`

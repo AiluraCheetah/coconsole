@@ -39,14 +39,19 @@ fn custom_needs_import(exprs: &[Expr], _family: Option<Family>) -> bool {
 fn generate_custom(ctx: &GenCtx, exprs: &[Expr]) -> Vec<TokenStream> {
     let ident = ctx.ident;
     let canonical = ctx.canonical;
+    let config = ctx.config;
     let error = ctx.error;
     let access = &ctx.access;
     exprs
         .iter()
         .map(|validator| {
+            // UFCS on purpose: method syntax would resolve an
+            // inherent `validate` over the trait implementation
+            // and would require the trait in scope at the call
+            // site (command-input blocks emit no import).
             quote_spanned!(ident.span() =>
                 if let ::std::result::Result::Err(#error) =
-                    (#validator).validate(#access, #canonical)
+                    #config::Validator::validate(&(#validator), #access, #canonical)
                 {
                     return ::std::result::Result::Err(#error);
                 }

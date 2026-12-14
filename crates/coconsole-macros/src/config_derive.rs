@@ -81,11 +81,20 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
     let entry = support::fresh_local("config_entry");
     let error = support::fresh_local("config_error");
 
+    let sibling_optional: std::collections::HashMap<String, bool> = fields
+        .iter()
+        .map(|field| {
+            (
+                support::declared_name(&field.ident).value(),
+                coconsole_validation::macro_support::is_option_type(&field.ty),
+            )
+        })
+        .collect();
+
     let mut metadata = Vec::new();
     let mut validation = Vec::new();
     let mut defaults = Vec::new();
     let mut any_default = false;
-    let mut any_custom = false;
 
     for field in &fields {
         let ident = &field.ident;
@@ -102,7 +111,6 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         let secret = options.secret;
         let has_default = options.default.is_some();
         any_default |= has_default;
-        any_custom |= options.validators.needs_validator_import(ty);
 
         if options.flatten {
             metadata.push(quote_spanned!(ident.span() =>
@@ -117,7 +125,11 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                     <#ty as #config::Config>::validate(&self.#ident)
                 {
                     return ::std::result::Result::Err(#config::ValidationError::new(
-                        ::std::format!("{}.{}", #canonical, #error.field()),
+                        if #error.field().is_empty() {
+                            ::std::string::String::from(#canonical)
+                        } else {
+                            ::std::format!("{}.{}", #canonical, #error.field())
+                        },
                         ::std::string::ToString::to_string(#error.message()),
                     ));
                 }
@@ -135,11 +147,21 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
 
         {
             let value = support::fresh_local("config_value");
-            validation.extend(
-                options
-                    .validators
-                    .generate_for_field(ident, ty, &canonical, &config, &value, &error),
-            );
+            let access = quote!(&self.#ident);
+            let sibling = |other: &syn::Ident| {
+                let key = other
+                    .to_string()
+                    .strip_prefix("r#")
+                    .unwrap_or(&other.to_string())
+                    .to_string();
+                coconsole_validation::macro_support::SiblingAccess {
+                    access: quote!(&self.#other),
+                    optional: sibling_optional.get(&key).copied().unwrap_or(false),
+                }
+            };
+            validation.extend(options.validators.generate_for_binding(
+                ident, ty, &canonical, &config, &value, &error, &access, &access, &sibling,
+            ));
         }
 
         let default_value = match &options.default {
@@ -148,8 +170,6 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         };
         defaults.push(quote!(#ident: #default_value));
     }
-
-    let validator_import = any_custom.then(|| quote!(use #config::Validator as _;));
 
     let default_impl = any_default.then(|| {
         quote_spanned!(name.span() =>
@@ -170,7 +190,6 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
             }
 
             fn validate(&self) -> ::std::result::Result<(), #config::ValidationError> {
-                #validator_import
                 #(#validation)*
                 ::std::result::Result::Ok(())
             }
@@ -379,9 +398,9 @@ fn apply_option(options: &mut FieldOptions, option: &Meta) -> Result<()> {
     Ok(())
 }
 
-/// Parses one `#[validate(...)]` option into the field's
-/// grouped validators: `range`/`length` bound pairs, `function`
-/// fn-paths, and `custom` validator expressions.
+/// Reads a string literal for a `#[config(...)]` option
+/// (`path`/`env`); any other value shape is rejected at the
+/// value's span.
 fn string_value(expr: &Expr, key: &Ident) -> Result<LitStr> {
     let message = format!("config option `{key}` needs a string value");
     match expr {
@@ -627,6 +646,28 @@ mod tests {
             .map(|tokens| tokens.to_string())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    #[test]
+    fn u128_bounds_preserve_full_range() {
+        let maxed = generated(
+            "struct S { #[validate(int(max = 340282366920938463463374607431768211455))] field: u128 }",
+        );
+        assert!(maxed.contains("check_max"), "{maxed}");
+
+        let item: DeriveInput = syn::parse_str(
+            "struct S { #[validate(int(min = 340282366920938463463374607431768211455, max = 1))] field: u128 }",
+        )
+        .expect("fixture struct");
+        assert!(
+            named_fields(&item).is_err(),
+            "inverted u128 bounds must be rejected at parse time"
+        );
+
+        let floored = generated(
+            "struct S { #[validate(int(min = -170141183460469231731687303715884105728))] field: i128 }",
+        );
+        assert!(floored.contains("check_min"), "{floored}");
     }
 
     #[test]

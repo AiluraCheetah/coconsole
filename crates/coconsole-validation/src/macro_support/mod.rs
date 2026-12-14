@@ -102,6 +102,19 @@ pub static RULES: &[&dyn Rule] = &[
     &rules::custom::CustomRule,
 ];
 
+/// A resolved `matches` sibling: the access token for its
+/// value plus whether it is spelled `Option<T>`.
+pub struct SiblingAccess {
+    pub access: TokenStream,
+    pub optional: bool,
+}
+
+/// Whether `ty` spells `Option<T>` (the structural fact
+/// generation needs for `Some` wrapping and sibling shape).
+pub fn is_option_type(ty: &Type) -> bool {
+    self::generate::is_option_type(ty)
+}
+
 /// Generation context for one field.
 pub struct GenCtx<'a> {
     pub ident: &'a Ident,
@@ -109,10 +122,13 @@ pub struct GenCtx<'a> {
     pub config: &'a syn::Path,
     pub error: &'a Ident,
     pub access: TokenStream,
-    /// Resolves a `matches` sibling name to its access token in
-    /// the generation context (`&self.<other>` for structs,
-    /// `&<local>` for command-handler parameters).
-    pub sibling_access: &'a dyn Fn(&Ident) -> TokenStream,
+    /// Resolves a `matches` sibling name to its access in the
+    /// generation context (`&self.<other>` for structs,
+    /// `&<local>` for command-handler parameters), flagging
+    /// siblings spelled `Option<T>` so generation compares
+    /// through `check_matches_option` instead of mismatched
+    /// operand shapes.
+    pub sibling_access: &'a dyn Fn(&Ident) -> SiblingAccess,
 }
 
 use self::bounds::{BoundsState, LengthState};
@@ -225,7 +241,10 @@ impl Validators {
         error: &Ident,
     ) -> Vec<TokenStream> {
         let access = quote!(&self.#ident);
-        let sibling = |other: &Ident| quote!(&self.#other);
+        let sibling = |other: &Ident| SiblingAccess {
+            access: quote!(&self.#other),
+            optional: false,
+        };
         self.generate_for_binding(
             ident, ty, canonical, config, value, error, &access, &access, &sibling,
         )
@@ -251,7 +270,7 @@ impl Validators {
         error: &Ident,
         access: &TokenStream,
         option_source: &TokenStream,
-        sibling_access: &dyn Fn(&Ident) -> TokenStream,
+        sibling_access: &dyn Fn(&Ident) -> SiblingAccess,
     ) -> Vec<TokenStream> {
         let is_option = self::generate::is_option_type(ty);
         let mut out = Vec::new();

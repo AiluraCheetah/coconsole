@@ -386,25 +386,56 @@ fn parse_bound_list(
 }
 
 /// A numeric literal accepted for bounds, with sign applied.
+/// Magnitudes beyond `i128` (up to `u128::MAX`) stay exact in
+/// the `Uint` arm so `u128` fields keep their full range.
 pub(super) enum NumericLit {
     Int(i128),
+    Uint(u128),
     Float(f64),
+}
+
+fn int_literal(digits: &str, negated: bool) -> Option<NumericLit> {
+    // syn folds a leading minus into the literal digits when
+    // the value comes through metadata parsing.
+    let (digits, negated) = match digits.strip_prefix('-') {
+        Some(rest) => (rest, true),
+        None => (digits, negated),
+    };
+    let magnitude: u128 = digits.parse().ok()?;
+
+    if negated {
+        if magnitude == (1_u128 << 127) {
+            Some(NumericLit::Int(i128::MIN))
+        } else if magnitude <= i128::MAX as u128 {
+            Some(NumericLit::Int(-(magnitude as i128)))
+        } else {
+            None
+        }
+    } else if magnitude <= i128::MAX as u128 {
+        Some(NumericLit::Int(magnitude as i128))
+    } else {
+        Some(NumericLit::Uint(magnitude))
+    }
 }
 
 pub(super) fn numeric_literal(expr: &Expr) -> Option<NumericLit> {
     match expr {
         Expr::Lit(lit) => match &lit.lit {
-            syn::Lit::Int(value) => value.base10_parse::<i128>().ok().map(NumericLit::Int),
+            syn::Lit::Int(value) => int_literal(value.base10_digits(), false),
             syn::Lit::Float(value) => value.base10_parse::<f64>().ok().map(NumericLit::Float),
             _ => None,
         },
-        Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => {
-            match numeric_literal(&unary.expr) {
-                Some(NumericLit::Int(value)) => Some(NumericLit::Int(-value)),
-                Some(NumericLit::Float(value)) => Some(NumericLit::Float(-value)),
-                None => None,
-            }
-        }
+        Expr::Unary(unary) if matches!(unary.op, syn::UnOp::Neg(_)) => match unary.expr.as_ref() {
+            Expr::Lit(lit) => match &lit.lit {
+                syn::Lit::Int(value) => int_literal(value.base10_digits(), true),
+                syn::Lit::Float(value) => value
+                    .base10_parse::<f64>()
+                    .ok()
+                    .map(|value| NumericLit::Float(-value)),
+                _ => None,
+            },
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -412,6 +443,9 @@ pub(super) fn numeric_literal(expr: &Expr) -> Option<NumericLit> {
 pub(super) fn numeric_greater(min: &NumericLit, max: &NumericLit) -> bool {
     match (min, max) {
         (NumericLit::Int(min), NumericLit::Int(max)) => min > max,
+        (NumericLit::Uint(min), NumericLit::Uint(max)) => min > max,
+        (NumericLit::Int(min), NumericLit::Uint(max)) => *min >= 0 && (*min as u128) > *max,
+        (NumericLit::Uint(min), NumericLit::Int(max)) => *max < 0 || *min > (*max as u128),
         (NumericLit::Float(min), NumericLit::Float(max)) => min > max,
         _ => false,
     }
