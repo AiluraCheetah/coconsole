@@ -22,6 +22,12 @@
 //! never consults (an unrelated process variable, say) cannot fail
 //! it. Variable naming and coercion of the returned text are the
 //! caller's rules (07.09), not this module's.
+//!
+//! [`EnvironmentSource`](crate::EnvironmentSource) exposes these
+//! reads through the [`ConfigSource`](crate::ConfigSource)
+//! contract, so the environment enters the loader as a
+//! [`SourceDocument`](crate::SourceDocument) exactly like a
+//! configuration file adapter's document.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -38,7 +44,7 @@ use crate::source::SourceOrigin;
 /// environment. Implementations only capture: the decided error
 /// semantics surface when the snapshot is read, identically for
 /// loading and for reload.
-pub trait Environment {
+pub trait Environment: Send + Sync {
     /// Captures the source's current values into an immutable
     /// snapshot. Later changes to the source do not affect the
     /// returned snapshot.

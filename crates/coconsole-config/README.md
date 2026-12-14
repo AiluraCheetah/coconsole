@@ -35,8 +35,11 @@ adapter over real TOML files and a conformance test kit under
 at their own adapter from their crate's tests. Environment
 snapshot interface implemented (07.08, #101): injectable
 `Environment` sources snapshot `std::env` (or a test fake) once
-per load/reload, and consulted non-UTF-8 values surface as
-redacted `ConfigError`s. The loader, merging, environment
+per load/reload, consulted non-UTF-8 values surface as redacted
+`ConfigError`s, and `EnvironmentSource` produces a
+`SourceDocument` through the same `ConfigSource` contract as the
+file adapters, from explicit variable-to-key mappings (generated
+mappings and coercion land with 07.09). The loader, merging, environment
 mapping (07.09), provenance, and store behavior remain planned
 Stage 07 substages (07.09 onward, 07.11+) and are not implemented
 yet. The responsibility split below is the planned boundary
@@ -135,7 +138,7 @@ error).
 
 | Area | Planned responsibility |
 | --- | --- |
-| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; the environment snapshot interface is implemented (07.08) with its mapping adapter planned (07.09); the override adapter is planned (07.10) |
+| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; the environment snapshot adapter is implemented beside it (07.08) with generated mappings/coercion planned (07.09); the override adapter is planned (07.10); other file formats stay external work against the same contract |
 | Loader | Read and decode configuration sources (TOML is the official persistent format); typed loading/merging is planned (07.11) |
 | Store | Write back preserving comments, format, and unknown fields; invalid input never mutates |
 | Environment | Injectable snapshot over `std::env`, one per load/reload (07.08, implemented), consumed with layered precedence (explicit overrides > environment > project > user > defaults); prefix naming and coercion land with the environment mapping substage (07.09) |

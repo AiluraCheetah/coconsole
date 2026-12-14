@@ -30,8 +30,11 @@
 //! provenance (07.11–07.13) on the declaration metadata and the
 //! neutral tree. The injectable environment snapshot interface
 //! (07.08) is also available, through [`Environment`],
-//! [`EnvironmentSnapshot`], and [`ProcessEnvironment`]; its naming
-//! and coercion adapter (07.09), the explicit-override adapter
+//! [`EnvironmentSnapshot`], and [`ProcessEnvironment`], plus the
+//! [`EnvironmentSource`] adapter that produces a
+//! [`SourceDocument`] through the same [`ConfigSource`] contract
+//! as the file adapters. Generating its mapping from declarations
+//! and coercing values (07.09), the explicit-override adapter
 //! (07.10), path resolution (07.14), and the TOML store (07.16+)
 //! are not implemented yet. The conformance kit under `tests/`
 //! (`tests/conformance.rs` with helpers in `tests/common/mod.rs`)
@@ -69,6 +72,7 @@ pub use coconsole_validation::{ValidationError, Validator, types};
 #[cfg(not(feature = "validation"))]
 pub use declaration::ValidationError;
 
+pub use adapters::environment::EnvironmentSource;
 pub use adapters::toml::TomlFileSource;
 pub use declaration::{Config, FieldMetadata};
 pub use environment::{Environment, EnvironmentSnapshot, ProcessEnvironment};

@@ -413,7 +413,7 @@ precedence decision here.
 | 07.05 | — | pending | ADR-33 (Accepted) |
 | 07.06 | — | pending | ADR-33 (Accepted) |
 | 07.07 | — | pending | ADR-33 (Accepted) |
-| 07.08 | #101 | environment snapshot interface implemented | Injectable snapshot over `std::env` in `coconsole-config` (`Environment`, `ProcessEnvironment`, `EnvironmentSnapshot`); consulted non-UTF-8 values surface as redacted `ConfigError`s; absent/empty semantics and snapshot consistency covered by `crates/coconsole-config/tests/environment.rs` |
+| 07.08 | #101 | environment snapshot interface implemented | Injectable snapshot over `std::env` in `coconsole-config` (`Environment`, `ProcessEnvironment`, `EnvironmentSnapshot`) plus the `EnvironmentSource` `ConfigSource` adapter producing a `SourceDocument` from explicit mappings, aligned with the file adapters; consulted non-UTF-8 values surface as redacted `ConfigError`s; absent/empty semantics, snapshot consistency, and adapter conformance covered by `crates/coconsole-config/tests/environment.rs` |
 | 07.09 | — | pending | ADR-33 (Accepted) |
 | 07.10 | — | pending | ADR-33 (Accepted) |
 | 07.11 | — | pending | ADR-33 (Accepted) |
