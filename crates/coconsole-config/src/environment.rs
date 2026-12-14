@@ -140,8 +140,9 @@ impl EnvironmentSnapshot {
             return Ok(None);
         };
         // Reads from a snapshot belong to the environment layer, so
-        // the error is stamped with that origin here; the 07.09
-        // adapter propagates it unchanged as its load error.
+        // the error is stamped with that canonical origin here; a
+        // `ConfigSource` adapter restamps failures onto its own
+        // origin through `ConfigError::with_origin`.
         value
             .to_str()
             .map(Some)
