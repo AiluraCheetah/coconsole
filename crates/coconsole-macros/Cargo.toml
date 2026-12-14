@@ -32,6 +32,11 @@ coconsole-validation = { path = "../coconsole-validation" }
 workspace = true
 
 [dependencies]
+# Host-side only: delegates #[validate(...)] parsing and code
+# generation to the validation crate's macro-support module.
+# Default features stay off, so no garde enters any consumer's
+# tree through this edge.
+coconsole-validation = { path = "../coconsole-validation", default-features = false, features = ["macro-support"] }
 proc-macro-crate = "3"
 proc-macro2 = "1"
 quote = "1"

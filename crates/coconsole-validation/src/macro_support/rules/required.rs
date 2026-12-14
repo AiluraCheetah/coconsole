@@ -5,7 +5,7 @@
 //! `None` fails. Applicability is compiler inference
 //! (garde `Required` is implemented for `Option` only).
 
-use crate::validate::{Family, FlagState, Rule, RuleState};
+use crate::macro_support::{Family, FlagState, Rule, RuleState};
 
 pub(crate) struct RequiredRule;
 

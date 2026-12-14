@@ -7,8 +7,8 @@ use proc_macro2::TokenStream;
 use quote::quote_spanned;
 use syn::{Expr, Lit, Result};
 
-use crate::validate::support::unsupported;
-use crate::validate::{ExprListState, Family, GenCtx, Rule, RuleState};
+use crate::macro_support::support::unsupported;
+use crate::macro_support::{ExprListState, Family, GenCtx, Rule, RuleState};
 
 pub(crate) struct FunctionRule;
 

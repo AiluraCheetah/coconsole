@@ -20,6 +20,7 @@ url = ["dep:garde", "garde/url"]
 credit-card = ["dep:garde", "garde/credit-card"]
 phone-number = ["dep:garde", "garde/phone-number"]
 pattern = ["dep:garde", "dep:regex", "garde/pattern"]
+macro-support = ["dep:proc-macro2", "dep:quote", "dep:syn"]
 unicode = ["dep:garde", "garde/unicode"]
 rust_decimal = ["dep:garde", "garde/rust_decimal"]
 full = ["email", "email-idna", "url", "credit-card", "phone-number", "pattern", "unicode", "rust_decimal"]
@@ -27,6 +28,9 @@ full = ["email", "email-idna", "url", "credit-card", "phone-number", "pattern", 
 [dependencies]
 garde = { version = "=0.23.0", default-features = false, optional = true }
 regex = { version = "1", default-features = false, features = ["std"], optional = true }
+proc-macro2 = { version = "1", optional = true }
+quote = { version = "1", optional = true }
+syn = { version = "3", features = ["full"], optional = true }
 
 [lints]
 workspace = true

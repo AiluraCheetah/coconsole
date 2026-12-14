@@ -5,7 +5,7 @@
 //! State and generation are inherited from the shared
 //! `LengthState`/`FlagState`/`PatternState` in `super`.
 
-use crate::validate::{Family, FlagState, LengthState, PatternState, Rule, RuleState};
+use crate::macro_support::{Family, FlagState, LengthState, PatternState, Rule, RuleState};
 
 pub(crate) struct StringRule;
 

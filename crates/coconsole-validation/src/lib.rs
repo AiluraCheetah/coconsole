@@ -20,16 +20,18 @@
 //! carry the field and a static message, never the offending
 //! value.
 //!
-//! This crate is runtime-only: the `#[validate(...)]`
-//! grammar parsing and code generation live in
-//! `coconsole-macros` (its `validate` module), which
-//! generates calls to the [`types`] entry points here, so
-//! any consumer — configuration today, command input
-//! later — validates through the same rules and the same
-//! [`ValidationError`], with no config dependency.
+//! The `#[validate(...)]` grammar parsing and code
+//! generation live in [`macro_support`] behind the
+//! off-by-default `macro-support` feature, so runtime
+//! consumers never compile syn/quote; `coconsole-macros`
+//! enables that feature and delegates, keeping every piece
+//! of validation logic in this crate.
 
 mod error;
 mod validator;
+
+#[cfg(feature = "macro-support")]
+pub mod macro_support;
 
 pub mod types;
 

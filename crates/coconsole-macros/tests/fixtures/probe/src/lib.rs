@@ -28,9 +28,6 @@ fn expand(args: proc_macro2::TokenStream, function: ItemFn) -> Result<proc_macro
     })
 }
 
-#[path = "../../../../src/validate/mod.rs"]
-mod validate;
-
 #[path = "../../../../src/signature.rs"]
 mod signature;
 

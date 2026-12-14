@@ -8,6 +8,7 @@ publish = false
 proc-macro = true
 
 [dependencies]
+coconsole-validation = { path = "../../../../coconsole-validation", default-features = false, features = ["macro-support"] }
 proc-macro-crate = "3"
 proc-macro2 = "1"
 quote = "1"

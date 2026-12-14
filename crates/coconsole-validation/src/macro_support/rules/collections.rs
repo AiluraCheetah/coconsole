@@ -3,7 +3,7 @@
 //! and generation are inherited from the shared
 //! `LengthState` in `super`, via the `types::collections` entry points.
 
-use crate::validate::{Family, LengthState, Rule, RuleState};
+use crate::macro_support::{Family, LengthState, Rule, RuleState};
 
 pub(crate) struct CollectionsRule;
 

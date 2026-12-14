@@ -3,7 +3,7 @@
 //! generation are inherited from the shared `BoundsState`
 //! in `super`, via the `types::int` entry points.
 
-use crate::validate::{BoundsState, Family, Rule, RuleState};
+use crate::macro_support::{BoundsState, Family, Rule, RuleState};
 
 pub(crate) struct IntRule;
 

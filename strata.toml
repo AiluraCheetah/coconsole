@@ -38,7 +38,7 @@ allow_dev = []
 
 [[crate]]
 name = "coconsole-macros"
-allow = []
+allow = ["coconsole-validation"]
 allow_dev = ["coconsole", "coconsole-config", "coconsole-validation"]
 
 [[crate]]

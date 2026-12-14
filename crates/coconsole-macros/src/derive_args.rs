@@ -57,7 +57,10 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                 ));
             }
             signature::require_explicit_type(&field.ty)?;
-            let validators = crate::validate::parse_validate_attribute(&field.attrs, &field.ty)?;
+            let validators = coconsole_validation::macro_support::parse_validate_attribute(
+                &field.attrs,
+                &field.ty,
+            )?;
             Ok(signature::Parameter {
                 name: field_name,
                 ty: &field.ty,
@@ -103,7 +106,11 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                 &sibling,
             ));
         }
-        crate::validate::command_validation_block(statements, &validation, &facade)
+        coconsole_validation::macro_support::command_validation_block(
+            statements,
+            &validation,
+            &facade,
+        )
     } else {
         proc_macro2::TokenStream::new()
     };

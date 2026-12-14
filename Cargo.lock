@@ -367,7 +367,10 @@ name = "coconsole-validation"
 version = "0.0.0"
 dependencies = [
  "garde",
+ "proc-macro2",
+ "quote",
  "regex",
+ "syn 3.0.10",
 ]
 
 [[package]]

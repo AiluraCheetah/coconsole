@@ -20,9 +20,10 @@ ALLOWED = {
     CONTAINER: ({CORE}, {CORE, TEST_SUPPORT}),
     CONFIG: ({CORE, VALIDATION}, {CORE, VALIDATION}),
     VALIDATION: (set(), set()),
-    # Dev-only facade/config edges for the trybuild UI tests
-    # (tests/ui.rs); normal macros edges stay forbidden.
-    MACROS: (set(), {FACADE, CONFIG, VALIDATION}),
+    # Normal macros -> validation edge enables only its
+    # macro-support feature (host-only syn/quote); dev-only
+    # facade/config edges serve the trybuild UI tests.
+    MACROS: ({VALIDATION}, {FACADE, CONFIG, VALIDATION}),
     FACADE: ({CORE, CONTAINER, CONFIG, MACROS}, {CORE, CONTAINER, CONFIG, MACROS, TEST_SUPPORT}),
     TESTING: ({FACADE, CORE}, {FACADE, CORE}),
     TEST_SUPPORT: (set(), set()),

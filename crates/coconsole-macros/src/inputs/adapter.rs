@@ -155,7 +155,11 @@ fn adapter_impl(
                 &sibling,
             ));
         }
-        crate::validate::command_validation_block(statements, &validation, facade)
+        coconsole_validation::macro_support::command_validation_block(
+            statements,
+            &validation,
+            facade,
+        )
     } else {
         TokenStream::new()
     };

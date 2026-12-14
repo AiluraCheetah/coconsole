@@ -8,7 +8,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Expr, Result};
 
-use crate::validate::{ExprListState, Family, GenCtx, Rule, RuleState};
+use crate::macro_support::{ExprListState, Family, GenCtx, Rule, RuleState};
 
 pub(crate) struct InnerRule;
 

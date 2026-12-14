@@ -50,7 +50,7 @@ use syn::{
 };
 
 use crate::support;
-use crate::validate::Validators;
+use coconsole_validation::macro_support::Validators;
 
 /// One field's parsed `#[config(...)]` / `#[secret]` declaration.
 #[derive(Default)]

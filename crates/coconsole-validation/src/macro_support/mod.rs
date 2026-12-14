@@ -1,18 +1,23 @@
 //! Macro-support for the `#[validate(...)]` attribute:
 //! parsing its grammar into grouped validators and generating
-//! calls to the per-type entry points of the independent
-//! `coconsole-validation` crate (re-exported by
-//! `coconsole-config` as `types`), so generated code names
-//! only the config crate it already resolves.
+//! calls to this crate's per-type entry points (reached
+//! through `coconsole-config`'s `types` re-export on config
+//! fields, or the consumer's own `coconsole-validation`
+//! dependency on command inputs). Behind the off-by-default
+//! `macro-support` feature so runtime consumers of this
+//! crate never compile syn/quote; `coconsole-macros` enables
+//! the feature and delegates here, keeping all validation
+//! logic in its own crate — applications that never declare
+//! validation resolve no validation code beyond the derive.
 //!
 //! This module is the shared framework: rule registry
 //! (mirroring garde's rule set 1:1), dispatch, compatibility
-//! enforcement, and generation
-//! wrapping. Each rule's descriptor and state live in
-//! `rules/` (`int`, `float`, `string`, `collections`,
-//! `function`, `custom`); adding a validation kind means
-//! adding one module there and one registry line — parse,
-//! compatibility, and generation dispatch do not change.
+//! enforcement, and generation. Each rule's descriptor and
+//! state live in `rules/` (`int`, `float`, `string`,
+//! `collections`, `function`, `custom`); adding a validation
+//! kind means adding one module there and one registry line
+//! — parse, compatibility, and generation dispatch do not
+//! change.
 
 mod bounds;
 mod generate;
@@ -283,7 +288,7 @@ impl Validators {
     }
 
     /// Whether no rule was declared (no generation needed).
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.states.iter().all(|state| state.is_none())
     }
 }
@@ -302,7 +307,7 @@ fn compatible_options(family: Family) -> String {
 /// same duplicate/empty/bounds/compatibility rules the `Config`
 /// derive enforces. Shared by `Args` fields and `#[command]`
 /// parameters; the `Config` derive keeps its combined parser.
-pub(crate) fn parse_validate_attribute(attrs: &[Attribute], ty: &Type) -> Result<Validators> {
+pub fn parse_validate_attribute(attrs: &[Attribute], ty: &Type) -> Result<Validators> {
     let mut validators = Validators::new();
     let mut seen = false;
     for attr in attrs.iter().filter(|attr| attr.path().is_ident("validate")) {
@@ -319,7 +324,7 @@ pub(crate) fn parse_validate_attribute(attrs: &[Attribute], ty: &Type) -> Result
                 "validate attribute needs an option; use #[validate(...)]",
             ));
         };
-        let parsed = crate::support::parse_options(list.tokens.clone())?;
+        let parsed = self::support::parse_options(list.tokens.clone())?;
         if parsed.is_empty() {
             return Err(unsupported(
                 &attr.meta,
@@ -341,7 +346,7 @@ pub(crate) fn parse_validate_attribute(attrs: &[Attribute], ty: &Type) -> Result
 /// handler runs. The statements run in a closure returning the
 /// validation crate's error type so their `?` calls keep the
 /// generation shape the `Config` derive uses.
-pub(crate) fn command_validation_block(
+pub fn command_validation_block(
     statements: Vec<TokenStream>,
     validation: &syn::Path,
     facade: &syn::Path,
