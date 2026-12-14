@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Data, DeriveInput, Fields, Result};
+use syn::{Data, DeriveInput, Fields, Ident, LitStr, Result};
 
 use crate::{inputs, signature, support};
 
@@ -57,11 +57,13 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
                 ));
             }
             signature::require_explicit_type(&field.ty)?;
+            let validators = crate::validate::parse_validate_attribute(&field.attrs, &field.ty)?;
             Ok(signature::Parameter {
                 name: field_name,
                 ty: &field.ty,
                 source,
                 marker,
+                validators,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -75,6 +77,36 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
         let bind = inputs::bind_value(item, &facade, &pos, &flags);
         quote!(#name: #bind)
     });
+    let parsed_local = inputs::fresh_local("parsed");
+    let validation_block = if fields.iter().any(|field| !field.validators.is_empty()) {
+        let validation = support::validation_path(name.span())?;
+        let error_ident = inputs::fresh_local("validation_error");
+        let mut statements = Vec::new();
+        for field in &fields {
+            if field.validators.is_empty() {
+                continue;
+            }
+            let field_name = field.name;
+            let canonical = LitStr::new(&field_name.to_string(), field_name.span());
+            let access = quote!(&#parsed_local.#field_name);
+            let sibling = |other: &Ident| quote!(&#parsed_local.#other);
+            let value_ident = inputs::fresh_local("value");
+            statements.extend(field.validators.generate_for_binding(
+                field_name,
+                field.ty,
+                &canonical,
+                &validation,
+                &value_ident,
+                &error_ident,
+                &access,
+                &access,
+                &sibling,
+            ));
+        }
+        crate::validate::command_validation_block(statements, &validation, &facade)
+    } else {
+        proc_macro2::TokenStream::new()
+    };
     let globals = fields.iter().all(|field| field.source == signature::Source::Flag).then(|| quote! {
         /// The generated flag-only declaration for application-wide options.
         pub const GLOBAL_FLAGS: #facade::__internal::GlobalFlags =
@@ -89,7 +121,9 @@ pub(crate) fn expand(item: DeriveInput) -> Result<TokenStream> {
             #[doc(hidden)]
             pub const __COCONSOLE_ARGS: #facade::__internal::ArgumentGroup<Self> =
                 #facade::__internal::generated_args(#metadata, |#pos, #flags| {
-                    ::core::result::Result::Ok(Self { #(#assignments,)* })
+                    let #parsed_local = Self { #(#assignments,)* };
+                    #validation_block
+                    ::core::result::Result::Ok(#parsed_local)
                 });
         }
     })

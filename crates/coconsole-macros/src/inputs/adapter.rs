@@ -1,5 +1,7 @@
 //! Generated sync/async adapters invoking handlers from bound inputs.
 
+use std::collections::HashMap;
+
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Ident, LitStr, Path, Result};
@@ -88,6 +90,75 @@ fn adapter_impl(
         .map(|(index, _)| fresh_local(&format!("arg_{index}")))
         .collect::<Vec<_>>();
     let bind = cli_bind(inputs, handler, &input, &arguments);
+
+    // Direct-parameter validation (`#[validate(...)]` on #[arg]/#[flag]
+    // parameters) runs after binding, before services resolve or the
+    // handler is invoked. Grouped inputs validate inside their Args
+    // bind, so they carry no direct validators here.
+    let direct_parameters: Vec<&signature::Parameter<'_>> = analysis
+        .parameters
+        .iter()
+        .filter(|parameter| {
+            matches!(
+                parameter.source,
+                signature::Source::Positional
+                    | signature::Source::Flag
+                    | signature::Source::Grouped
+            )
+        })
+        .collect();
+    let validation_block = if direct_parameters
+        .iter()
+        .any(|parameter| !parameter.validators.is_empty())
+    {
+        let validation = support::validation_path(handler.span())?;
+        let error_ident = fresh_local("validation_error");
+        let value_ident = fresh_local("value");
+        let mut locals_by_name: HashMap<String, Ident> = HashMap::new();
+        for (parameter, local) in direct_parameters.iter().zip(&arguments) {
+            let key = parameter
+                .name
+                .to_string()
+                .strip_prefix("r#")
+                .unwrap_or(&parameter.name.to_string())
+                .to_string();
+            locals_by_name.insert(key, local.clone());
+        }
+        let mut statements = Vec::new();
+        for (parameter, local) in direct_parameters.iter().zip(&arguments) {
+            if parameter.validators.is_empty() {
+                continue;
+            }
+            let declared = support::declared_name(parameter.name);
+            let canonical = LitStr::new(&declared.value(), parameter.name.span());
+            let access = quote!(&#local);
+            let sibling = |other: &Ident| {
+                let key = other
+                    .to_string()
+                    .strip_prefix("r#")
+                    .unwrap_or(&other.to_string())
+                    .to_string();
+                match locals_by_name.get(&key) {
+                    Some(local) => quote!(&#local),
+                    None => quote!(&#other),
+                }
+            };
+            statements.extend(parameter.validators.generate_for_binding(
+                parameter.name,
+                parameter.ty,
+                &canonical,
+                &validation,
+                &value_ident,
+                &error_ident,
+                &access,
+                &access,
+                &sibling,
+            ));
+        }
+        crate::validate::command_validation_block(statements, &validation, facade)
+    } else {
+        TokenStream::new()
+    };
 
     let wants_globals = analysis
         .parameters
@@ -179,6 +250,7 @@ fn adapter_impl(
                     #facade::__internal::invoke_native_async_with_mode(#output_mode, || async move {
                         #(#bind)*
                         #globals_unpack
+                        #validation_block
                         #(#resolutions)*
                         ::core::result::Result::Ok(#handler(#(#handler_arguments),*).await)
                     }).await
@@ -203,6 +275,7 @@ fn adapter_impl(
             #facade::__internal::invoke_native_with_mode(#output_mode, || {
                 #(#bind)*
                 #globals_stmt
+                #validation_block
                 #sync_precheck
                 #(#resolutions)*
                 ::core::result::Result::Ok(#handler(#(#handler_arguments),*))

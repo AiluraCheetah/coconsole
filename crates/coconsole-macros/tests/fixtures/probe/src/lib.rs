@@ -28,6 +28,9 @@ fn expand(args: proc_macro2::TokenStream, function: ItemFn) -> Result<proc_macro
     })
 }
 
+#[path = "../../../../src/validate/mod.rs"]
+mod validate;
+
 #[path = "../../../../src/signature.rs"]
 mod signature;
 
@@ -50,6 +53,7 @@ pub fn signature_probe(args: TokenStream, item: TokenStream) -> TokenStream {
                     ty,
                     source,
                     marker,
+                    validators: _,
                 } = parameter;
                 let marker = marker.map_or_else(String::new, |attribute| {
                     let meta = &attribute.meta;

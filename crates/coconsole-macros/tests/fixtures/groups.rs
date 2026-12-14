@@ -9,8 +9,10 @@ mod declaration {
     // This group combines one typed positional and a named option with an explicit short spelling.
     #[derive(Args)]
     pub(super) struct Options {
+        #[validate(string(min_length = 1))]
         #[arg]
         pub(super) origin: String,
+        #[validate(int(min = 1))]
         #[flag(short = 'j')]
         pub(super) jobs: u16,
     }
@@ -35,6 +37,16 @@ fn direct(
     service: Service,
 ) -> String {
     render(target, origin, jobs, service)
+}
+
+// Direct parameters accept the same declarative validation (07.03 follow-up).
+#[command]
+fn validated(
+    #[validate(int(min = 1))]
+    #[arg]
+    count: u32,
+) -> String {
+    count.to_string()
 }
 
 fn render(target: String, origin: String, jobs: u16, service: Service) -> String {
