@@ -1,0 +1,29 @@
+validator 0.21.0 compatibility probe (default-features = false, features = ["derive"])
+Date: 2026-12-13. Crate: coconsole-poc-validator-compat (standalone, rust-version 1.91).
+
+cargo test (pinned dev toolchain) + cargo +1.91 test: 3 passed on both.
+  both_derives_coexist_and_metadata_is_unaffected ... ok
+  nested_range_failure_maps_with_port_key ... ok
+  mapped_message_redacts_secret_but_display_is_probed ... ok
+
+Compile-time finding (E0034): `app().validate()` is ambiguous between
+coconsole_config::Config::validate and validator::Validate::validate
+when both derives are on the same struct; call sites must qualify.
+
+Error model findings (stdout of probe tests):
+  NESTED_DEBUG=ValidationErrors({"db": Struct(ValidationErrors({"port": Field([ValidationError { code: "range", message: None, params: {"min": Number(1), "max": Number(65535), "value": Number(0)} }])}))})
+  NESTED_DISPLAY=db.port: Validation error: range [{"min": Number(1), "max": Number(65535), "value": Number(0)}]
+  DISPLAY_CONTAINS_SENTINEL=true
+  DISPLAY=token: Validation error: token_too_short [{"value": String("SENTINEL-SECRET-123")}]
+  Mapped (code-fallback) message for the same failure: "token_too_short" (no sentinel).
+
+cargo tree -e normal (validator branch, abridged):
+  validator v0.21.0
+  ├── idna v1.1.0
+  │   └── idna_adapter v1.2.2
+  │       └── icu_normalizer v2.4.0 (+ icu_collections, zerovec, yoke stack)
+  ├── regex, serde, serde_derive, serde_json, url (all non-optional per crates.io API)
+  └── validator_derive (proc-macro, via feature "derive")
+
+crates.io API facts: validator 0.21.0, rust_version 1.88, license MIT,
+released 2026-07-27, ~19.2M recent downloads.
