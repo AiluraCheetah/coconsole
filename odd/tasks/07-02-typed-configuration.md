@@ -101,3 +101,17 @@ crates plus the AGENTS.md quality commands.
   only, no artificial split. Commits: config bridge slice, then this
   docs/downstream slice. Next: native review assessment per RDD
   switch; push/PR remain user decisions.
+- L5 (2026-12-14): User directed bringing in `main` and reusing what
+  serves. Merged `origin/main` (`97dc434`, 07.08 environment
+  snapshot #112) into this branch: its opt-in `environment` feature,
+  `EnvironmentSource` adapter, `ConfigError::NonUtf8Value`, CI and
+  Makefile test wiring are reused as-is; the manifest auto-merged
+  (`environment` feature beside `serde_core`). Content conflicts in
+  `lib.rs`, the crate README, and the stage plan were resolved by
+  combining both surfaces (07.02 typed bridge + 07.08 snapshot);
+  `EnvironmentSource` documents are ordinary `SourceDocument`s the
+  07.02 extraction already consumes. Re-observed green after the
+  merge: config suites default and `--all-features` (environment
+  suite included), facade contract suite, clippy all-features,
+  fmt, rumdl. The frozen native-review candidate predates the merge;
+  changed content is re-offered for review, not silently covered.

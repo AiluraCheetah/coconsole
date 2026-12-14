@@ -3,9 +3,10 @@
 //! `ConfigError` is redacted by construction: every variant carries
 //! only data that is safe to display — the source origin (a layer
 //! name and optionally a file path), an I/O `ErrorKind`, a
-//! line/column position, an extension name, or a developer-authored
-//! static reason. There is deliberately no variant for upstream
-//! error text, file contents, or configuration values, and no
+//! line/column position, an extension name, an environment
+//! variable name, or a developer-authored static reason. There is
+//! deliberately no variant for upstream error text, file contents,
+//! or configuration values, and no
 //! `#[source]` chain forwarding an upstream error: upstream
 //! diagnostics quote offending lines and values (observed leaking
 //! sentinel secrets in the 07.01 spike, ADR-33 duty 3), so adapters
@@ -74,6 +75,16 @@ pub enum ConfigError {
         /// A static, value-free description of the invalidity.
         reason: &'static str,
     },
+    /// A consulted environment variable's value is not valid UTF-8
+    /// (07.08). Only the variable's name is kept — a name is safe
+    /// to display like an extension; the offending value is never
+    /// stored, let alone reported.
+    NonUtf8Value {
+        /// The source that failed.
+        origin: SourceOrigin,
+        /// The consulted variable's name.
+        variable: String,
+    },
 }
 
 impl ConfigError {
@@ -83,7 +94,8 @@ impl ConfigError {
             Self::Io { origin, .. }
             | Self::Parse { origin, .. }
             | Self::UnsupportedExtension { origin, .. }
-            | Self::InvalidDocument { origin, .. } => origin,
+            | Self::InvalidDocument { origin, .. }
+            | Self::NonUtf8Value { origin, .. } => origin,
         }
     }
 }
@@ -127,6 +139,13 @@ impl fmt::Display for ConfigError {
             }
             Self::InvalidDocument { origin, reason } => {
                 write!(f, "configuration source {origin} is invalid: {reason}")
+            }
+            Self::NonUtf8Value { origin, variable } => {
+                write!(
+                    f,
+                    "configuration source {origin} has a non-UTF-8 value in \
+                     environment variable `{variable}`"
+                )
             }
         }
     }
@@ -208,6 +227,20 @@ mod tests {
             error.to_string(),
             "configuration source environment does not support \
              extension 'toml' (supported: none)"
+        );
+        assert_eq!(error.origin().label(), "environment");
+    }
+
+    #[test]
+    fn non_utf8_value_display_should_name_the_variable_without_a_value() {
+        let error = ConfigError::NonUtf8Value {
+            origin: SourceOrigin::new("environment"),
+            variable: "APP_TOKEN".to_owned(),
+        };
+        assert_eq!(
+            error.to_string(),
+            "configuration source environment has a non-UTF-8 value in \
+             environment variable `APP_TOKEN`"
         );
         assert_eq!(error.origin().label(), "environment");
     }

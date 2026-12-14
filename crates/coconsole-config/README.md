@@ -7,9 +7,10 @@
 Planned configuration support for Coconsole applications: typed
 configuration, environment and path resolution, and TOML load/store,
 kept separate from CLI parsing and from the composition contracts in
-`coconsole-core`. The declaration contract (07.03), the 07.04 source
-adapter contract with its default TOML file adapter, and the 07.02
-typed extraction bridge over the neutral tree are implemented;
+`coconsole-core`. The declaration contract (07.03), the 07.04
+source adapter contract with its default TOML file adapter, the
+07.02 typed extraction bridge over the neutral tree, and the
+07.08 injectable environment snapshot interface are implemented;
 layered loading, merging, and the store are not yet — see the
 status below before depending on this crate beyond declaring,
 loading a source document, and extracting a typed struct from it.
@@ -37,10 +38,19 @@ at their own adapter from their crate's tests. Typed extraction
 neutral tree: `from_document` / `from_value` / `to_value` over
 `serde_core`, with contractual tests in `tests/typed.rs` here and
 a downstream-shaped suite in the facade's `tests/config_typed.rs`.
-The loader, merging, environment mapping, provenance, and store
-behavior remain planned Stage 07 substages (07.08 onward, 07.11+)
-and are not implemented yet. The responsibility split below is the
-planned boundary beyond those implemented surfaces.
+Environment snapshot interface implemented (07.08, #101) behind
+the off-by-default `environment` feature — not every application
+configures from the environment, so it is opt-in, never implicit:
+injectable `Environment` sources snapshot `std::env` (or a test
+fake) once per load/reload, consulted non-UTF-8 values surface as
+redacted `ConfigError`s, and `EnvironmentSource` produces a
+`SourceDocument` through the same `ConfigSource` contract as the
+file adapters, from explicit variable-to-key mappings (generated
+mappings and coercion land with 07.09). The loader, merging,
+environment mapping (07.09), provenance, and store behavior remain
+planned Stage 07 substages (07.09 onward, 07.11+) and are not
+implemented yet. The responsibility split below is the planned
+boundary beyond those implemented surfaces.
 
 ## Declaration surface (07.03)
 
@@ -155,10 +165,10 @@ implements serde in its natural scalar/sequence/map shapes.
 
 | Area | Planned responsibility |
 | --- | --- |
-| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; environment and override adapters are planned (07.08/07.10) |
+| Source adapters | Implement `ConfigSource`; the shipped default reads one TOML file into the neutral tree; the environment snapshot adapter is implemented beside it (07.08) with generated mappings/coercion planned (07.09); the override adapter is planned (07.10); other file formats stay external work against the same contract |
 | Loader | Read and decode configuration sources (TOML is the official persistent format); typed loading/merging is planned (07.11) |
 | Store | Write back preserving comments, format, and unknown fields; invalid input never mutates |
-| Environment | Injectable environment access with layered precedence (explicit overrides > environment > project > user > defaults) |
+| Environment | Injectable snapshot over `std::env`, one per load/reload (07.08, implemented; behind the off-by-default `environment` feature), consumed with layered precedence (explicit overrides > environment > project > user > defaults); prefix naming and coercion land with the environment mapping substage (07.09) |
 | Paths | Native platform directories and declared local paths |
 
 ## Boundaries
