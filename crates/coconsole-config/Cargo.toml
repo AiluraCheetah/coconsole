@@ -1,6 +1,6 @@
 [package]
 name = "coconsole-config"
-description = "Typed configuration declaration contract (07.03); loading API planned."
+description = "Typed configuration declarations (07.03) and format-neutral source loading contracts (07.04)."
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,10 @@ validation = ["dep:coconsole-validation"]
 
 [dependencies]
 coconsole-validation = { path = "../coconsole-validation", optional = true }
+# The locked 1.2.3 line (07.04 retest; the workspace Cargo.lock pins
+# 1.2.3+spec-1.1.0). `serde` and `dirs` land with 07.02/07.14, the
+# substages that need them, not ahead of them.
+toml = "1.2.3"
 
 [lints]
 workspace = true

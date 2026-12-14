@@ -1,13 +1,39 @@
 //! Typed configuration for Coconsole applications.
 //!
-//! Stage 07 lands in substage order. Available now (07.03, #99):
-//! the declaration contract — the [`Config`] trait and its
-//! [`FieldMetadata`] — implemented by `#[derive(Config)]` through
-//! the facade macro pattern. Loading, merging, environment
-//! mapping, provenance, and persistence build on that metadata in
-//! later substages (07.04 onward) and are not implemented yet; see
-//! this crate's README and the Stage 07 plan for the recorded
-//! sequence.
+//! Stage 07 lands in substage order. Available now: the
+//! declaration contract (07.03, #99) — the [`Config`] trait and
+//! its [`FieldMetadata`], implemented by `#[derive(Config)]`
+//! through the facade macro pattern — and the format-neutral
+//! source adapter contract (07.04, #100, SPEC-18–SPEC-20): a
+//! developer implements [`ConfigSource`] for a configuration
+//! format and produces a [`SourceDocument`] — a tree of this
+//! crate's own [`Value`] enum stamped with a [`SourceOrigin`] —
+//! without the core ever seeing that format's types. Failures
+//! are [`ConfigError`]s redacted by construction: they may name
+//! the source, a file, an extension, or a line/column, but never
+//! a configuration value.
+//!
+//! ```rust
+//! use coconsole_config::{ConfigSource, TomlFileSource};
+//!
+//! let source = TomlFileSource::with_label("project", "config.toml");
+//! assert_eq!(source.supported_extensions(), ["toml"]);
+//! assert!(source.check_extension(source.path()).is_ok());
+//! ```
+//!
+//! The shipped default adapter is [`TomlFileSource`]: it reads
+//! one real TOML file, rejects unsupported extensions before
+//! parsing (a path without an extension is decided by the TOML
+//! parser alone), and converts the document to the neutral tree
+//! with keys and tables as written. Later substages build the
+//! loader, merging, merged-configuration validation (07.12), and
+//! provenance (07.11–07.13) on the declaration metadata and the
+//! neutral tree; environment and override adapters (07.08–07.10),
+//! path resolution (07.14), and the TOML store (07.16+) are not
+//! implemented yet. The conformance kit under `tests/`
+//! (`tests/conformance.rs` with helpers in `tests/common/mod.rs`)
+//! shows external adapter authors how to validate an adapter
+//! against the source contract.
 //!
 //! Validation is opt-in: enable the `validation` feature
 //! to use `#[validate(...)]` on config fields; without it
@@ -15,11 +41,14 @@
 //! declaration surface is exactly as below.
 //!
 //! This crate never depends on the facade: consumers derive
-//! `Config` via the facade re-export, and the generated code names
-//! this crate's trait through the consumer's own dependency on
-//! `coconsole-config`.
+//! `Config` via the facade re-export, and the generated code
+//! names this crate's trait through the consumer's own
+//! dependency on `coconsole-config`.
 
+pub mod adapters;
 pub mod declaration;
+mod error;
+mod source;
 
 /// Per-type validation entry points and the canonical
 /// `ValidationError`/`Validator` contract, re-exported from
@@ -36,4 +65,7 @@ pub use coconsole_validation::{ValidationError, Validator, types};
 #[cfg(not(feature = "validation"))]
 pub use declaration::ValidationError;
 
+pub use adapters::toml::TomlFileSource;
 pub use declaration::{Config, FieldMetadata};
+pub use error::ConfigError;
+pub use source::{ConfigSource, SourceDocument, SourceOrigin, Value};

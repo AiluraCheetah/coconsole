@@ -390,9 +390,11 @@ existing GitHub issue links.
 
 ## Traceability
 
-Configuration substages are pending except the 07.03 declaration
-surface; the config crate contains its declaration contract only,
-with no loading behavior. Engine selection is recorded in
+Configuration substages are mostly pending; the 07.03 declaration
+surface and 07.04 (source adapter contract and default TOML
+adapter) are implemented in the config crate. Typed loading,
+merging, merged-configuration validation, provenance, and the
+store remain unimplemented. Engine selection is recorded in
 [ADR-33](../docs/decisions/ADR-33.md) (Accepted) from the 07.01
 evidence in the
 [open-evidence register](../docs/specifications/open-evidence.md).
@@ -404,7 +406,7 @@ precedence decision here.
 | 07.01 | — | evidence recorded; selection accepted | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection accepted in [ADR-33](../docs/decisions/ADR-33.md) (Accepted); lightweight fallback retained |
 | 07.02 | — | pending | Engine-neutral; not blocked by ADR-33 |
 | 07.03 | #99 | declaration surface implemented | ADR-33 (Accepted); `#[derive(Config)]` with trybuild pass/fail fixtures in `coconsole-macros`, declaration contract in `coconsole-config`; placement recorded in crate boundaries |
-| 07.04 | — | pending | ADR-33 (Accepted) |
+| 07.04 | #100 | adapter contract + default TOML adapter implemented (`crates/coconsole-config/`); engine adoption pending 07.11 | ADR-33 (Accepted); locked `toml` 1.2.3 retest recorded in the crate README |
 | 07.05 | — | pending | ADR-33 (Accepted) |
 | 07.06 | — | pending | ADR-33 (Accepted) |
 | 07.07 | — | pending | ADR-33 (Accepted) |
