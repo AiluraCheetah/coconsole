@@ -154,6 +154,8 @@ jobs:
         run: cargo --version
       - name: Test default workspace
         run: cargo test --workspace --locked
+      - name: Test environment source (#101)
+        run: cargo test -p coconsole-config --features environment --locked
       - name: Test minimal facade
         run: cargo test -p coconsole --no-default-features --locked
       - name: Test signal bridge (#212)

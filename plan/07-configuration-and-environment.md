@@ -8,10 +8,12 @@ Applications built on the declarative facade need typed configuration
 values that arrive from several sources — built-in defaults, a user
 settings file, a project-local file, environment variables, and explicit
 invocation overrides — without coupling configuration loading to CLI
-parsing or to service composition. No loading behavior exists yet:
-`coconsole-config` carries the 07.03 declaration contract only, and
-any consumer that needs loaded configuration today must write its
-own layering, precedence, and persistence rules.
+parsing or to service composition. No layered loading exists yet:
+`coconsole-config` carries the 07.03 declaration contract, the
+07.04 source adapter contract, the 07.02 typed extraction bridge
+over the neutral tree, and the 07.08 environment snapshot
+interface; any consumer that needs layered loading today must
+still write its own layering, precedence, and persistence rules.
 
 ## Goals and Non-Goals
 
@@ -216,7 +218,8 @@ Decided semantics, with conformance fixtures as deliverables:
 unknown fields split load/store (07.02); code defaults defaulted per
 property or via `Default` (07.05); the environment is snapshotted per
 load or reload, absent falls through, empty is present and coerced,
-and non-UTF-8 is a load error carrying no offending bytes (07.08);
+and a consulted non-UTF-8 value is a load error carrying no
+offending bytes (07.08);
 naming is application prefix plus `__` per level with an exact-name
 per-field override, and coercion follows declared types (07.09);
 overrides are typed parser values with presence reported separately
@@ -392,8 +395,10 @@ existing GitHub issue links.
 
 Configuration substages are mostly pending; the 07.03 declaration
 surface, 07.04 (source adapter contract and default TOML
-adapter), and 07.11 (SPEC-19 merging on the selected engine) are
-implemented in the config crate. Typed loading,
+adapter), 07.02 (typed extraction over the neutral tree), the
+07.08 environment snapshot interface, 07.14 (path resolver), and
+07.11 (SPEC-19 merging on the selected engine) are implemented
+in the config crate. Layered loading,
 merged-configuration validation, provenance, and the store
 remain unimplemented. Engine selection is recorded in
 [ADR-33](../docs/decisions/ADR-33.md) (Accepted) from the 07.01
@@ -405,19 +410,19 @@ precedence decision here.
 | Substage | Issue | State | Evidence |
 | --- | --- | --- | --- |
 | 07.01 | — | evidence recorded; selection accepted | Phase-1 provenance spike and phase-2 SPEC-19 fixtures over real files plus benchmark recorded in [07-01](../experiments/07-01-config-provenance-spike/README.md); engine selection accepted in [ADR-33](../docs/decisions/ADR-33.md) (Accepted); lightweight fallback retained |
-| 07.02 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.02 | #103 | typed extraction implemented | On the ADR-33 approved engine construction (`config` 0.15.27 stamped values, uniform `try_deserialize`, rebuilt redacted diagnostics) in `coconsole-config` (`typed` module); unknown-field split contracted in `tests/typed.rs` and the facade's downstream `tests/config_typed.rs`; layered loading remains 07.05+; merging landed in 07.11 |
 | 07.03 | #99 | declaration surface implemented | ADR-33 (Accepted); `#[derive(Config)]` with trybuild pass/fail fixtures in `coconsole-macros`, declaration contract in `coconsole-config`; placement recorded in crate boundaries |
-| 07.04 | #100 | adapter contract + default TOML adapter implemented (`crates/coconsole-config/`); engine adoption landed in 07.11 | ADR-33 (Accepted); locked `toml` 1.2.3 retest recorded in the crate README |
+| 07.04 | #100 | adapter contract + default TOML adapter implemented (`crates/coconsole-config/`); engine adoption landed in 07.02 (typed) and 07.11 (merge) | ADR-33 (Accepted); locked `toml` 1.2.3 retest recorded in the crate README |
 | 07.05 | — | pending | ADR-33 (Accepted) |
 | 07.06 | — | pending | ADR-33 (Accepted) |
 | 07.07 | — | pending | ADR-33 (Accepted) |
-| 07.08 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.08 | #101 | environment snapshot interface implemented | Injectable snapshot over `std::env` in `coconsole-config` (`Environment`, `ProcessEnvironment`, `EnvironmentSnapshot`) plus the `EnvironmentSource` `ConfigSource` adapter producing a `SourceDocument` from explicit mappings, aligned with the file adapters; opt-in behind the off-by-default `environment` feature (not every application configures from the environment); consulted non-UTF-8 values surface as redacted `ConfigError`s; absent/empty semantics, snapshot consistency, and adapter conformance covered by `crates/coconsole-config/tests/environment.rs` |
 | 07.09 | — | pending | ADR-33 (Accepted) |
 | 07.10 | — | pending | ADR-33 (Accepted) |
 | 07.11 | #104 | SPEC-19 merge verification implemented (`crates/coconsole-config/`): stamped-source wrapper over the neutral contract, in-crate fixture suite, per-layer snapshot diffs, real-file median benchmark | ADR-33 (Accepted); divergences and benchmark recorded in the crate README |
 | 07.12 | — | pending | ADR-33 (Accepted) |
 | 07.13 | — | pending | ADR-33 (Accepted) |
-| 07.14 | — | pending | Engine-neutral; not blocked by ADR-33 |
+| 07.14 | #102 | path resolver implemented (`crates/coconsole-config/src/paths.rs`) | Engine-neutral; not blocked by ADR-33; `dirs`/`directories` decision and MSRV 1.91 check recorded in the crate README |
 | 07.15 | — | out of scope | Removed from Stage 07 by maintainer decision; any future dotenv source is an external adapter under the 07.04 contract |
 | 07.16 | — | pending | ADR-33 (Accepted) |
 | 07.17 | — | pending | [POC-08](../docs/specifications/open-evidence.md#poc-08) persistence evidence (Linux only); ADR-20 pending |
