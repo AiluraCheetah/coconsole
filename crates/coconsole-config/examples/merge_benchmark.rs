@@ -11,8 +11,12 @@
 //! Variants:
 //! - `builtin-single-build`: one engine build over built-in `File`
 //!   sources. No stamping, no provenance.
-//! - `stamped-single-build`: one production merge of a single layer
-//!   holding the already-merged tree. Stamping without diffs.
+//! - `stamped-single-layer-build`: one production merge of a single
+//!   layer holding the already-merged tree. It still constructs
+//!   that layer's whole-tree diff, so comparing it with
+//!   `production-merge` measures cumulative prefix rebuilds plus
+//!   per-layer history over five documents — not diff construction
+//!   in isolation.
 //! - `production-merge`: `merge_layers` over the five loaded documents
 //!   — stamped cumulative builds plus snapshot diffs (07.13 input).
 //! - `production-load-and-merge`: re-reads the five files through
@@ -58,7 +62,7 @@ fn main() {
         }
         builder.build().expect("built-in build")
     });
-    let stamped_single = time_variant("stamped-single-build", || {
+    let stamped_single = time_variant("stamped-single-layer-build", || {
         merge_layers(std::slice::from_ref(&single)).expect("single-layer merge")
     });
     let production_ms = time_variant("production-merge", || {
@@ -71,11 +75,11 @@ fn main() {
 
     let pct = |base: f64, value: f64| (value / base - 1.0) * 100.0;
     println!(
-        "provenance overhead (production-merge vs stamped-single-build): {:+.1}%",
+        "cumulative-history overhead (production-merge vs stamped-single-layer-build): {:+.1}%",
         pct(stamped_single, production_ms)
     );
     println!(
-        "provenance overhead (production-merge vs builtin-single-build): {:+.1}%",
+        "production-merge vs builtin-single-build: {:+.1}%",
         pct(builtin, production_ms)
     );
     println!(

@@ -193,12 +193,28 @@ impl std::error::Error for MergeError {}
 /// # Errors
 ///
 /// Returns [`MergeError::Rejected`] if the engine refuses the merged
-/// snapshot. Syntactically invalid documents never reach this point:
-/// adapters reject them at load (07.04 redacted parse errors).
+/// snapshot, or if a layer exceeds the canonical depth limit
+/// (256 segments of nested path). Syntactically
+/// invalid documents never reach this point: adapters reject them
+/// at load (07.04 redacted parse errors).
 pub fn merge_layers(layers: &[SourceDocument]) -> Result<MergedConfiguration, MergeError> {
+    // Pre-pass: canonicalize and stamp each layer exactly once.
+    // Prefix snapshot builds below reuse these maps instead of
+    // redoing canonicalization and segment encoding per prefix.
+    let mut stamped = Vec::with_capacity(layers.len());
+    for (index, layer) in layers.iter().enumerate() {
+        let map =
+            stamp_document(layer, index).ok_or_else(|| MergeError::rejected(&layers[..=index]))?;
+        stamped.push(map);
+    }
+
     let mut layer_diffs = Vec::with_capacity(layers.len());
     let mut previous_leaves: BTreeMap<String, Value> = BTreeMap::new();
-    let mut previous_origins: BTreeMap<String, SourceOrigin> = BTreeMap::new();
+    // Winning layer positions per leaf, for restamp detection.
+    // Restored `SourceOrigin`s cannot serve: two layers may share
+    // one origin, and an equal-value repeat by the higher layer
+    // must still land in that layer's diff.
+    let mut previous_winners: BTreeMap<String, usize> = BTreeMap::new();
     let mut merged = MergedConfiguration {
         root: BTreeMap::new(),
         leaf_origins: BTreeMap::new(),
@@ -206,7 +222,7 @@ pub fn merge_layers(layers: &[SourceDocument]) -> Result<MergedConfiguration, Me
     };
 
     for (index, layer) in layers.iter().enumerate() {
-        let snapshot = build_snapshot(layers, index)?;
+        let snapshot = build_snapshot(layers, &stamped, index)?;
         let leaves = flatten_leaves(&snapshot.root);
 
         let mut set = BTreeMap::new();
@@ -216,7 +232,7 @@ pub fn merge_layers(layers: &[SourceDocument]) -> Result<MergedConfiguration, Me
                 .is_none_or(|previous| !values_equal(previous, value));
             // The equal-value correction: a layer repeating the winning
             // value still restamps the leaf, and the diff must say so.
-            let restamped = previous_origins.get(path) != snapshot.leaf_origins.get(path);
+            let restamped = previous_winners.get(path) != snapshot.leaf_winners.get(path);
             if value_changed || restamped {
                 set.insert(path.clone(), value.clone());
             }
@@ -233,7 +249,7 @@ pub fn merge_layers(layers: &[SourceDocument]) -> Result<MergedConfiguration, Me
             removed,
         });
         previous_leaves = leaves;
-        previous_origins = snapshot.leaf_origins.clone();
+        previous_winners = snapshot.leaf_winners.clone();
         merged.root = snapshot.root;
         merged.leaf_origins = snapshot.leaf_origins;
     }
@@ -340,15 +356,23 @@ impl LayerStack {
 struct Snapshot {
     root: BTreeMap<String, Value>,
     leaf_origins: BTreeMap<String, SourceOrigin>,
+    /// Winning layer position per leaf (internal, for diffing when
+    /// two layers share one restored [`SourceOrigin`]).
+    leaf_winners: BTreeMap<String, usize>,
 }
 
-/// Builds the engine snapshot for `layers[..=upto]` and converts it
-/// back to the neutral tree with stamped leaf origins restored to
-/// full [`SourceOrigin`]s.
-fn build_snapshot(layers: &[SourceDocument], upto: usize) -> Result<Snapshot, MergeError> {
+/// Builds the engine snapshot for `layers[..=upto]` from the
+/// pre-stamped per-layer maps and converts it back to the neutral
+/// tree with stamped leaf origins restored to full
+/// [`SourceOrigin`]s.
+fn build_snapshot(
+    layers: &[SourceDocument],
+    stamped: &[config::Map<String, config::Value>],
+    upto: usize,
+) -> Result<Snapshot, MergeError> {
     let mut builder = config::Config::builder();
-    for (index, layer) in layers[..=upto].iter().enumerate() {
-        builder = builder.add_source(StampedSource::new(stamp_document(layer, index)));
+    for map in &stamped[..=upto] {
+        builder = builder.add_source(StampedSource::new(map.clone()));
     }
     let engine = builder
         .build()
@@ -361,8 +385,19 @@ fn build_snapshot(layers: &[SourceDocument], upto: usize) -> Result<Snapshot, Me
         _ => return Err(MergeError::rejected(&layers[..=upto])),
     };
     let mut leaf_origins = BTreeMap::new();
-    collect_leaf_origins(&engine.cache, None, layers, &mut leaf_origins);
-    Ok(Snapshot { root, leaf_origins })
+    let mut leaf_winners = BTreeMap::new();
+    collect_leaf_origins(
+        &engine.cache,
+        None,
+        layers,
+        &mut leaf_origins,
+        &mut leaf_winners,
+    );
+    Ok(Snapshot {
+        root,
+        leaf_origins,
+        leaf_winners,
+    })
 }
 
 /// A `config::Source` over one stamped layer map. `config` 0.15.27
@@ -391,13 +426,24 @@ impl config::Source for StampedSource {
     }
 }
 
-fn stamp_document(document: &SourceDocument, index: usize) -> config::Map<String, config::Value> {
+fn stamp_document(
+    document: &SourceDocument,
+    index: usize,
+) -> Option<config::Map<String, config::Value>> {
     let origin = format!("{STAMP_PREFIX}{index}");
-    canonicalize_document(document)
-        .into_iter()
-        .map(|(key, value)| (encode_segment(&key), stamp_value(&value, &origin)))
-        .collect()
+    Some(
+        canonicalize_document(document)?
+            .into_iter()
+            .map(|(key, value)| (encode_segment(&key), stamp_value(&value, &origin)))
+            .collect(),
+    )
 }
+
+/// Maximum canonical path depth (dot-split segments plus table and
+/// array nesting). Bounds every recursive traversal in this module:
+/// a pathological flat key (`"a."` repeated) must reject as a
+/// merged-layer failure, never overflow the stack.
+const MAX_CANONICAL_DEPTH: usize = 256;
 
 /// Canonicalizes one document tree: every key splits on `.` into
 /// nested segments, recursively (including inside arrays). Within a
@@ -406,27 +452,42 @@ fn stamp_document(document: &SourceDocument, index: usize) -> config::Map<String
 /// adapter documents can collide this way (a quoted `"a.b"` beside
 /// a table `[a]` with `b`): the loser drops deterministically and
 /// the layer origin still names the winning leaf.
-fn canonicalize_document(document: &SourceDocument) -> BTreeMap<String, Value> {
+fn canonicalize_document(document: &SourceDocument) -> Option<BTreeMap<String, Value>> {
     let mut root = BTreeMap::new();
     for (key, value) in document.root() {
         let segments: Vec<&str> = key.split('.').collect();
-        insert_canonical(&mut root, &segments, canonicalize_value(value));
+        if segments.len() > MAX_CANONICAL_DEPTH {
+            return None;
+        }
+        let value = canonicalize_value(value, segments.len())?;
+        insert_canonical(&mut root, &segments, value);
     }
-    root
+    Some(root)
 }
 
-fn canonicalize_value(value: &Value) -> Value {
+fn canonicalize_value(value: &Value, depth: usize) -> Option<Value> {
+    if depth > MAX_CANONICAL_DEPTH {
+        return None;
+    }
     match value {
         Value::Table(table) => {
             let mut out = BTreeMap::new();
             for (key, item) in table {
                 let segments: Vec<&str> = key.split('.').collect();
-                insert_canonical(&mut out, &segments, canonicalize_value(item));
+                if depth + segments.len() > MAX_CANONICAL_DEPTH {
+                    return None;
+                }
+                let item = canonicalize_value(item, depth + segments.len())?;
+                insert_canonical(&mut out, &segments, item);
             }
-            Value::Table(out)
+            Some(Value::Table(out))
         }
-        Value::Array(items) => Value::Array(items.iter().map(canonicalize_value).collect()),
-        leaf => leaf.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| canonicalize_value(item, depth + 1))
+            .collect::<Option<Vec<_>>>()
+            .map(Value::Array),
+        leaf => Some(leaf.clone()),
     }
 }
 
@@ -556,6 +617,7 @@ fn collect_leaf_origins(
     at: Option<String>,
     layers: &[SourceDocument],
     out: &mut BTreeMap<String, SourceOrigin>,
+    winners: &mut BTreeMap<String, usize>,
 ) {
     match &value.kind {
         config::ValueKind::Table(table) => {
@@ -569,16 +631,16 @@ fn collect_leaf_origins(
                     None => segment,
                     Some(parent) => format!("{parent}.{segment}"),
                 };
-                collect_leaf_origins(child, Some(path), layers, out);
+                collect_leaf_origins(child, Some(path), layers, out, winners);
             }
         }
         _ => {
-            if let Some(origin) = value
-                .origin()
-                .and_then(parse_stamp)
-                .and_then(|index| layers.get(index))
+            if let Some(index) = value.origin().and_then(parse_stamp)
+                && let Some(origin) = layers.get(index)
             {
-                out.insert(at.unwrap_or_default(), origin.origin().clone());
+                let path = at.unwrap_or_default();
+                winners.insert(path.clone(), index);
+                out.insert(path, origin.origin().clone());
             }
         }
     }
@@ -720,7 +782,7 @@ mod tests {
                 ("a[0]".to_owned(), Value::Int(1)),
             ]),
         );
-        let canonical = canonicalize_document(&doc);
+        let canonical = canonicalize_document(&doc).expect("shallow document canonicalizes");
         let server = canonical["server"].as_table().expect("server table");
         assert_eq!(
             server["host"].as_table().expect("host table")["name"],

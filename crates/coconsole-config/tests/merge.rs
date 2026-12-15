@@ -230,6 +230,57 @@ fn equal_value_override_should_be_corrected_to_the_winning_layer() {
 }
 
 #[test]
+fn equal_value_restamp_with_identical_origins_should_record_the_diff() {
+    // Review pin: two layers may share one SourceOrigin. Restamp
+    // detection must compare winning layer positions, not restored
+    // origin values, or the higher layer's equal-value repeat
+    // vanishes from its diff.
+    let below = SourceDocument::new(
+        SourceOrigin::new("same"),
+        BTreeMap::from([("x".to_owned(), Value::Int(1))]),
+    );
+    let above = SourceDocument::new(
+        SourceOrigin::new("same"),
+        BTreeMap::from([("x".to_owned(), Value::Int(1))]),
+    );
+    let merged = merge_layers(&[below, above]).expect("layers merge");
+    assert_eq!(
+        merged.leaf_origins().get("x").map(|o| o.label()),
+        Some("same")
+    );
+    assert_eq!(
+        merged.layer_diffs()[1].set().get("x"),
+        Some(&Value::Int(1)),
+        "the repeating layer must be recorded as setting the leaf"
+    );
+}
+
+#[test]
+fn deeply_dotted_key_should_reject_instead_of_overflowing() {
+    // Review pin: canonicalization depth is bounded; a pathological
+    // flat key must fail as a rejected merge, never overflow the stack.
+    let deep_key = format!("{}b", "a.".repeat(1_000));
+    let doc = SourceDocument::new(
+        SourceOrigin::new("external"),
+        BTreeMap::from([(deep_key.clone(), Value::Int(1))]),
+    );
+    let error = merge_layers(&[doc]).expect_err("over-deep key must reject");
+    assert!(
+        matches!(error, MergeError::Rejected { .. }),
+        "expected rejected merge, got {error:?}"
+    );
+
+    // Moderately dotted keys still merge and resolve.
+    let ok_key = format!("{}b", "a.".repeat(64));
+    let doc = SourceDocument::new(
+        SourceOrigin::new("external"),
+        BTreeMap::from([(ok_key.clone(), Value::Int(7))]),
+    );
+    let merged = merge_layers(&[doc]).expect("moderate depth merges");
+    assert_eq!(merged.value_at(&ok_key), Some(&Value::Int(7)));
+}
+
+#[test]
 fn sole_source_should_ignore_user_project_and_environment_layers() {
     let dir = TestDir::new("verification-sole-source");
     let paths = standard_files(&dir);
