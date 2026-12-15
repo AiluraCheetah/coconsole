@@ -107,13 +107,91 @@ fn time_variant<T, F: FnMut() -> T>(name: &str, mut run: F) -> f64 {
 }
 
 fn scratch_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "coconsole-config-merge-bench-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("create scratch directory");
-    dir
+    // Exclusive creation under an unpredictable name. A predictable
+    // PID-derived path in the shared temp directory could be pre-created
+    // as a symlink: `remove_dir_all` fails on a symlink, `create_dir_all`
+    // succeeds through the link, and the layer writes would overwrite
+    // files in the symlink target. `DirBuilder::create` fails when the
+    // path already exists (including as a symlink), so a squatted name
+    // simply retries with fresh randomness instead of writing through
+    // an attacker-chosen path.
+    loop {
+        let dir =
+            std::env::temp_dir().join(format!("coconsole-config-merge-bench-{}", random_suffix()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+
+            builder.mode(0o700);
+        }
+        match builder.create(&dir) {
+            Ok(()) => return dir,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create scratch directory {}: {error}", dir.display()),
+        }
+    }
+}
+
+fn random_suffix() -> String {
+    let mut suffix = [0u8; 16];
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+
+        std::fs::File::open("/dev/urandom")
+            .expect("open system random source")
+            .read_exact(&mut suffix)
+            .expect("read system random source");
+    }
+    #[cfg(not(unix))]
+    {
+        // `RandomState` keys are seeded from the OS random source, so
+        // hashing fixed counters with a fresh state yields output an
+        // attacker cannot predict. Exclusive creation above is the
+        // actual guard; this only keeps names unguessable enough that
+        // squatting misses.
+        use std::hash::{BuildHasher, Hasher};
+
+        let state = std::collections::hash_map::RandomState::new();
+        for (index, chunk) in suffix.chunks_mut(8).enumerate() {
+            let mut hasher = state.build_hasher();
+            hasher.write_u64(index as u64);
+            chunk.copy_from_slice(&hasher.finish().to_le_bytes());
+        }
+    }
+    suffix.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scratch_dir;
+
+    #[test]
+    fn scratch_dir_returns_a_fresh_directory_per_call() {
+        let first = scratch_dir();
+        let second = scratch_dir();
+        assert_ne!(first, second);
+        assert!(first.is_dir(), "first scratch directory must exist");
+        assert!(second.is_dir(), "second scratch directory must exist");
+        let _ = std::fs::remove_dir_all(&first);
+        let _ = std::fs::remove_dir_all(&second);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scratch_dir_is_owner_only_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = scratch_dir();
+        let mode = std::fs::metadata(&dir)
+            .expect("scratch directory metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(mode, 0o700);
+    }
 }
 
 fn load_all(paths: &[PathBuf]) -> Vec<SourceDocument> {
