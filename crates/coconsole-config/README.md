@@ -206,24 +206,33 @@ Method: the repeated-run median of experiment 01-11, run through
 coconsole-config --example merge_benchmark`): five real files
 (32,101 bytes total; 1,551 merged leaves; ~33 KiB defaults), 3
 warmups discarded, median of 31 samples, on the pinned toolchain
-(Rust 1.100.1, Linux x86_64), 2026-12-14. Two runs:
+(Rust 1.100.1, Linux x86_64), 2026-12-15. Two runs:
 
 | Variant | Run 1 | Run 2 |
 | --- | --- | --- |
-| Built-in single build (no provenance) | 1.938 ms | 2.783 ms |
-| Stamped single build (no diffs) | 4.094 ms | 6.018 ms |
-| Production merge (cumulative diffs) | 22.468 ms | 23.526 ms |
-| Production load + merge | 22.830 ms | 23.094 ms |
+| Built-in single build (no provenance) | 1.471 ms | 1.449 ms |
+| Stamped single-layer build (merged tree as one layer) | 3.554 ms | 3.639 ms |
+| Production merge (cumulative diffs) | 17.639 ms | 17.921 ms |
+| Production load + merge | 19.252 ms | 18.404 ms |
 
-Provenance overhead (production merge vs stamped single build) is
-measured, not assumed: roughly +290–450% (≈8–12× the built-in
-build) at this shape, dominated by the five cumulative snapshot
-builds the diffs require, at ~22–24 ms absolute for a 32 KiB
-stack. Single-build medians vary run to run; the production
-merge is the stable figure.
-There is no numeric budget yet (ADR-25 owns budgets in Stage 11);
-if 07.13 needs cheaper provenance, the diffs are derivable from
-the final stamped origins without cumulative rebuilds.
+Cumulative-history cost (production merge vs the stamped
+single-layer build) is measured, not assumed: roughly
++390–400% (≈12× the built-in build) at this shape, dominated by
+the five cumulative snapshot builds the diffs require, at
+~18 ms absolute for a 32 KiB stack; the stamped pre-pass
+(canonicalize/encode once per layer) cut an earlier ~22–24 ms
+by roughly a fifth. The single-layer baseline still constructs
+its one whole-tree diff, so the comparison bounds cumulative
+rebuild plus per-layer history — it does not isolate diff
+construction alone. Single-build medians vary run to run; the
+production merge is the stable figure.
+There is no numeric budget yet (ADR-25 owns budgets in Stage
+11); if 07.13 needs cheaper provenance, final stamped origins
+alone cannot recover historical diffs — layers `x=1` then
+`x=2` and `x=9` then `x=2` share the final tree and winning
+origins but differ in the first layer's diff — so a cheaper
+implementation must retain per-layer leaf history (each
+layer's leaves and removals), not only the final winners.
 
 ## Typed extraction (07.02)
 
